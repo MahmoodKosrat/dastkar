@@ -1,0 +1,252 @@
+import re
+
+from django.db.models import Q
+from rest_framework import generics, status
+from rest_framework.filters import SearchFilter
+from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import (
+    TokenBlacklistView,
+    TokenObtainPairView,
+    TokenRefreshView,
+)
+
+from . import services
+from .models import AuditLog, User
+from .permissions import IsAdmin, IsSuperAdmin
+from .serializers import (
+    AccountCreateSerializer,
+    AccountFilterSerializer,
+    AccountSerializer,
+    AccountUpdateSerializer,
+    AdminCreateSerializer,
+    AdminPermissionsSerializer,
+    AuditLogSerializer,
+    LanguageSerializer,
+    LoginSerializer,
+    ProfileSerializer,
+    RefreshSerializer,
+    RegisterSerializer,
+)
+from .throttles import LoginAccountThrottle
+
+
+class RegisterView(APIView):
+    authentication_classes = []  # a stale token must not block sign-up
+    permission_classes = [AllowAny]
+    throttle_scope = "register"
+
+    def post(self, request):
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        refresh = RefreshToken.for_user(user)
+        return Response(
+            {
+                "user": ProfileSerializer(user).data,
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class LoginView(TokenObtainPairView):
+    serializer_class = LoginSerializer
+    throttle_classes = [ScopedRateThrottle, LoginAccountThrottle]
+    throttle_scope = "login"
+
+
+class RefreshView(TokenRefreshView):
+    serializer_class = RefreshSerializer
+    throttle_scope = "token"
+
+
+class LogoutView(TokenBlacklistView):
+    """Needs only the refresh token, so an expired access token can still log out."""
+
+    throttle_scope = "token"
+
+    def post(self, request, *args, **kwargs):
+        super().post(request, *args, **kwargs)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ProfileView(APIView):
+    def get(self, request):
+        return Response(ProfileSerializer(request.user).data)
+
+    def patch(self, request):
+        serializer = LanguageSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        user.preferred_language = serializer.validated_data["preferred_language"]
+        user.save(update_fields=["preferred_language"])
+        return Response(ProfileSerializer(user).data)
+
+
+# --- Administration ---------------------------------------------------------
+
+# The permission an admin needs for each field; everything else is manage_users.
+ROLE_PERMISSIONS = {
+    "is_seller": "accounts.manage_sellers",
+    "is_driver": "accounts.manage_drivers",
+}
+MANAGE_USERS = "accounts.manage_users"
+
+ROLE_FILTERS = {
+    "customer": Q(is_staff=False),
+    "seller": Q(is_seller=True),
+    "driver": Q(is_driver=True),
+    "admin": Q(is_staff=True, is_superuser=False),
+    "super_admin": Q(is_superuser=True),
+}
+STATUS_FILTERS = {
+    "active": Q(is_active=True),
+    "inactive": Q(is_active=False, suspended_at=None, deleted_at=None),
+    "suspended": Q(suspended_at__isnull=False),
+    "deleted": Q(deleted_at__isnull=False),
+}
+
+
+def require(user, permissions):
+    if not user.has_perms(permissions):
+        raise PermissionDenied()
+
+
+class Pagination(PageNumberPagination):
+    page_size = 25
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
+class AccountSearch(SearchFilter):
+    def get_search_terms(self, request):
+        # Phone numbers are stored as +964..., but people type 07...
+        return [
+            "+964" + term[1:] if re.fullmatch(r"07[0-9]+", term) else term
+            for term in super().get_search_terms(request)
+        ]
+
+
+def accounts_with_permissions():
+    return User.objects.order_by("id").prefetch_related("user_permissions")
+
+
+def visible_accounts(view):
+    """Admins see ordinary accounts; the Super Admin sees everyone."""
+    users = accounts_with_permissions()
+    if view.request.user.is_superuser:
+        return users
+    return users.filter(is_staff=False)
+
+
+class UserListView(generics.ListCreateAPIView):
+    permission_classes = [IsAdmin]
+    serializer_class = AccountSerializer
+    pagination_class = Pagination
+    filter_backends = [AccountSearch]
+    search_fields = ["full_name", "email", "phone_number"]
+
+    def get_queryset(self):
+        query = AccountFilterSerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        wanted = query.validated_data
+        users = visible_accounts(self)
+        if "role" in wanted:
+            users = users.filter(ROLE_FILTERS[wanted["role"]])
+        if "status" in wanted:
+            return users.filter(STATUS_FILTERS[wanted["status"]])
+        return users.filter(deleted_at=None)  # deleted only when asked for
+
+    def create(self, request):
+        require(request.user, [MANAGE_USERS])
+        serializer = AccountCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        require(
+            request.user,
+            [perm for role, perm in ROLE_PERMISSIONS.items() if data.get(role)],
+        )
+        user = serializer.save(actor=request.user)
+        return Response(AccountSerializer(user).data, status=status.HTTP_201_CREATED)
+
+
+class UserDetailView(generics.RetrieveAPIView):
+    permission_classes = [IsAdmin]
+    serializer_class = AccountSerializer
+    get_queryset = visible_accounts
+
+    def patch(self, request, pk):
+        serializer = AccountUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        changes = serializer.validated_data
+        require(
+            request.user,
+            {ROLE_PERMISSIONS.get(name, MANAGE_USERS) for name in changes},
+        )
+        user = services.change_account(
+            request.user, pk, AuditLog.Action.ACCOUNT_UPDATED, changes
+        )
+        return Response(AccountSerializer(user).data)
+
+    def delete(self, request, pk):
+        require(request.user, [MANAGE_USERS])
+        services.delete_account(request.user, pk)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminListView(generics.ListCreateAPIView):
+    permission_classes = [IsSuperAdmin]
+    serializer_class = AccountSerializer
+    pagination_class = Pagination
+
+    def get_queryset(self):
+        return accounts_with_permissions().filter(is_staff=True, is_superuser=False)
+
+    def create(self, request):
+        serializer = AdminCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save(actor=request.user)
+        return Response(AccountSerializer(user).data, status=status.HTTP_201_CREATED)
+
+
+class AdminDetailView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def put(self, request, pk):
+        """Makes an existing account an admin, or replaces its permissions."""
+        serializer = AdminPermissionsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = services.change_account(
+            request.user,
+            pk,
+            AuditLog.Action.ADMIN_ROLE_SET,
+            {"is_staff": True},
+            serializer.validated_data["permissions"],
+        )
+        return Response(AccountSerializer(user).data)
+
+    def delete(self, request, pk):
+        if not User.objects.filter(pk=pk, is_staff=True).exists():
+            raise NotFound()
+        services.change_account(
+            request.user,
+            pk,
+            AuditLog.Action.ADMIN_ROLE_REVOKED,
+            {"is_staff": False},
+            permissions=[],
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AuditLogListView(generics.ListAPIView):
+    permission_classes = [IsSuperAdmin]
+    serializer_class = AuditLogSerializer
+    pagination_class = Pagination
+    queryset = AuditLog.objects.select_related("actor", "target")

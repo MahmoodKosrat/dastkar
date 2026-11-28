@@ -1,0 +1,37 @@
+# Dastkar frontend (Flutter)
+
+Setup and run instructions are in the [project README](../README.md). The design is in [docs/ui-design.md](../docs/ui-design.md).
+
+## Structure
+
+| Path | Contents |
+|---|---|
+| `lib/main.dart` | App, theme and the navigation guard |
+| `lib/api.dart`, `lib/models.dart` | Typed Django API client and models |
+| `lib/session.dart`, `lib/storage.dart` | Signed-in state and secure storage |
+| `lib/l10n.dart` | All text in English, Kurdish Sorani and Arabic |
+| `lib/messages.dart` | API codes to translated messages, field checks |
+| `lib/theme.dart`, `lib/widgets.dart` | Identity and shared widgets |
+| `lib/screens/` | One file per area |
+| `assets/fonts/` | Vazirmatn, Fraunces, Noto Naskh Arabic (SIL OFL) |
+
+State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only added packages are `http`, `material_ui` and `flutter_secure_storage`.
+
+## Behaviour
+
+- **Guards:** the app is rebuilt when the person, their roles or permissions change, so earlier screens cannot stay open. Roles reload after a refusal and when the app is resumed. Hidden or disabled controls are a convenience; the server decides.
+- **Tokens:** kept in the Android Keystore or iOS Keychain. On the web they are encrypted in browser storage, which is weaker. Refresh happens one at a time; a rejected session returns to Welcome.
+- **Language:** a guest's choice stays on the device. After sign-in the account's language applies, and changing it in Profile saves it to the account.
+- **Kurdish:** Flutter has no Sorani strings, so its own widget labels (for example tooltips of built-in controls) appear in Arabic.
+
+## Tests
+
+```powershell
+flutter test
+```
+
+`test/live_api_test.dart` (client) and `test/live_ui_test.dart` (screens) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values:
+
+```powershell
+flutter test test/live_api_test.dart --dart-define=LIVE_EMAIL=<super admin email> --dart-define=LIVE_PASSWORD=<password> --dart-define=API_URL=http://127.0.0.1:8000/api
+```

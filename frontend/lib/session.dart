@@ -1,0 +1,121 @@
+import 'package:flutter/foundation.dart';
+
+import 'api.dart';
+import 'l10n.dart';
+import 'models.dart';
+import 'storage.dart';
+
+enum SessionStatus { loading, signedOut, signedIn, offline }
+
+/// Who is using the app, and in which language.
+class Session extends ChangeNotifier {
+  Session(this.api, this._store) {
+    api.onSessionEnded = () => _signedOut(T.sessionEnded);
+  }
+
+  final ApiClient api;
+  final KeyValueStore _store;
+
+  SessionStatus status = SessionStatus.loading;
+  Account? user;
+  AppLanguage language = AppLanguage.en;
+
+  /// Why a saved session could not be checked at start-up.
+  ApiError? startError;
+
+  /// A one-time message for the next screen.
+  T? notice;
+
+  Future<void> start() async {
+    status = SessionStatus.loading;
+    notifyListeners();
+    final saved = await _store.read('language');
+    language = AppLanguage.fromCode(
+      saved ?? PlatformDispatcher.instance.locale.languageCode,
+    );
+    await api.restore();
+    if (!api.hasSession) return _signedOut(null);
+    try {
+      await _signedIn(await api.me());
+    } on ApiError catch (error) {
+      if (!api.hasSession) {
+        _signedOut(T.sessionEnded);
+      } else {
+        // Keep the tokens: the server may simply be unreachable.
+        startError = error;
+        status = SessionStatus.offline;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> login(String email, String password) async =>
+      _signedIn(await api.login(email, password));
+
+  Future<void> register({
+    required String fullName,
+    required String email,
+    required String phone,
+    required String password,
+  }) async {
+    final account = await api.register({
+      'full_name': fullName,
+      'email': email,
+      'phone_number': phone,
+      'password': password,
+      'preferred_language': language.code,
+    });
+    await _signedIn(account, notice: T.accountReady);
+  }
+
+  Future<void> logout() async {
+    await api.logout();
+    _signedOut(null);
+  }
+
+  /// Reloads roles and permissions: after a refusal, or on returning to the app.
+  Future<void> refreshUser() async {
+    if (user == null) return;
+    try {
+      user = await api.me();
+      notifyListeners();
+    } on ApiError {
+      // A rejected session is already handled; anything else can wait.
+    }
+  }
+
+  /// The account language wins after sign-in; guests keep theirs on the device.
+  Future<void> setLanguage(AppLanguage value) async {
+    final previous = language;
+    language = value;
+    notifyListeners();
+    if (user != null) {
+      try {
+        final updated = await api.saveLanguage(value.code);
+        user = updated;
+      } on ApiError {
+        language = previous;
+        notifyListeners();
+        rethrow;
+      }
+    }
+    await _store.write('language', value.code);
+    notifyListeners();
+  }
+
+  Future<void> _signedIn(Account account, {T? notice}) async {
+    user = account;
+    language = AppLanguage.fromCode(account.language);
+    await _store.write('language', language.code);
+    this.notice = notice;
+    status = SessionStatus.signedIn;
+    notifyListeners();
+  }
+
+  void _signedOut(T? reason) {
+    user = null;
+    notice = reason;
+    status = SessionStatus.signedOut;
+    notifyListeners();
+  }
+}

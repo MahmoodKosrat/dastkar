@@ -1,0 +1,21 @@
+# Backend and frontend have their own .gitignore files.
+.env
+.env.*
+!.env.example
+# Database backups hold personal data and password hashes.
+backups/
+DastkarBackups/
+*.dump
+*.backup
+*.sql
+*.sql.gz
+!backend/e2e/integrity.sql
+# Keys and local tool settings.
+*.pem
+*.key
+*.jks
+*.keystore
+graphify-out/
+.idea/
+Thumbs.db
+.DS_Store

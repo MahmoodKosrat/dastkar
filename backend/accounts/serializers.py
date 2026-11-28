@@ -1,0 +1,286 @@
+import re
+from collections.abc import Mapping
+
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.exceptions import TokenBackendError
+from rest_framework_simplejwt.serializers import (
+    PasswordField,
+    TokenObtainPairSerializer,
+    TokenRefreshSerializer,
+)
+
+from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.state import token_backend
+
+from . import services
+from .models import ADMIN_PERMISSIONS, AuditLog, User
+
+# Bounds the work one request can ask of the password hasher and validators.
+PASSWORD_MAX_LENGTH = 128
+
+
+class ProfileSerializer(serializers.ModelSerializer):
+    roles = serializers.ReadOnlyField()
+    permissions = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "email",
+            "full_name",
+            "phone_number",
+            "preferred_language",
+            "roles",
+            "permissions",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+    def get_permissions(self, user):
+        """What this person may do; the Super Admin may do everything."""
+        if user.is_superuser:
+            return sorted(ADMIN_PERMISSIONS)
+        return services.admin_permissions(user)
+
+
+class LowercaseEmailField(serializers.EmailField):
+    def to_internal_value(self, data):
+        return super().to_internal_value(data).lower()
+
+
+class PhoneNumberField(serializers.CharField):
+    """Accepts separators and Iraqi local mobile numbers (07xxxxxxxxx)."""
+
+    def to_internal_value(self, data):
+        value = re.sub(r"[ ()-]", "", super().to_internal_value(data))
+        if re.fullmatch(r"07[0-9]{9}", value):
+            value = "+964" + value[1:]
+        return value
+
+
+class StrictSerializer(serializers.Serializer):
+    """Refuses extra keys, so nobody can believe they set is_staff or similar."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, Mapping):
+            unknown = set(data) - set(self.fields)
+            if unknown:
+                raise serializers.ValidationError(
+                    {name: ["This field is not allowed."] for name in unknown}
+                )
+        return super().to_internal_value(data)
+
+
+class RegisterSerializer(StrictSerializer):
+    email = LowercaseEmailField(max_length=254)
+    full_name = serializers.CharField(max_length=150)
+    phone_number = PhoneNumberField(
+        validators=User._meta.get_field("phone_number").validators
+    )
+    password = serializers.CharField(
+        write_only=True, trim_whitespace=False, max_length=PASSWORD_MAX_LENGTH
+    )
+    preferred_language = serializers.ChoiceField(
+        choices=User.Language.choices, required=False
+    )
+
+    def validate_email(self, value):
+        if User.objects.filter(email=value).exists():
+            raise serializers.ValidationError(
+                "An account with this email already exists.", code="unique"
+            )
+        return value
+
+    def validate_phone_number(self, value):
+        if User.objects.filter(phone_number=value).exists():
+            raise serializers.ValidationError(
+                "An account with this phone number already exists.", code="unique"
+            )
+        return value
+
+    def validate(self, attrs):
+        candidate = User(
+            email=attrs["email"],
+            full_name=attrs["full_name"],
+            phone_number=attrs["phone_number"],
+        )
+        try:
+            validate_password(attrs["password"], candidate)
+        except DjangoValidationError as error:
+            # Keeps codes such as password_too_common.
+            raise serializers.ValidationError(
+                {"password": serializers.as_serializer_error(error)["non_field_errors"]}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        # Only declared fields reach here, so this always creates a customer.
+        try:
+            with transaction.atomic():
+                return User.objects.create_user(**validated_data)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(serializers.as_serializer_error(error))
+        except IntegrityError:
+            # Another request created the same account after our checks.
+            raise serializers.ValidationError(
+                {"non_field_errors": ["An account with these details already exists."]}
+            )
+
+
+class LanguageSerializer(StrictSerializer):
+    """The only thing people can change about their own account."""
+
+    preferred_language = serializers.ChoiceField(choices=User.Language.choices)
+
+
+class AccountSerializer(ProfileSerializer):
+    """What admins see about an account."""
+
+    class Meta(ProfileSerializer.Meta):
+        fields = ProfileSerializer.Meta.fields + [
+            "status",
+            "is_active",
+            "last_login",
+        ]
+        read_only_fields = fields
+
+    def get_permissions(self, user):
+        return services.admin_permissions(user)  # assigned only
+
+
+class AccountCreateSerializer(RegisterSerializer):
+    """An ordinary account made by an admin. Admins are made on /admins/."""
+
+    is_seller = serializers.BooleanField(required=False)
+    is_driver = serializers.BooleanField(required=False)
+
+    def create(self, validated_data):
+        actor = validated_data.pop("actor")
+        with transaction.atomic():
+            user = super().create(validated_data)
+            services.log_creation(actor, user)
+            return user
+
+
+class AccountUpdateSerializer(StrictSerializer):
+    """What can be changed on an existing account. Passwords cannot."""
+
+    full_name = serializers.CharField(max_length=150, required=False)
+    email = LowercaseEmailField(max_length=254, required=False)
+    phone_number = PhoneNumberField(
+        validators=User._meta.get_field("phone_number").validators, required=False
+    )
+    preferred_language = serializers.ChoiceField(
+        choices=User.Language.choices, required=False
+    )
+    status = serializers.ChoiceField(
+        choices=["active", "inactive", "suspended"], required=False
+    )
+    is_seller = serializers.BooleanField(required=False)
+    is_driver = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError("Send at least one field to change.")
+        return attrs
+
+
+class AccountFilterSerializer(serializers.Serializer):
+    role = serializers.ChoiceField(
+        choices=["customer", "seller", "driver", "admin", "super_admin"],
+        required=False,
+    )
+    status = serializers.ChoiceField(
+        choices=["active", "inactive", "suspended", "deleted"], required=False
+    )
+
+
+class AdminPermissionsSerializer(StrictSerializer):
+    permissions = serializers.MultipleChoiceField(
+        choices=list(ADMIN_PERMISSIONS.items())
+    )
+
+
+class AdminCreateSerializer(RegisterSerializer):
+    permissions = serializers.MultipleChoiceField(
+        choices=list(ADMIN_PERMISSIONS.items())
+    )
+
+    def create(self, validated_data):
+        actor = validated_data.pop("actor")
+        permissions = validated_data.pop("permissions")
+        with transaction.atomic():
+            user = super().create(validated_data)
+            return services.change_account(
+                actor,
+                user.pk,
+                AuditLog.Action.ADMIN_CREATED,
+                {"is_staff": True},
+                permissions,
+            )
+
+
+class AuditAccountSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ["id", "email"]
+
+
+class AuditLogSerializer(serializers.ModelSerializer):
+    actor = AuditAccountSerializer()
+    target = AuditAccountSerializer()
+
+    class Meta:
+        model = AuditLog
+        fields = ["id", "action", "actor", "target", "changes", "created_at"]
+
+
+class LoginSerializer(TokenObtainPairSerializer):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The library trims passwords; registration does not.
+        self.fields["password"] = PasswordField(
+            trim_whitespace=False, max_length=4096
+        )
+
+    def validate(self, attrs):
+        try:
+            tokens = super().validate(attrs)
+        except AuthenticationFailed:
+            # One answer for unknown email, wrong password and inactive account.
+            raise AuthenticationFailed(
+                "Invalid email or password.", "invalid_credentials"
+            )
+        return {"user": ProfileSerializer(self.user).data, **tokens}
+
+
+class RefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        try:
+            with transaction.atomic():
+                self._lock_account(attrs["refresh"])
+                return super().validate(attrs)
+        except User.DoesNotExist:
+            # The library would answer 500 for a deleted account.
+            raise AuthenticationFailed(
+                self.error_messages["no_active_account"], "no_active_account"
+            )
+
+    @staticmethod
+    def _lock_account(raw):
+        """Takes one account's refreshes in turn, so a token works only once.
+
+        It also makes a refresh wait for a suspension or deletion in progress.
+        """
+        try:
+            payload = token_backend.decode(raw, verify=True)
+        except TokenBackendError:
+            return  # super() reports the bad token
+        user_id = payload.get(api_settings.USER_ID_CLAIM)
+        User.objects.select_for_update(no_key=True).filter(pk=user_id).first()

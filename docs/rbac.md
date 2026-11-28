@@ -1,0 +1,126 @@
+# Roles and permissions
+
+The backend enforces every rule below. The Flutter app may hide controls based on `roles`, but that is not a security check.
+
+## Roles
+
+| Role | Stored as | `roles` in the API | How it is granted |
+|---|---|---|---|
+| Guest | No account | none | Anyone not signed in |
+| Customer | No flags | `["customer"]` | Public registration |
+| Seller | `is_seller` | adds `"seller"` | An admin approves the account |
+| Driver | `is_driver` | adds `"driver"` | An admin assigns it |
+| Admin | `is_staff` | `["admin"]` | A Super Admin |
+| Super Admin (exactly one) | `is_superuser` and `is_staff` | `["super_admin"]` | `manage.py createsuperuser` on the server only |
+
+- A customer can be a seller, a driver or both, on one account.
+- Staff accounts are never customers, sellers or drivers. Remove those roles before promoting an account.
+- Inactive accounts have no access, whatever their roles.
+- Roles are read from the database on each request, so a change applies at once, even to tokens already issued.
+
+## Permission matrix
+
+"Own" means only the user's own records. Rows marked *planned* have no endpoint yet; their permission class is ready.
+
+| Operation | Guest | Customer | Seller | Driver | Admin | Super Admin |
+|---|---|---|---|---|---|---|
+| Health check | yes | yes | yes | yes | yes | yes |
+| Register, log in | yes | yes | yes | yes | log in | log in |
+| Refresh, log out, view own profile, save own language | no | yes | yes | yes | yes | yes |
+| Browse the public catalog (*planned*) | yes | yes | yes | yes | yes | yes |
+| Customer features (*planned*) | no | own | own | own | no | no |
+| Seller features (*planned*) | no | no | own | no | no | no |
+| Driver features (*planned*) | no | no | no | own | no | no |
+| List and view ordinary accounts | no | no | no | no | yes | yes |
+| View admin and Super Admin accounts | no | no | no | no | no | yes |
+| Create, edit and delete ordinary accounts | no | no | no | no | `manage_users` | yes |
+| Activate, deactivate or suspend ordinary accounts | no | no | no | no | `manage_users` | yes |
+| Approve or remove sellers | no | no | no | no | `manage_sellers` | yes |
+| Assign or remove drivers | no | no | no | no | `manage_drivers` | yes |
+| Edit, suspend or delete admins | no | no | no | no | no | yes |
+| Create admins, set permissions, revoke | no | no | no | no | no | yes |
+| Read the audit log | no | no | no | no | no | yes |
+| Change the Super Admin through the API | no | no | no | no | no | no |
+| Change own role or status | no | no | no | no | no | no |
+
+Seller and driver columns include customer abilities. An account with both roles gets both columns.
+
+## Using the permission classes
+
+In `accounts/permissions.py`:
+
+| Class | Allows (active accounts only) |
+|---|---|
+| `IsCustomer` | Any non-staff account |
+| `IsApprovedSeller` | Sellers |
+| `IsDriver` | Drivers |
+| `IsAdmin` | Admins and Super Admins |
+| `IsSuperAdmin` | Super Admins |
+
+```python
+from accounts.permissions import IsApprovedSeller
+
+class MyProductsView(generics.ListAPIView):
+    permission_classes = [IsApprovedSeller]
+
+    def get_queryset(self):
+        return Product.objects.filter(shop__owner=self.request.user)
+```
+
+A class says who may use a view. **Each view must also limit records to their owner**, as `get_queryset` does above.
+
+- New views require a signed-in account by default. A guest view must set `permission_classes = [AllowAny]`.
+- For public views, also set `authentication_classes = []`, so a stale token cannot cause a `401`. A view that shows extra data to signed-in users should keep authentication.
+
+## Admin API
+
+Listing, creating, editing, status changes and deletion are described in [user-management.md](user-management.md). Admin roles are managed as follows (Super Admin only).
+
+### Create an admin
+
+`POST admins/` takes the registration fields plus `permissions`, and returns `201`:
+
+```json
+{
+  "email": "mod@example.com",
+  "full_name": "Moderator",
+  "phone_number": "07501234567",
+  "password": "<temporary password>",
+  "permissions": ["manage_users", "manage_sellers"]
+}
+```
+
+There is no password change endpoint yet, so the Super Admin knows this password. Where that matters, let the person register themselves and promote them with `PUT`.
+
+### Promote, change or revoke
+
+`PUT admins/<id>/` with `{"permissions": ["manage_drivers"]}`. The list replaces all current permissions and group memberships; `[]` leaves an admin who can only view ordinary accounts.
+
+`DELETE admins/<id>/` removes the role, permissions and groups. The account stays as a customer with its current status; use `DELETE users/<id>/` to delete it.
+
+## Audit log
+
+Each entry records the action, the actor, the target, the old and new values, and the time:
+
+```json
+{
+  "id": 2,
+  "action": "account_updated",
+  "actor": { "id": 3, "email": "mod@example.com" },
+  "target": { "id": 5, "email": "sara@example.com" },
+  "changes": { "is_seller": [false, true] },
+  "created_at": "2026-11-28T14:00:00+03:00"
+}
+```
+
+Actions: `super_admin_created` and `super_admin_password_recovered` (no actor), `account_created`, `account_deleted`, `admin_created`, `admin_role_set`, `admin_role_revoked`, `account_updated`.
+
+- Written in the same transaction as the change. Refused requests and changes that alter nothing are not recorded.
+- Accounts that appear in the log cannot be erased from the database. `DELETE users/<id>/` is a soft delete, so it still works.
+- **Not recorded:** changes made with `manage.py shell` or SQL, `changepassword`, and public registration. Anyone with server or database access can also edit the log.
+
+## Tests
+
+```powershell
+.venv\Scripts\python manage.py test accounts.test_rbac
+```

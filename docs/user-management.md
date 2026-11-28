@@ -1,0 +1,164 @@
+# User management API
+
+Base path `/api/admin/`. Every request needs `Authorization: Bearer <access token>` from an Admin or the Super Admin. Bodies are JSON. Who may do what is summarised in the [permission matrix](rbac.md#permission-matrix).
+
+| Method | Path | Purpose | Admin needs | Success |
+|---|---|---|---|---|
+| GET | `users/` | List, search and filter accounts | any admin | 200 |
+| POST | `users/` | Create an ordinary account | `manage_users` | 201 |
+| GET | `users/<id>/` | One account | any admin | 200 |
+| PATCH | `users/<id>/` | Edit information, status or roles | per field | 200 |
+| DELETE | `users/<id>/` | Delete an account (soft) | `manage_users` | 204 |
+| GET | `admins/` | List admins | Super Admin only | 200 |
+| POST | `admins/` | Create an admin account | Super Admin only | 201 |
+| PUT | `admins/<id>/` | Promote, or replace admin permissions | Super Admin only | 200 |
+| DELETE | `admins/<id>/` | Revoke the Admin role (account is kept) | Super Admin only | 204 |
+| GET | `audit-logs/` | History of administrative actions | Super Admin only | 200 |
+
+The Super Admin passes every permission check.
+
+**Who can be managed**
+
+- Admins: ordinary accounts only (Customers, Sellers, Drivers). Staff accounts are invisible to them (`404`), and changing one is refused (`403`).
+- Super Admin: ordinary and Admin accounts. Use `users/<id>/` to edit, suspend or delete an admin.
+- Nobody: their own account, or the Super Admin account (`403`).
+
+## Account object
+
+```json
+{
+  "id": 5,
+  "email": "sara@example.com",
+  "full_name": "Sara Ahmed",
+  "phone_number": "+9647501234567",
+  "preferred_language": "en",
+  "roles": ["customer", "seller"],
+  "created_at": "2026-11-28T12:00:00+03:00",
+  "updated_at": "2026-11-28T12:30:00+03:00",
+  "status": "active",
+  "is_active": true,
+  "last_login": null,
+  "permissions": []
+}
+```
+
+`permissions` lists assigned admin permissions. Responses never contain passwords, password hashes or tokens.
+
+## List, search and filter
+
+`GET users/?search=sara&role=seller&status=active&page=1&page_size=25`
+
+| Parameter | Meaning |
+|---|---|
+| `search` | Part of a name, email or phone number, ignoring case. Several words must all match. `07...` also matches `+9647...` |
+| `role` | `customer` (every non-staff account, including sellers and drivers), `seller`, `driver`, `admin`, `super_admin` |
+| `status` | `active`, `inactive`, `suspended`, `deleted`. Without it, deleted accounts are hidden |
+| `page`, `page_size` | 25 per page by default, 100 at most |
+
+```json
+{ "count": 31, "next": "http://127.0.0.1:8000/api/admin/users/?page=2", "previous": null, "results": [] }
+```
+
+Results are ordered by ID. An unknown `role` or `status` returns `400`; a page past the end returns `404`. Filters never widen what the caller may see: for an Admin, `role=admin` is empty.
+
+## Create
+
+`POST users/`
+
+```json
+{
+  "email": "sara@example.com",
+  "full_name": "Sara Ahmed",
+  "phone_number": "07501234567",
+  "password": "<initial password>",
+  "preferred_language": "ckb",
+  "is_seller": true
+}
+```
+
+The first five fields follow the [registration rules](api-auth.md#register). `is_seller` and `is_driver` are optional; setting one also needs `manage_sellers` or `manage_drivers`. New accounts are active. Any other field is refused. To create an admin use `POST admins/` ([details](rbac.md#create-an-admin)).
+
+There is no password change endpoint yet, so whoever creates the account knows its password.
+
+## Edit, status and roles
+
+`PATCH users/<id>/` with any of:
+
+| Field | Values | Admin permission |
+|---|---|---|
+| `full_name`, `email`, `phone_number`, `preferred_language` | As for registration | `manage_users` |
+| `status` | `active`, `inactive`, `suspended` | `manage_users` |
+| `is_seller` | `true` / `false` | `manage_sellers` |
+| `is_driver` | `true` / `false` | `manage_drivers` |
+
+If any field needs a missing permission, nothing changes. Passwords cannot be edited.
+
+| Status | Meaning | Can log in |
+|---|---|---|
+| `active` | Normal | yes |
+| `inactive` | Switched off, with no fault implied | no |
+| `suspended` | Blocked as a moderation measure | no |
+| `deleted` | Removed (set only by `DELETE`) | no |
+
+Setting `inactive` or `suspended` ends all of the account's sessions: access stops at once, and old refresh tokens stay revoked after reactivation. Suspensions have no reason field or expiry; an admin lifts them by setting `active`.
+
+## Deletion behaviour
+
+`DELETE users/<id>/` is a **soft delete**. The database row stays, so audit history and future related records (orders, reviews) keep working.
+
+| What happens | Detail |
+|---|---|
+| Status | `deleted`; `deleted_at` is recorded and the account cannot log in |
+| Sessions | All refresh tokens revoked |
+| Password | Made unusable |
+| Roles | Seller, Driver and Admin roles, permissions and groups removed |
+| Personal data | Name, email and phone are **kept** |
+| Email and phone | Stay reserved: they cannot register a new account |
+| Listing | Hidden unless `status=deleted` |
+| Afterwards | Final through the API: any further change returns `400` |
+
+Anonymising or permanently erasing personal data, and restoring deleted accounts, are not built. A retention policy has not been decided.
+
+`DELETE admins/<id>/` is different: it only removes the Admin role.
+
+## Super Admin
+
+- Exactly one is allowed. PostgreSQL enforces this with a unique index, keeps it active with a check constraint, and blocks deleting or demoting it with triggers.
+- It is created only on the server: `manage.py createsuperuser`. A second attempt fails.
+- The API cannot create, edit, suspend, delete or demote it.
+
+### Password recovery
+
+For a forgotten or exposed password, run in an interactive terminal on the server, from `backend/`:
+
+```powershell
+.venv\Scripts\python manage.py recover_superadmin
+```
+
+It shows the account's email (the login), asks twice for a hidden new password, applies the password rules, ends all of the Super Admin's sessions and writes an audit entry. There is no web route, and the password cannot be passed as an argument or environment variable. Anyone with server access can run it, so protect that access.
+
+Django's `changepassword` also works and rejects old access tokens, but leaves no audit entry.
+
+## Errors
+
+The format and common codes are in [api-auth.md](api-auth.md#errors).
+
+| Case | Status | Code |
+|---|---|---|
+| Invalid, duplicate or disallowed field; bad filter | 400 | `validation_error` |
+| Change to a deleted account; staff made a seller or driver | 400 | `validation_error` (`non_field_errors`) |
+| Not signed in | 401 | `not_authenticated` |
+| Missing permission; protected account | 403 | `permission_denied` |
+| Unknown ID or page; staff account viewed by an Admin | 404 | `not_found` |
+
+## Audit log
+
+Creating, editing, status and role changes, deletion, admin changes and Super Admin recovery are recorded with actor, target, old and new values, and time. Profile values such as old email addresses appear in it; passwords never do. Reads, refused requests and shell or SQL changes are not recorded. See [rbac.md](rbac.md#audit-log).
+
+## Tests
+
+From `backend/`, with PostgreSQL running:
+
+```powershell
+.venv\Scripts\python manage.py test accounts.test_users accounts.test_super_admin
+```

@@ -1,0 +1,87 @@
+/// Turns API codes into the approved, translated messages.
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import 'api.dart';
+import 'l10n.dart';
+
+String errorText(BuildContext context, ApiError error) {
+  final general = error.fieldCodes['non_field_errors'] ?? const [];
+  return switch (error.code) {
+    'invalid_credentials' => context.tr(T.badLogin),
+    'throttled' =>
+      error.retryAfter == null
+          ? context.tr(T.throttledLater)
+          : context.tr(T.throttled, error.retryAfter),
+    'permission_denied' => context.tr(T.noPermission),
+    'not_found' => context.tr(T.notFound),
+    ApiError.network => context.tr(T.offline),
+    'validation_error' when general.contains('account_deleted') => context.tr(
+      T.accountDeleted,
+    ),
+    'validation_error' when general.contains('role_conflict') => context.tr(
+      T.roleConflict,
+    ),
+    'validation_error' => context.tr(T.checkFields),
+    _ when error.status == 401 => context.tr(T.sessionEnded),
+    _ => context.tr(T.serverError),
+  };
+}
+
+const phoneExample = '0750 123 4567';
+
+/// The message for one form field, or null when the server accepted it.
+String? fieldError(BuildContext context, ApiError? error, String field) {
+  final codes = error?.fieldCodes[field];
+  if (codes == null || codes.isEmpty) return null;
+  final code = codes.first;
+  if (const {'required', 'blank', 'null'}.contains(code)) {
+    return context.tr(T.required);
+  }
+  if (code == 'max_length') return context.tr(T.tooLong);
+  return switch (field) {
+    'email' => context.tr(code == 'unique' ? T.emailTaken : T.emailInvalid),
+    'phone_number' =>
+      code == 'unique'
+          ? context.tr(T.phoneTaken)
+          : context.tr(T.phoneInvalid, phoneExample),
+    'password' => context.tr(switch (code) {
+      'password_too_short' => T.passwordShort,
+      'password_too_common' => T.passwordCommon,
+      'password_entirely_numeric' => T.passwordNumeric,
+      'password_too_similar' => T.passwordSimilar,
+      _ => T.fieldInvalid,
+    }),
+    _ => context.tr(T.fieldInvalid),
+  };
+}
+
+// --- Client-side checks. The server checks everything again. -----------------
+
+String? validateRequired(BuildContext context, String? value) =>
+    (value ?? '').trim().isEmpty ? context.tr(T.required) : null;
+
+String? validateEmail(BuildContext context, String? value) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return context.tr(T.required);
+  return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(text)
+      ? null
+      : context.tr(T.emailInvalid);
+}
+
+/// Iraqi mobile (07...) or international (+...) numbers, as the API accepts.
+String? validatePhone(BuildContext context, String? value) {
+  final text = (value ?? '').replaceAll(RegExp(r'[ ()-]'), '');
+  if (text.isEmpty) return context.tr(T.required);
+  return RegExp(r'^(07[0-9]{9}|\+[1-9][0-9]{7,14})$').hasMatch(text)
+      ? null
+      : context.tr(T.phoneInvalid, phoneExample);
+}
+
+String? validateNewPassword(BuildContext context, String? value) {
+  final text = value ?? '';
+  if (text.isEmpty) return context.tr(T.required);
+  if (text.length < 8) return context.tr(T.passwordShort);
+  return text.length > 128 ? context.tr(T.tooLong) : null;
+}

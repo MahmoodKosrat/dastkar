@@ -1,0 +1,200 @@
+# Dastkar
+
+Multilingual marketplace for homemade and handmade products. Project background is in [DastKar.md](DastKar.md).
+
+Built so far: the project foundation, the user account database, the [authentication API](docs/api-auth.md), [role-based access control](docs/rbac.md) and [user management](docs/user-management.md). The [UI design](docs/ui-design.md), revision 2, is approved. The [Flutter app](frontend/README.md) provides sign-in, role dashboards and user management. There are no marketplace features yet. Test results and a demonstration script are in the [testing report](docs/testing-report.md).
+
+```text
+backend/            Django + Django REST Framework API
+frontend/           Flutter app (Android, iOS, web)
+docker-compose.yml  PostgreSQL for local development
+```
+
+Commands below are for Windows PowerShell.
+
+## Prerequisites
+
+- Python 3.12 or newer (checked with 3.14)
+- Flutter 3.50 or newer, with its `bin` folder on `PATH`
+- Docker Desktop, running (or your own PostgreSQL server)
+
+## 1. Configure
+
+From the project root, only if `backend\.env` does not exist yet:
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+```
+
+Then replace both `change-me` values. A secret key can be generated with:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(50))"
+```
+
+| Variable | Purpose |
+|---|---|
+| `DJANGO_SECRET_KEY` | Required |
+| `DJANGO_DEBUG` | `true` for development; defaults to `false`. Also enables localhost CORS |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated host names |
+| `DJANGO_NUM_PROXIES` | Reverse proxies in front of Django, for rate limiting; defaults to `0` |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Required database credentials |
+| `POSTGRES_HOST`, `POSTGRES_PORT` | Default to `127.0.0.1` and `5432` |
+
+## 2. Start PostgreSQL
+
+From the project root:
+
+```powershell
+docker compose --env-file backend/.env up -d --wait
+```
+
+Stop it with `docker compose --env-file backend/.env stop`. Data persists in a Docker volume. The user, password and database name are applied only when that volume is first created.
+
+**Never run `docker compose down -v` unless you mean to delete every account.** Nothing backs the database up automatically: see [backup and recovery](docs/database-backup.md) and the [database security review](docs/database-security.md).
+
+To use your own PostgreSQL server instead, point the `POSTGRES_*` variables at it. The user needs permission to create databases so that tests can run.
+
+## 3. Run the backend
+
+```powershell
+cd backend
+```
+
+```powershell
+python -m venv .venv
+```
+
+```powershell
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+```powershell
+.venv\Scripts\python manage.py migrate
+```
+
+```powershell
+.venv\Scripts\python manage.py runserver
+```
+
+Health check: <http://127.0.0.1:8000/api/health/>
+
+| Result | Response |
+|---|---|
+| API and database up | `200 {"status": "ok", "database": "postgresql"}` |
+| Database unreachable | `503 {"status": "error", "database": "unavailable"}` |
+
+Tests (PostgreSQL must be running):
+
+```powershell
+.venv\Scripts\python manage.py test
+```
+
+### Create the Super Admin
+
+Run this yourself in a terminal, after `migrate`:
+
+```powershell
+.venv\Scripts\python manage.py createsuperuser
+```
+
+It asks for email, full name, phone number (for example `+9647501234567`) and a hidden password. Weak passwords are refused, even if you answer `y` to Django's "bypass password validation" question.
+
+Only one Super Admin is allowed, so a second attempt fails. If its password is lost, run `.venv\Scripts\python manage.py recover_superadmin` ([details](docs/user-management.md#password-recovery)).
+
+For an unattended setup, set `DJANGO_SUPERUSER_EMAIL`, `DJANGO_SUPERUSER_FULL_NAME`, `DJANGO_SUPERUSER_PHONE_NUMBER` and `DJANGO_SUPERUSER_PASSWORD`, run the command with `--noinput`, then remove the password from the environment. Do not store it in `.env` or in a script.
+
+## 4. Run the frontend
+
+In a second terminal:
+
+```powershell
+cd frontend
+```
+
+```powershell
+flutter pub get
+```
+
+```powershell
+flutter run -d chrome
+```
+
+The app opens on the Welcome screen. Start the backend first, and create the Super Admin to use the administration screens.
+
+### Backend base URL
+
+| Target | Default |
+|---|---|
+| Android emulator | `http://10.0.2.2:8000/api` |
+| Web, iOS simulator | `http://127.0.0.1:8000/api` |
+
+Override it (no trailing slash):
+
+```powershell
+flutter run --dart-define=API_URL=http://127.0.0.1:8000/api
+```
+
+- **Physical Android phone over USB:** run `adb reverse tcp:8000 tcp:8000`, then use the command above.
+- **Release builds:** pass an HTTPS `API_URL`. Plain HTTP is allowed only in Android debug builds.
+- **iOS:** building requires macOS and Xcode.
+
+Checks:
+
+```powershell
+flutter analyze
+```
+
+```powershell
+flutter test
+```
+
+## User accounts
+
+`accounts.User` (table `accounts_user`) is the Django user model. People log in with their email. Guests are anonymous visitors and have no row.
+
+| Column | Meaning | Rules |
+|---|---|---|
+| `id` | User ID | Auto-increment primary key |
+| `full_name` | Full name | Required, not blank, up to 150 characters |
+| `email` | Login | Required, unique, stored in lowercase |
+| `phone_number` | Private contact number | Required, unique, international format `+` and 8-15 digits |
+| `password` | Salted PBKDF2 hash | Never plain text |
+| `preferred_language` | App language | `ckb` (Sorani Kurdish), `ar` or `en`; default `en` |
+| `is_active` | Account status | Default `true`; inactive accounts cannot log in |
+| `is_seller` | Seller role | Default `false`; staff cannot be sellers |
+| `is_driver` | Driver role | Default `false`; staff cannot be drivers |
+| `is_staff` | Admin role | Default `false` |
+| `is_superuser` | Super Admin role | Default `false`; one account at most, always staff and active |
+| `suspended_at`, `deleted_at` | Suspension and soft deletion | Empty normally; either one requires `is_active` false |
+| `created_at`, `updated_at` | Timestamps | Set automatically |
+| `last_login` | Last login | Empty until login records it |
+
+PostgreSQL enforces the uniqueness, format and role rules with constraints.
+
+### Roles
+
+Guest, Customer, Seller, Driver, Admin and Super Admin. `user.roles` is derived from the account flags, so there is no separate role table. See [roles and permissions](docs/rbac.md) for the permission matrix, the admin API and the audit log.
+
+A customer becomes a seller or driver on the same account. `roles` does not check `is_active`; use the classes in `accounts/permissions.py`, which do.
+
+The audit log is the `accounts_auditlog` table, linked to the acting and the affected user.
+
+### Relationships
+
+- `accounts_user` to `auth_group`: many-to-many through `accounts_user_groups`
+- `accounts_user` to `auth_permission`: many-to-many through `accounts_user_user_permissions`
+- `auth_group` to `auth_permission`: many-to-many through `auth_group_permissions`
+- `auth_permission` to `django_content_type`: many-to-one
+
+These are Django's built-in permission tables. Admin permissions are stored in them.
+
+### Notes for later work
+
+- `create_user()` does not check password strength. The registration API does; any other code that sets a password must call `validate_password()`.
+- Models store phone numbers in international format only. The registration API converts Iraqi `07...` input.
+- `QuerySet.update()` skips `updated_at` and email lowercasing; the database still rejects invalid values.
+
+## App ID
+
+The Android and iOS application ID is still the placeholder `com.example.dastkar`. Change it before distributing the app.

@@ -1,0 +1,248 @@
+/// The signed-in frame: navigation built from the account's roles.
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../l10n.dart';
+import '../models.dart';
+import '../session.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'admin_home.dart';
+import 'audit.dart';
+import 'home.dart';
+import 'profile.dart';
+import 'users.dart';
+
+enum AppSection {
+  home,
+  selling,
+  deliveries,
+  dashboard,
+  users,
+  admins,
+  audit,
+  profile,
+}
+
+/// What this account may open. The server enforces the same rules.
+List<AppSection> sectionsFor(Account user) => [
+  if (user.isAdmin) ...[
+    AppSection.dashboard,
+    AppSection.users,
+    if (user.isSuperAdmin) ...[AppSection.admins, AppSection.audit],
+  ] else ...[
+    AppSection.home,
+    if (user.isSeller) AppSection.selling,
+    if (user.isDriver) AppSection.deliveries,
+  ],
+  AppSection.profile,
+];
+
+(IconData, T) _look(AppSection section) => switch (section) {
+  AppSection.home => (Icons.home_outlined, T.home),
+  AppSection.selling => (Icons.storefront_outlined, T.selling),
+  AppSection.deliveries => (Icons.local_shipping_outlined, T.deliveries),
+  AppSection.dashboard => (Icons.grid_view_outlined, T.dashboard),
+  AppSection.users => (Icons.group_outlined, T.users),
+  AppSection.admins => (Icons.shield_outlined, T.admins),
+  AppSection.audit => (Icons.list_alt, T.auditLog),
+  AppSection.profile => (Icons.person_outline, T.profile),
+};
+
+class RoleShell extends StatefulWidget {
+  const RoleShell({super.key, required this.session});
+
+  final Session session;
+
+  @override
+  State<RoleShell> createState() => _RoleShellState();
+}
+
+class _RoleShellState extends State<RoleShell> {
+  AppSection? _selected;
+  String? _userStatus; // preselected filter for the user list
+  int _visit = 0;
+
+  // Roles changed by an admin appear when the person returns to the app.
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: widget.session.refreshUser);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _go(AppSection section, {String? userStatus}) => setState(() {
+    _selected = section;
+    _userStatus = userStatus;
+    _visit++;
+  });
+
+  Widget _page(AppSection section, Account user) => switch (section) {
+    AppSection.home => CustomerHome(
+      session: widget.session,
+      onProfile: () => _go(AppSection.profile),
+    ),
+    AppSection.selling => SellerHome(onProfile: () => _go(AppSection.profile)),
+    AppSection.deliveries => DriverHome(
+      user: user,
+      onProfile: () => _go(AppSection.profile),
+    ),
+    AppSection.dashboard => AdminHome(
+      session: widget.session,
+      onUsers: ({status}) => _go(AppSection.users, userStatus: status),
+      onAudit: () => _go(AppSection.audit),
+    ),
+    AppSection.users => UsersView(
+      key: ValueKey('users $_visit'),
+      session: widget.session,
+      initialStatus: _userStatus,
+    ),
+    AppSection.admins => UsersView(
+      key: ValueKey('admins $_visit'),
+      session: widget.session,
+      admins: true,
+    ),
+    AppSection.audit => AuditView(
+      key: ValueKey('audit $_visit'),
+      session: widget.session,
+    ),
+    AppSection.profile => ProfileView(session: widget.session),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final user = widget.session.user!;
+    final sections = sectionsFor(user);
+    final selected = sections.contains(_selected) ? _selected! : sections.first;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final title = selected == AppSection.home ? T.brand : _look(selected).$2;
+
+    final content = Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text(context.tr(title)),
+        bottom: user.isAdmin ? null : const KilimBand(),
+        actions: [
+          if (user.isAdmin)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: Tag(
+                context.tr(user.isSuperAdmin ? T.superAdmin : T.admin),
+                tone: user.isSuperAdmin ? Tone.saffron : Tone.teal,
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 16),
+            child: Avatar(user, radius: 18),
+          ),
+        ],
+      ),
+      body: SafeArea(top: false, child: _page(selected, user)),
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: sections.indexOf(selected),
+              onDestinationSelected: (i) => _go(sections[i]),
+              destinations: [
+                for (final section in sections)
+                  NavigationDestination(
+                    icon: Icon(_look(section).$1),
+                    label: context.tr(_look(section).$2),
+                  ),
+              ],
+            ),
+    );
+    if (!wide) return content;
+
+    return Row(
+      children: [
+        _SideMenu(
+          sections: sections,
+          selected: selected,
+          onSelected: _go,
+          onLogout: () => confirmLogout(context, widget.session),
+        ),
+        Expanded(child: content),
+      ],
+    );
+  }
+}
+
+class _SideMenu extends StatelessWidget {
+  const _SideMenu({
+    required this.sections,
+    required this.selected,
+    required this.onSelected,
+    required this.onLogout,
+  });
+
+  final List<AppSection> sections;
+  final AppSection selected;
+  final ValueChanged<AppSection> onSelected;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(IconData icon, T label, bool on, VoidCallback onTap) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: ListTile(
+        selected: on,
+        selectedTileColor: Palette.surface,
+        selectedColor: Palette.primaryDark,
+        textColor: Palette.surface,
+        iconColor: Palette.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        leading: Icon(icon),
+        title: Text(context.tr(label)),
+        onTap: onTap,
+      ),
+    );
+
+    return Material(
+      color: Palette.primaryDark,
+      child: SafeArea(
+        child: SizedBox(
+          width: 236,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ListView(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 20),
+                        child: Text(
+                          context.tr(T.brand),
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(color: Palette.surface),
+                        ),
+                      ),
+                      for (final section in sections)
+                        item(
+                          _look(section).$1,
+                          _look(section).$2,
+                          section == selected,
+                          () => onSelected(section),
+                        ),
+                    ],
+                  ),
+                ),
+                item(Icons.logout, T.logOut, false, onLogout),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
