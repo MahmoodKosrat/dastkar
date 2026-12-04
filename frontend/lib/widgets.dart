@@ -782,9 +782,11 @@ class AppField extends StatefulWidget {
     this.autofill,
     this.onChanged,
     this.onSubmitted,
+    this.maxLines = 1,
   });
 
   final String label;
+  final int maxLines;
   final TextEditingController controller;
   final IconData? icon;
   final String? Function(String?)? validator;
@@ -826,7 +828,11 @@ class _AppFieldState extends State<AppField> {
             obscureText: widget.secret && _hidden,
             enableSuggestions: !widget.secret,
             autocorrect: false,
-            keyboardType: widget.keyboard,
+            keyboardType: widget.maxLines > 1
+                ? TextInputType.multiline
+                : widget.keyboard,
+            minLines: widget.maxLines > 1 ? (widget.maxLines < 3 ? widget.maxLines : 3) : null,
+            maxLines: widget.secret ? 1 : widget.maxLines,
             autofillHints: widget.autofill,
             inputFormatters: widget.keyboard == TextInputType.phone
                 ? const [WesternDigits()]
@@ -1076,4 +1082,55 @@ String formatDate(DateTime date) {
 String formatDateTime(DateTime date) {
   String two(int n) => n.toString().padLeft(2, '0');
   return '${formatDate(date)} ${two(date.hour)}:${two(date.minute)}';
+}
+
+/// A picture that needs the signed-in person's token (private application pictures).
+class PrivateImage extends StatefulWidget {
+  const PrivateImage(
+    this.url, {
+    super.key,
+    required this.api,
+    this.size = 72,
+    this.fallback = Icons.image_outlined,
+  });
+
+  final String? url;
+  final ApiClient api;
+  final double size;
+  final IconData fallback;
+
+  @override
+  State<PrivateImage> createState() => _PrivateImageState();
+}
+
+class _PrivateImageState extends State<PrivateImage> {
+  late final Future<Map<String, String>> _headers = widget.api.imageHeaders();
+
+  @override
+  Widget build(BuildContext context) {
+    final box = Container(
+      width: widget.size,
+      height: widget.size,
+      color: Palette.primarySoft,
+      child: Icon(widget.fallback, color: Palette.primary),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: widget.url == null
+          ? box
+          : FutureBuilder<Map<String, String>>(
+              future: _headers,
+              builder: (context, snapshot) => !snapshot.hasData
+                  ? box
+                  : Image.network(
+                      widget.url!,
+                      headers: snapshot.data,
+                      width: widget.size,
+                      height: widget.size,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => box,
+                    ),
+            ),
+    );
+  }
 }

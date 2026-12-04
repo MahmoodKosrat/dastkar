@@ -9,6 +9,8 @@ urlpatterns = [
     path("api/auth/", include("accounts.urls")),
     path("api/admin/", include("accounts.admin_urls")),
     path("api/admin/catalog/", include("catalog.admin_urls")),
+    path("api/admin/artisans/", include("artisans.admin_urls")),
+    path("api/artisans/", include("artisans.urls")),
     path("api/catalog/", include("catalog.urls")),
     re_path(r"^api/", errors.not_found),
 ]

@@ -15,6 +15,7 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 
 - **Artisan** is the official name of the role that was called Seller until 4 December 2026. An artisan is a small or home-based business owner who sells handmade, homemade, artistic or personalized products, including homemade food. Migration `0006_seller_to_artisan` renamed the `is_seller` column to `is_artisan` and the `manage_sellers` permission to `manage_artisans` in place, so existing accounts and grants carried over. API names: role `artisan`, field `is_artisan`, filter `?role=artisan`, permission `manage_artisans`. The old names are refused.
 - Audit entries written before the rename keep the old names `is_seller` and `manage_sellers`. They are history and are not edited; the Flutter audit screen shows them as Artisan.
+- The `is_artisan` flag is only the account role. Selling eligibility needs an approved business profile and approved, active specialties as well ([artisans.md](artisans.md)); an administrator granting the flag by hand does not create eligibility.
 - A customer can be an artisan, a driver or both, on one account.
 - Staff accounts are never customers, artisans or drivers. Remove those roles before promoting an account.
 - Inactive accounts have no access, whatever their roles.
@@ -38,7 +39,9 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | View admin and Super Admin accounts | no | no | no | no | no | yes |
 | Create, edit and delete ordinary accounts | no | no | no | no | `manage_users` | yes |
 | Activate, deactivate or suspend ordinary accounts | no | no | no | no | `manage_users` | yes |
-| Approve or remove artisans | no | no | no | no | `manage_artisans` | yes |
+| Approve or remove artisans (role flag only) | no | no | no | no | `manage_artisans` | yes |
+| Apply to become an Artisan ([application](artisans.md)) | no | yes | yes (to finish onboarding) | yes | no | no |
+| Review Artisan applications and specialty requests | no | no | no | no | `manage_artisans` | yes |
 | Assign or remove drivers | no | no | no | no | `manage_drivers` | yes |
 | Manage categories and subcategories | no | no | no | no | `manage_categories` | yes |
 | Edit, suspend or delete admins | no | no | no | no | no | yes |

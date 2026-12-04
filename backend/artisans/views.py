@@ -1,0 +1,402 @@
+import mimetypes
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Count, Q
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.parsers import MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.permissions import IsAdmin, IsCustomer
+from accounts.views import Pagination
+from dastkar.images import clean_image, reject
+
+from . import serializers as s, services
+from .models import (
+    Application, ApplicationSpecialty, BusinessProfile, Notification, PortfolioImage, SpecialtyRequest,
+)
+
+MANAGE = "accounts.manage_artisans"
+LOGO, COVER = "logo", "cover"
+
+
+class CanReviewArtisans(IsAdmin):
+    """Super Admin always; an Admin only with manage_artisans."""
+
+    def allows(self, user):
+        return user.is_staff and user.has_perm(MANAGE)
+
+
+def _mine(request, pk=None):
+    """The caller's own open application (404 when there is none)."""
+    app = (
+        Application.objects.filter(user=request.user, pk=pk)
+        if pk
+        else Application.objects.filter(user=request.user, status__in=Application.OPEN)
+    ).first()
+    if app is None:
+        raise NotFound()
+    return app
+
+
+def _data(request, app):
+    return s.application_data(app, request)
+
+
+# --- Applicant -----------------------------------------------------------------------
+
+
+class MeView(APIView):
+    permission_classes = [IsCustomer]
+
+    def get(self, request):
+        user = request.user
+        profile = BusinessProfile.objects.filter(user=user).select_related("user").first()
+        app = (
+            Application.objects.filter(user=user, status__in=Application.OPEN).first()
+            or Application.objects.filter(user=user).first()
+        )
+        return Response(
+            {
+                "profile": s.profile_data(profile) if profile else None,
+                "application": _data(request, app) if app else None,
+                "can_apply": profile is None
+                and not Application.objects.filter(user=user, status__in=Application.OPEN).exists(),
+                "unread_notifications": Notification.objects.filter(user=user, read_at=None).count(),
+                "terms": s.TERMS,
+            }
+        )
+
+
+class ApplicationView(APIView):
+    permission_classes = [IsCustomer]
+
+    def get(self, request):
+        return Response(_data(request, _mine(request)))
+
+    def post(self, request):
+        data = s.StartSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        app, created = services.start_application(request.user, data.validated_data.get("copy_from"))
+        return Response(_data(request, app), status=201 if created else 200)
+
+    def patch(self, request):
+        data = s.DraftSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        app = services.save_draft(_mine(request).pk, request.user, data.validated_data)
+        return Response(_data(request, app))
+
+
+class ApplicationListView(APIView):
+    """The caller's own earlier applications (rejected and withdrawn ones stay here)."""
+
+    permission_classes = [IsCustomer]
+
+    def get(self, request):
+        rows = Application.objects.filter(user=request.user).exclude(status="draft")
+        return Response(
+            [
+                {"id": a.pk, "status": a.status, "business_name": a.business_name,
+                 "submitted_at": a.submitted_at, "decided_at": a.decided_at,
+                 "applicant_message": a.applicant_message}
+                for a in rows
+            ]
+        )  # fmt: skip
+
+
+class ApplicationDetailView(APIView):
+    permission_classes = [IsCustomer]
+
+    def get(self, request, pk):
+        return Response(_data(request, _mine(request, pk)))
+
+
+class ActionView(APIView):
+    permission_classes = [IsCustomer]
+    action = None
+
+    def post(self, request):
+        app = getattr(services, self.action)(_mine(request).pk, request.user)
+        return Response(_data(request, app))
+
+
+def _editable_application(request):
+    app = _mine(request)
+    if app.status not in Application.EDITABLE:
+        services.fail("non_field_errors", "not_editable", "This application cannot be changed now.")
+    return app
+
+
+def _upload(request):
+    upload = request.FILES.get("image")
+    if upload is None:
+        reject("required", "Send an image.")
+    return clean_image(upload)
+
+
+def _drop_later(file):
+    if file:
+        name, storage = file.name, file.storage
+        transaction.on_commit(lambda: storage.delete(name))
+
+
+class SingleImageView(APIView):
+    """The business logo or cover of the open application."""
+
+    permission_classes = [IsCustomer]
+    parser_classes = [MultiPartParser]
+    kind = LOGO
+
+    @transaction.atomic
+    def put(self, request):
+        app = _editable_application(request)
+        content = _upload(request)
+        _drop_later(getattr(app, self.kind))
+        getattr(app, self.kind).save(content.name, content, save=True)
+        return Response(_data(request, app))
+
+    @transaction.atomic
+    def delete(self, request):
+        app = _editable_application(request)
+        _drop_later(getattr(app, self.kind))
+        setattr(app, self.kind, "")
+        app.save(update_fields=[self.kind, "updated_at"])
+        return Response(_data(request, app))
+
+
+class PortfolioView(APIView):
+    permission_classes = [IsCustomer]
+    parser_classes = [MultiPartParser]
+
+    @transaction.atomic
+    def post(self, request):
+        app = _editable_application(request)
+        if app.portfolio.count() >= settings.ARTISAN_PORTFOLIO_MAX_IMAGES:
+            reject("too_many_images", "The portfolio is full.")
+        content = _upload(request)
+        item = PortfolioImage(application=app)
+        item.image.save(content.name, content, save=True)
+        return Response(_data(request, app), status=201)
+
+
+class PortfolioItemView(APIView):
+    permission_classes = [IsCustomer]
+
+    def patch(self, request, pk):
+        data = s.PortfolioToggleSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        # The owner may change visibility at any time, even after a decision.
+        item = get_object_or_404(PortfolioImage, pk=pk, application__user=request.user)
+        app = item.application
+        item.is_public = data.validated_data["is_public"]
+        item.save(update_fields=["is_public"])
+        return Response(_data(request, app))
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        app = _editable_application(request)
+        item = get_object_or_404(PortfolioImage, pk=pk, application=app)
+        _drop_later(item.image)
+        item.delete()
+        return Response(_data(request, app))
+
+
+class ImageFileView(APIView):
+    """Streams a private picture to its owner or to a reviewer. Never cached."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk, kind, item=None):
+        if kind not in ("logo", "cover", "portfolio"):
+            raise NotFound()
+        app = get_object_or_404(Application, pk=pk)
+        user = request.user
+        reviewer = user.is_active and user.is_staff and user.has_perm(MANAGE)
+        owner = app.user_id == user.pk and user.is_active and not user.is_staff
+        if not (owner or (reviewer and app.status != Application.Status.DRAFT)):
+            raise NotFound()  # no hint that the picture exists
+        if kind == "portfolio":
+            field = get_object_or_404(PortfolioImage, pk=item, application=app).image
+        else:
+            field = getattr(app, kind)
+        if not field:
+            raise NotFound()
+        response = FileResponse(field.open("rb"), content_type=mimetypes.guess_type(field.name)[0] or "image/jpeg")
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+class SpecialtiesView(APIView):
+    permission_classes = [IsCustomer]
+
+    def get(self, request):
+        profile = get_object_or_404(BusinessProfile, user=request.user)
+        return Response(s.profile_data(profile))
+
+
+class SpecialtyRequestsView(APIView):
+    permission_classes = [IsCustomer]
+
+    def get(self, request):
+        profile = get_object_or_404(BusinessProfile, user=request.user)
+        rows = profile.requests.select_related("subcategory__category")
+        return Response([s.request_data(r) for r in rows])
+
+    def post(self, request):
+        data = s.SpecialtyIdsSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        made = services.request_specialties(request.user, data.validated_data["subcategories"])
+        return Response([s.request_data(r) for r in made], status=201)
+
+
+class NotificationsView(APIView):
+    permission_classes = [IsCustomer]
+
+    def get(self, request):
+        rows = Notification.objects.filter(user=request.user)[:50]
+        return Response(
+            [{"id": n.pk, "kind": n.kind, "message": n.message, "created_at": n.created_at, "read": bool(n.read_at)} for n in rows]
+        )
+
+    def post(self, request):
+        Notification.objects.filter(user=request.user, read_at=None).update(read_at=timezone.now())
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# --- Reviewers -----------------------------------------------------------------------
+
+REVIEWED = ~Q(status="draft")
+
+
+def _app_queryset():
+    return Application.objects.select_related("user", "reviewed_by").prefetch_related(
+        "specialties__subcategory__category", "portfolio", "history__actor"
+    )
+
+
+class AdminSummaryView(APIView):
+    permission_classes = [CanReviewArtisans]
+
+    def get(self, request):
+        c = Application.objects.exclude(status="draft").aggregate(
+            total=Count("id"),
+            pending=Count("id", filter=Q(status="pending")),
+            approved=Count("id", filter=Q(status="approved")),
+            rejected=Count("id", filter=Q(status="rejected")),
+            changes_requested=Count("id", filter=Q(status="changes_requested")),
+        )
+        c["pending_specialty_requests"] = SpecialtyRequest.objects.filter(status="pending").count()
+        return Response(c)
+
+
+class AdminApplicationListView(APIView):
+    permission_classes = [CanReviewArtisans]
+
+    def get(self, request):
+        q = request.query_params
+        rows = Application.objects.exclude(status="draft").select_related("user")
+        if q.get("status"):
+            rows = rows.filter(status=q["status"])
+        if q.get("search"):
+            term = q["search"].strip()
+            rows = rows.filter(
+                Q(business_name__icontains=term) | Q(user__full_name__icontains=term) | Q(user__email__icontains=term)
+            )
+        for param, lookup in (("category", "specialties__subcategory__category_id"), ("subcategory", "specialties__subcategory_id")):
+            if q.get(param, "").isdigit():
+                rows = rows.filter(**{lookup: int(q[param])})
+        order = "submitted_at" if q.get("ordering") == "submitted_at" else "-submitted_at"
+        rows = rows.distinct().order_by(order, "-id")
+        paginator = Pagination()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        items = [
+            {
+                "id": a.pk, "status": a.status, "business_name": a.business_name,
+                "applicant": {"full_name": a.user.full_name, "email": a.user.email},
+                "submitted_at": a.submitted_at, "decided_at": a.decided_at,
+            }
+            for a in page
+        ]  # fmt: skip
+        return paginator.get_paginated_response(items)
+
+
+class AdminApplicationView(APIView):
+    permission_classes = [CanReviewArtisans]
+
+    def get(self, request, pk):
+        app = get_object_or_404(_app_queryset().exclude(status="draft"), pk=pk)
+        return Response(s.application_data(app, request, reviewer=True))
+
+
+class AdminActionView(APIView):
+    permission_classes = [CanReviewArtisans]
+    action = None
+
+    def post(self, request, pk):
+        if self.action == "approve":
+            data = s.ApproveSerializer(data=request.data)
+            data.is_valid(raise_exception=True)
+            v = data.validated_data
+            services.approve(request.user, pk, v["specialties"], v["message"], v["note"])
+        elif self.action == "note":
+            data = s.NoteSerializer(data=request.data)
+            data.is_valid(raise_exception=True)
+            services.add_note(request.user, pk, data.validated_data["note"])
+        else:
+            data = s.ReviewSerializer(data=request.data)
+            data.is_valid(raise_exception=True)
+            v = data.validated_data
+            getattr(services, self.action)(request.user, pk, v["message"], v["note"])
+        app = get_object_or_404(_app_queryset(), pk=pk)
+        return Response(s.application_data(app, request, reviewer=True))
+
+
+class AdminRequestListView(APIView):
+    permission_classes = [CanReviewArtisans]
+
+    def get(self, request):
+        rows = SpecialtyRequest.objects.select_related("profile__user", "subcategory__category")
+        if request.query_params.get("status"):
+            rows = rows.filter(status=request.query_params["status"])
+        paginator = Pagination()
+        page = paginator.paginate_queryset(rows.order_by("-id"), request, view=self)
+        return paginator.get_paginated_response([s.request_data(r, reviewer=True) for r in page])
+
+
+class AdminRequestActionView(APIView):
+    permission_classes = [CanReviewArtisans]
+    approve = True
+
+    def post(self, request, pk):
+        data = s.ReviewSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        req = services.decide_request(request.user, pk, self.approve, v["message"], v["note"])
+        return Response(s.request_data(req, reviewer=True))
+
+
+class AdminRestrictionView(APIView):
+    permission_classes = [CanReviewArtisans]
+
+    def _profile(self, pk):
+        return s.restriction_data(get_object_or_404(BusinessProfile.objects.select_related("user"), pk=pk))
+
+    def get(self, request, pk):
+        return Response(self._profile(pk))
+
+    def post(self, request, pk):
+        data = s.RestrictionSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.set_restriction(request.user, pk, data.validated_data["reason"])
+        return Response(self._profile(pk))
+
+    def delete(self, request, pk):
+        services.set_restriction(request.user, pk, "")
+        return Response(self._profile(pk))

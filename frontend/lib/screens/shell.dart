@@ -9,6 +9,8 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'admin_home.dart';
+import 'artisan_admin.dart';
+import 'artisan_studio.dart';
 import 'audit.dart';
 import 'categories.dart';
 import 'home.dart';
@@ -22,6 +24,7 @@ enum AppSection {
   dashboard,
   users,
   categories,
+  applications,
   admins,
   audit,
   profile,
@@ -33,6 +36,7 @@ List<AppSection> sectionsFor(Account user) => [
     AppSection.dashboard,
     AppSection.users,
     if (user.can(Permission.categories)) AppSection.categories,
+    if (user.can(Permission.artisans)) AppSection.applications,
     if (user.isSuperAdmin) ...[AppSection.admins, AppSection.audit],
   ] else ...[
     AppSection.home,
@@ -49,6 +53,7 @@ List<AppSection> sectionsFor(Account user) => [
   AppSection.dashboard => (Icons.grid_view_outlined, T.dashboard),
   AppSection.users => (Icons.group_outlined, T.users),
   AppSection.categories => (Icons.category_outlined, T.categories),
+  AppSection.applications => (Icons.assignment_ind_outlined, T.manageApplications),
   AppSection.admins => (Icons.shield_outlined, T.admins),
   AppSection.audit => (Icons.list_alt, T.auditLog),
   AppSection.profile => (Icons.person_outline, T.profile),
@@ -94,7 +99,11 @@ class _RoleShellState extends State<RoleShell> {
       session: widget.session,
       onProfile: () => _go(AppSection.profile),
     ),
-    AppSection.studio => ArtisanHome(onProfile: () => _go(AppSection.profile)),
+    AppSection.studio => ArtisanStudio(
+      key: ValueKey('studio $_visit'),
+      session: widget.session,
+      onProfile: () => _go(AppSection.profile),
+    ),
     AppSection.deliveries => DriverHome(
       user: user,
       onProfile: () => _go(AppSection.profile),
@@ -112,6 +121,10 @@ class _RoleShellState extends State<RoleShell> {
     ),
     AppSection.categories => CategoriesView(
       key: ValueKey('categories $_visit'),
+      session: widget.session,
+    ),
+    AppSection.applications => ArtisanAdminView(
+      key: ValueKey('applications $_visit'),
       session: widget.session,
     ),
     AppSection.admins => UsersView(

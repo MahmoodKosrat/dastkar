@@ -25,6 +25,20 @@ It only reads the original database. Trust a file only after the line `Verified 
 - Keep a private copy of `backend\.env` in a password manager. A new `DJANGO_SECRET_KEY` logs everyone out.
 - The script saves the database named when the container was created. It does not save database roles or their passwords.
 
+## Uploaded pictures are not in the dump
+
+The dump holds only database rows. Pictures are files, in two folders that must be copied **together with** each dump (the rows point at the files, and a file without its row is orphaned):
+
+| Folder | Holds | Default | Setting | Public? |
+|---|---|---|---|---|
+| `backend\media\` | category and subcategory pictures | `backend\media` | `DJANGO_MEDIA_ROOT` | Yes, served at `/media/` |
+| `backend\private_media\` | applicants' logos, covers and portfolio pictures | `backend\private_media` | `DJANGO_PRIVATE_MEDIA_ROOT` | **No.** Only the API streams them, to the owner and to reviewers with `manage_artisans` |
+
+- Copy both after `backup-db.ps1` (for example `Copy-Item backend\media, backend\private_media -Destination $HOME\DastkarBackups\files-YYYYMMDD -Recurse`). Neither folder exists until the first upload; skip a missing one.
+- `private_media` holds personal photographs: keep its copy as private as the dump, unencrypted copies included. Never put it, or a copy of it, under `media` or in a web-served or synced folder, and never commit either folder (both are git-ignored).
+- Never delete either folder to "clean up". To restore, put the files back at the same relative paths before starting Django.
+- Not tested: restoring the dump and the folders together on another machine.
+
 ## Recover
 
 This restores into a **new** database, `dastkar_restore`, and leaves existing databases unchanged. Replace `FILE.dump` with the backup's name.

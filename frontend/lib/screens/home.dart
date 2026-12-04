@@ -3,12 +3,14 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
 import '../l10n.dart';
 import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
+import 'artisan_apply.dart';
 
-InfoCard _accountCard(BuildContext context, VoidCallback onTap) => InfoCard(
+InfoCard accountCard(BuildContext context, VoidCallback onTap) => InfoCard(
   icon: Icons.person_outline,
   title: context.tr(T.yourAccount),
   text: context.tr(T.yourAccountSub),
@@ -30,6 +32,35 @@ class CustomerHome extends StatefulWidget {
 }
 
 class _CustomerHomeState extends State<CustomerHome> {
+  ArtisanMe? _me;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMe();
+    if (widget.session.applyAfterSignIn) {
+      widget.session.applyAfterSignIn = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => ArtisanWizard(session: widget.session),
+          ),
+        );
+        _loadMe();
+      });
+    }
+  }
+
+  Future<void> _loadMe() async {
+    try {
+      final me = await widget.session.api.artisanMe();
+      if (mounted) setState(() => _me = me);
+    } on ApiError {
+      // The card is optional: the rest of the home screen still works.
+    }
+  }
+
   @override
   void dispose() {
     widget.session.notice = null; // the welcome message is shown once
@@ -68,54 +99,12 @@ class _CustomerHomeState extends State<CustomerHome> {
           ),
         ),
         CategoryGrid(api: widget.session.api),
-        if (!user.isArtisan)
-          InfoCard(
-            icon: Icons.storefront_outlined,
-            tone: Tone.saffron,
-            title: context.tr(T.sellTitle),
-            text: context.tr(T.sellSub),
-          ),
-        _accountCard(context, widget.onProfile),
+        if (_me != null && !user.isArtisan)
+          ApplyCard(session: widget.session, me: _me!, onChanged: _loadMe),
+        accountCard(context, widget.onProfile),
       ],
     );
   }
-}
-
-class ArtisanHome extends StatelessWidget {
-  const ArtisanHome({super.key, required this.onProfile});
-
-  final VoidCallback onProfile;
-
-  @override
-  Widget build(BuildContext context) => PageBody(
-    children: [
-      FeatureCard(
-        badge: Tag(
-          context.tr(T.approvedArtisan),
-          tone: Tone.success,
-          icon: Icons.check,
-        ),
-        title: context.tr(T.craftHome),
-        text: context.tr(T.approvedSub),
-      ),
-      Text(
-        context.tr(T.preparing),
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
-      for (final (icon, title, text) in [
-        (Icons.storefront_outlined, T.shop, T.shopSub),
-        (Icons.shopping_bag_outlined, T.products, T.productsSub),
-        (Icons.list_alt, T.orders, T.ordersSub),
-      ])
-        InfoCard(
-          icon: icon,
-          title: context.tr(title),
-          text: context.tr(text),
-          trailing: Tag(context.tr(T.comingSoon), tone: Tone.neutral),
-        ),
-      _accountCard(context, onProfile),
-    ],
-  );
 }
 
 class DriverHome extends StatelessWidget {
@@ -138,7 +127,7 @@ class DriverHome extends StatelessWidget {
         text: context.tr(T.noDeliveriesSub),
       ),
       Notice(context.tr(T.driverNote)),
-      _accountCard(context, onProfile),
+      accountCard(context, onProfile),
     ],
   );
 }

@@ -92,6 +92,7 @@ void main() {
       );
       await pumpApp(tester, session);
       await tapText(tester, 'Create account');
+      await tapText(tester, 'Customer'); // the account type
       await fill(tester, [
         'Sara Ahmed',
         'sara@example.com',

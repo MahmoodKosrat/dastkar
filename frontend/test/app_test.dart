@@ -268,6 +268,7 @@ void main() {
       });
       await pumpApp(tester, session);
       await tapText(tester, 'Create account');
+      await tapText(tester, 'Customer'); // the account type
       final submit = find.widgetWithText(FilledButton, 'Create account');
       await tester.ensureVisible(submit);
       await tester.tap(submit);
@@ -315,7 +316,10 @@ void main() {
       phone(tester);
       final sent = <String>[];
       final session = await fakeSession((r) async {
-        if (r.url.path.startsWith('/api/catalog/')) return json({'results': []});
+        if (r.url.path.startsWith('/api/catalog/') ||
+            r.url.path.startsWith('/api/artisans/')) {
+          return json({'results': []});
+        }
         sent.add('${r.method} ${r.body}');
         return json(account(language: 'ckb'));
       }, user: account());

@@ -91,6 +91,7 @@ void main() {
 
       // Register, then register the same details again.
       await tap(tester, find.text('Create account'));
+      await tap(tester, find.text('Customer')); // the account-type screen
       await until(tester, find.byType(TextFormField));
       await fill(tester, [
         'UI Customer',
@@ -109,6 +110,7 @@ void main() {
       expect(store.values.keys, ['language']);
 
       await tap(tester, find.text('Create account'));
+      await tap(tester, find.text('Customer'));
       await fill(tester, [
         'UI Customer',
         email,
@@ -122,6 +124,9 @@ void main() {
         find.text('This phone number already has an account.'),
         findsOneWidget,
       );
+      await tester.pageBack(); // the form, then the account-type screen
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
       await tester.pageBack();
       await tester.pump(const Duration(seconds: 1));
 

@@ -59,7 +59,7 @@ def new_admin(tag, n, permissions):
 
 
 a_id, a_token = new_admin("limited", 3, ["manage_users", "manage_artisans"])
-other_id, _ = new_admin("other", 4, [])
+other_id, o_token = new_admin("other", 4, [])
 
 # Guests and customers.
 endpoints = [("GET", "admin/users/"), ("POST", "admin/users/"), ("GET", f"admin/users/{c_id}/"),
@@ -89,6 +89,52 @@ check("admin creates admin", call("POST", "admin/admins/", person("evil", 5, per
 check("admin creates staff via users", call("POST", "admin/users/", person("evil", 5, is_staff=True), a_token)[0], 400)
 check("admin raises own permissions", call("PUT", f"admin/admins/{a_id}/", {"permissions": ["manage_drivers"]}, a_token)[0], 403)
 check("admin reads audit log", call("GET", "admin/audit-logs/", None, a_token)[0], 403)
+
+# Artisan applications: who may review, privilege fields, selling restriction.
+for method, path in [("GET", "admin/artisans/summary/"), ("GET", "admin/artisans/applications/"),
+                     ("POST", "admin/artisans/applications/1/approve/"), ("POST", "admin/artisans/profiles/1/restriction/")]:
+    body = {} if method == "POST" else None
+    check(f"guest {method} {path}", call(method, path, body)[0], 401)
+    check(f"customer {method} {path}", call(method, path, body, c_token)[0], 403)
+    check(f"admin without manage_artisans {method} {path}", call(method, path, body, o_token)[0], 403)
+check("admin with manage_artisans reads the summary", call("GET", "admin/artisans/summary/", None, a_token)[0], 200)
+
+status, applicant = call("POST", "auth/register/", person("applicant", 5))
+check("applicant registers", status, 201)
+ap_token = applicant["access"]
+tree = call("GET", "catalog/categories/")[1]["results"][0]["id"]
+sub_id = call("GET", f"catalog/categories/{tree}/")[1]["subcategories"][0]["id"]
+check("applicant starts a draft", call("POST", "artisans/application/", {}, ap_token)[0], 201)
+for field in ("is_artisan", "is_staff", "status", "slug"):
+    check(f"draft with {field}", call("PATCH", "artisans/application/", {field: True}, ap_token)[0], 400)
+check("draft with a made-up specialty", call("PATCH", "artisans/application/", {"specialties": [999999]}, ap_token)[0], 400)
+full = {"business_name": "E2E Clay", "description": "Pots", "operates_from": "home", "city": "Erbil",
+        "district": "Ankawa", "public_phone": "07501234567", "accept_terms": True,
+        "accept_public_phone": True, "specialties": [sub_id]}
+check("draft saved", call("PATCH", "artisans/application/", full, ap_token)[0], 200)
+status, submitted = call("POST", "artisans/application/submit/", {}, ap_token)
+check("application submitted", status, 200)
+approve = {"specialties": [{"subcategory": sub_id, "approved": True, "reason": ""}]}
+url = f"admin/artisans/applications/{submitted['id']}/approve/"
+check("applicant approves own application", call("POST", url, approve, ap_token)[0], 403)
+check("customer approves", call("POST", url, approve, c_token)[0], 403)
+check("admin without permission approves", call("POST", url, approve, o_token)[0], 403)
+check("guest approves", call("POST", url, approve)[0], 401)
+status, approved = call("POST", url, approve, a_token)
+check("reviewer approves", status, 200)
+check("approving twice", call("POST", url, approve, a_token)[0], 400)
+check("applicant is an Artisan afterwards", "artisan" in call("GET", "auth/me/", token=ap_token)[1]["roles"], True)
+restriction = f"admin/artisans/profiles/{approved['profile_id']}/restriction/"
+check("restriction without a reason", call("POST", restriction, {}, a_token)[0], 400)
+check("Artisan restricts own selling", call("POST", restriction, {"reason": "x"}, ap_token)[0], 403)
+check("restriction by admin without permission", call("POST", restriction, {"reason": "x"}, o_token)[0], 403)
+check("restriction", call("POST", restriction, {"reason": "Under review"}, a_token)[0], 200)
+status, mine = call("GET", "artisans/me/", token=ap_token)
+check("Artisan sees the restriction and keeps the account", (status, mine["profile"]["restricted"]), (200, True))
+check("restricted Artisan cannot request specialties", call("POST", "artisans/specialties/requests/", {"subcategories": [sub_id]}, ap_token)[0], 400)
+check("restore", call("DELETE", restriction, None, a_token)[0], 200)
+check("restore twice", call("DELETE", restriction, None, a_token)[0], 400)
+check("Artisan role cannot be added through application data", call("PATCH", "artisans/application/", {"is_artisan": True}, ap_token)[0] in (400, 404), True)
 
 # The Super Admin account itself.
 for method, path, body in [("PATCH", f"admin/users/{r_id}/", {"status": "suspended"}),

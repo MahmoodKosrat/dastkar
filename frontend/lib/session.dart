@@ -23,6 +23,10 @@ class Session extends ChangeNotifier {
   /// Why a saved session could not be checked at start-up.
   ApiError? startError;
 
+  /// Set when someone signs up through the Artisan option: the home screen then
+  /// opens the application once.
+  bool applyAfterSignIn = false;
+
   /// A one-time message for the next screen.
   T? notice;
 

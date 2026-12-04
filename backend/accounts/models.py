@@ -251,6 +251,13 @@ class AuditLog(models.Model):
         SUBCATEGORY_ARCHIVED = "subcategory_archived"
         SUBCATEGORY_RESTORED = "subcategory_restored"
         SUBCATEGORIES_REORDERED = "subcategories_reordered"
+        APPLICATION_APPROVED = "application_approved"
+        APPLICATION_REJECTED = "application_rejected"
+        APPLICATION_CHANGES_REQUESTED = "application_changes_requested"
+        SPECIALTY_REQUEST_APPROVED = "specialty_request_approved"
+        SPECIALTY_REQUEST_REJECTED = "specialty_request_rejected"
+        SELLING_RESTRICTED = "selling_restricted"
+        SELLING_RESTORED = "selling_restored"
 
     # PROTECT: an account with history is deactivated, not deleted.
     actor = models.ForeignKey(

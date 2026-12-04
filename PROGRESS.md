@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** Phase 2 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed (hash in the Git section).** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -13,10 +13,28 @@
 | Administration API | User list, search, filter, create, edit, status, roles, delete; admins; audit log | [docs/user-management.md](docs/user-management.md) |
 | Super Admin | Exactly one, enforced by constraint and triggers; created with `createsuperuser`; reset with `manage.py recover_superadmin` | [docs/user-management.md](docs/user-management.md#super-admin) |
 | Flutter app | Welcome, guest home, sign in and register, role dashboards (Customer, Artisan Studio, Driver), profile and language, user management, role management, admin dashboard, Super Admin audit log; three languages | [docs/ui-design.md](docs/ui-design.md), [frontend/README.md](frontend/README.md) |
+| Artisans | `artisans` app: Customer or Artisan sign-up choice, application wizard (personal, business, specialties, location and contact, review), draft resume, review queue for Admins with `manage_artisans`, partial specialty approval, specialty requests, business profile, in-app decision notices, private portfolio pictures, reusable publishing-eligibility check; Flutter wizard, status, Artisan Studio specialties and review screens | [docs/artisans.md](docs/artisans.md) |
 | Catalog | Two-level taxonomy (categories, subcategories) in the `catalog` app: admin API, public API, pictures, seed command, audit, `manage_categories` permission; Flutter Categories section | [docs/catalog.md](docs/catalog.md) |
 | Operations | Verified backup script, restore and recovery guide, security review, GitHub guide | [docs/database-backup.md](docs/database-backup.md), [docs/database-security.md](docs/database-security.md), [docs/github.md](docs/github.md) |
 
-Not built: artisan applications and specialties, shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+Not built: shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+
+## Phase 2: Artisan applications and specialties (completed)
+
+Full reference: [docs/artisans.md](docs/artisans.md).
+
+- **Backend:** app `artisans` (`Application`, `ApplicationSpecialty`, `PortfolioImage`, `ApplicationReview`, `BusinessProfile`, `ApprovedSpecialty`, `SpecialtyRequest`, `Notification`); services for every change; `eligibility.py` (`publishing_eligibility`) for the product phase; applicant API `/api/artisans/` and reviewer API `/api/admin/artisans/`.
+- **Migrations:** `accounts` 0008 (audit actions) and `artisans` 0001, applied to the development database after a verified backup (`dastkar-20261204-203642.dump`) and a rehearsal on a restored copy; hashes of accounts, grants, audit rows, tokens, categories and subcategories identical before and after.
+- **Existing Artisans:** the role is not eligibility. An Artisan without a profile is not eligible and is guided to apply from Artisan Studio. Manual role management is unchanged and grants only the role.
+- **Decisions:** parents derive from subcategories; every requested specialty is decided at approval; approvals survive deactivation and work again after restoring the category; pictures are private (`private_media/`, API-only); the public phone needs consent with a stored version and time; consent and terms texts are drafts, not legally reviewed; applications are reviewed by `manage_artisans`; in-app notices only (no push or email); one open application per account.
+
+### Phase 2 follow-up (5 December 2026, completed)
+
+- **Wizard:** Back saves the step first; leaving with unsaved changes asks (save draft, discard, keep editing); a failed save keeps the applicant on the step with what they typed; a saved draft resumes after signing out and in.
+- **Selling restriction screen:** "Selling status" section on an approved application's review screen (eligibility and reasons, Restrict with a mandatory reason, Restore after confirmation, history). `GET profiles/<id>/restriction/` added; audit entries carry the reason; the Artisan gets an in-app notice and sees the reason in Artisan Studio. Restoring only lifts the flag. No new migration.
+- **History and reuse:** `GET artisans/applications/`; `POST application/ {copy_from}` copies business details and still-available specialties, never decisions, pictures or consent.
+- **Backup:** `docs/database-backup.md` now covers `media/` and `private_media/`.
+- **Tests:** Django 254 passed; Flutter 129 passed, 2 skipped, analyze clean; targeted emulator test `artisan_followup_test.dart` passed; `security_e2e.py` 99 of 99 (38 new Artisan checks); live suites passed (the live UI test now goes through the account-type screen); see [docs/testing-report.md](docs/testing-report.md).
 
 ## Phase 1: categories and subcategories (completed)
 
@@ -56,11 +74,12 @@ The development database is at `accounts` 0007 and `catalog` 0001. Never edit ap
 
 | Run | Result |
 |---|---|
-| Django `manage.py test` | **204 passed** (Phase 1 final, full run: 150 earlier plus 54 catalog and image tests) |
+| Django `manage.py test` | **240 passed** (Phase 2, full run; 34 new in `artisans/tests.py`, including a threaded concurrent-approval test) |
 | `makemigrations --check` | No changes |
-| `flutter analyze`, `flutter test` | No issues; **97 passed, 2 skipped** (the 2 live tests need a disposable server and passed when run that way) |
+| `flutter analyze`, `flutter test` | No issues; **122 passed, 2 skipped** (25 new in `test/artisan_test.dart`; the 2 live tests need a disposable server) |
 | Live API and screen tests, security script | Passed (61 of 61) on a temporary database |
 | Live API client test, live screen journey, `e2e/security_e2e.py` (Phase 1) | Passed; **61 of 61** security checks, on a temporary database (dropped) |
+| Android emulator (debug, Phase 2) | `integration_test/artisan_emulator_test.dart` passed on `Medium_Phone_API_37.0` against a temporary database (dropped); the real Android photo picker was driven by hand for a portfolio picture. Details in the testing report. The installed debug app is the default build for port 8000 |
 | Android emulator (debug, Phase 1) | `integration_test/catalog_emulator_test.dart` passed on `Medium_Phone_API_37.0` against a temporary database (since dropped): the whole category workflow and the refusals. Final run (with the guest tiles, subcategory dates, Arabic and Kurdish right-to-left checks and the customer tiles) passed, and the real Android photo picker was driven by hand (see testing report). The installed debug app is the default build that reaches port 8000. Not signed in to real accounts |
 
 Details and what was not tested: [docs/testing-report.md](docs/testing-report.md). After backend or Flutter changes, rerun the suites; the full Django suite takes about four minutes.
@@ -68,7 +87,7 @@ Details and what was not tested: [docs/testing-report.md](docs/testing-report.md
 ## Git
 
 - Remote `origin`: private repository `MahmoodKosrat/dastkar`, branch `main`, tracking and in sync.
-- Commits: `5cca9e7` Initial commit; `2722b43` Rename the Seller role to Artisan; `972379f` Arabic Artisan Studio label; `2834076` handover documents. Phase 1 is the commit after these.
+- Commits: `5cca9e7` Initial commit; `2722b43` Rename the Seller role to Artisan; `972379f` Arabic Artisan Studio label; `2834076` handover documents. Phase 1, then `d1b6d67` (image metadata fix), then Phase 2 (the latest commit on `main`).
 - Tracked sensitive files: none. Only `backend/.env.example` and `backend/e2e/integrity.sql` match the secret patterns, as intended. Local-only: `.env`, backups in `%USERPROFILE%\DastkarBackups`, `.claude/`, `graphify-out/`.
 - Git warns "LF will be replaced by CRLF"; it is harmless.
 
@@ -101,7 +120,16 @@ Health check: `http://127.0.0.1:8000/api/health/`. First-time setup, `.env` and 
 - **Translations:** Kurdish and Arabic are drafts for native-speaker review, except the role names. In Kurdish, دەستکاری means both "crafts" and "approved artisan"; context decides.
 - **Platforms:** tested on web and an Android emulator only. No physical phone, no release build, no iOS. The application ID is still the placeholder `com.example.dastkar`.
 - **Categories:** the welcome, guest and customer home tiles now load from the public API (nothing when it cannot be reached). Kurdish and Arabic category names are drafts. `seed_catalog` matches existing records by English name only, so a manual record sharing only a Kurdish or Arabic name makes it stop (nothing is changed). Django serves `/media/` only in `DEBUG`; `backend/media/` is not in the database backup. The device gallery picker was not driven on the emulator (the test supplied the picture); the upload itself was.
+- **Artisans:** consent and terms texts are drafts without legal review; applicants' pictures are private and only the owner and reviewers can fetch them, so there is no public portfolio or business page yet (Phase 3); no push or email, only in-app notices; portfolio pictures can be shown publicly only after a later phase reads `is_public`; a new application copies no pictures; `private_media/` is not in the database dump and must be copied with it ([docs/database-backup.md](docs/database-backup.md)); the real database has no applications yet.
 - **Not done:** a code audit was started and stopped before any finding; no audit report exists.
+
+## Lessons from Phase 2
+
+- A field with `minLines` above `maxLines` asserts in Flutter; `AppField` now clamps it.
+- Controllers owned by a dialog must be disposed by the dialog's own `State`, not right after `showDialog` returns.
+- Numbers placed in `{n}` texts are wrapped in direction marks, so tests must match text without them.
+- Gradle crashes when memory is short and the emulator may disappear mid-run; reset the throwaway database before each rerun.
+- An accessibility dump (`uiautomator`) during an integration test makes Flutter report an open semantics handle: do not touch the device while it runs.
 
 ## Lessons from Phase 1
 

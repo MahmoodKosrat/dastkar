@@ -11,6 +11,7 @@ import '../messages.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'artisan_apply.dart';
 
 void _open(BuildContext context, Widget screen) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -66,7 +67,7 @@ class WelcomeScreen extends StatelessWidget {
                   CategoryGrid.compact(api: session.api),
                   FilledButton(
                     onPressed: () =>
-                        _open(context, RegisterScreen(session: session)),
+                        _open(context, AccountTypeScreen(session: session)),
                     child: Text(context.tr(T.createAccount)),
                   ),
                   OutlinedButton(
@@ -144,10 +145,13 @@ class GuestHomeScreen extends StatelessWidget {
             tone: Tone.saffron,
             title: context.tr(T.sellTitle),
             text: context.tr(T.createFirst),
-            onTap: () => _open(context, RegisterScreen(session: session)),
+            onTap: () => _open(
+              context,
+              RegisterScreen(session: session, asArtisan: true),
+            ),
           ),
           FilledButton(
-            onPressed: () => _open(context, RegisterScreen(session: session)),
+            onPressed: () => _open(context, AccountTypeScreen(session: session)),
             child: Text(context.tr(T.createAccount)),
           ),
         ],
@@ -302,7 +306,7 @@ class _LoginScreenState extends State<LoginScreen> with _Throttle {
                     TextButton(
                       onPressed: () => _switchTo(
                         context,
-                        RegisterScreen(session: widget.session),
+                        AccountTypeScreen(session: widget.session),
                       ),
                       child: Text(context.tr(T.noAccount)),
                     ),
@@ -325,9 +329,17 @@ class _LoginScreenState extends State<LoginScreen> with _Throttle {
 }
 
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({super.key, required this.session});
+  const RegisterScreen({
+    super.key,
+    required this.session,
+    this.asArtisan = false,
+  });
 
   final Session session;
+
+  /// Continue to the Artisan application after signing up. The account itself
+  /// is always a Customer.
+  final bool asArtisan;
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -356,6 +368,7 @@ class _RegisterScreenState extends State<RegisterScreen> with _Throttle {
       _busy = true;
       _error = null;
     });
+    widget.session.applyAfterSignIn = widget.asArtisan;
     try {
       await widget.session.register(
         fullName: _name.text.trim(),

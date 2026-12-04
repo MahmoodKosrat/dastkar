@@ -30,7 +30,28 @@ String errorText(BuildContext context, ApiError error) {
         (error.fieldCodes['category'] ?? const []).contains(
           'parent_archived',
         ) => context.tr(T.parentArchived),
+    'validation_error' when _anyField(error, 'already_approved') => context.tr(
+      T.alreadyApproved,
+    ),
+    'validation_error' when _anyField(error, 'selling_restricted') => context.tr(
+      T.sellingRestricted,
+    ),
+    'validation_error' when _anyField(error, 'duplicate_request') => context.tr(
+      T.requestExists,
+    ),
+    'validation_error' when _anyField(error, 'unavailable_specialty') => context.tr(
+      T.specialtyUnavailable,
+    ),
+    'validation_error' when _anyField(error, 'too_many_images') => context.tr(
+      T.portfolioFull,
+    ),
+    'validation_error' when _anyField(error, 'not_an_artisan') => context.tr(
+      T.noPermission,
+    ),
     'validation_error' when const {
+      'not_editable',
+      'invalid_transition',
+      'applicant_unavailable',
       'conflict',
       'already_archived',
       'not_archived',
@@ -66,6 +87,7 @@ String? fieldError(BuildContext context, ApiError? error, String field) {
       'invalid_image' => T.imageInvalid,
       'unsupported_image_format' => T.imageUnsupported,
       'image_dimensions' => T.imageDimensions,
+      'too_many_images' => T.portfolioFull,
       _ => T.fieldInvalid,
     }),
     'email' => context.tr(code == 'unique' ? T.emailTaken : T.emailInvalid),

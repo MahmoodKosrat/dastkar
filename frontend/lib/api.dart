@@ -190,6 +190,200 @@ class ApiClient {
     ];
   }
 
+  /// Every visible category with its subcategories (the public catalog API).
+  Future<List<CategoryTree>> catalogTree(String language) async {
+    final list = await _send(
+      'GET',
+      'catalog/categories/',
+      query: {'lang': language, 'page_size': '100'},
+      auth: false,
+    );
+    return Future.wait([
+      for (final c in list['results'] as List<dynamic>)
+        _send(
+          'GET',
+          'catalog/categories/${(c as Map<String, dynamic>)['id']}/',
+          query: {'lang': language},
+          auth: false,
+        ).then(CategoryTree.fromJson),
+    ]);
+  }
+
+  /// Headers for private pictures. Refreshes the sign-in first if it has expired.
+  Future<Map<String, String>> imageHeaders() async {
+    final fresh = _headersAt;
+    if (fresh == null ||
+        DateTime.now().difference(fresh) > const Duration(minutes: 10)) {
+      await me();
+      _headersAt = DateTime.now();
+    }
+    return {'authorization': 'Bearer $_access'};
+  }
+
+  DateTime? _headersAt;
+
+  // --- Artisan applications and specialties ---------------------------------
+
+  Future<ArtisanMe> artisanMe() async {
+    final json = await _send('GET', 'artisans/me/');
+    try {
+      return ArtisanMe.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error'); // not the API's answer
+    }
+  }
+
+  ArtisanApplication _application(Map<String, dynamic> json) =>
+      ArtisanApplication.fromJson(json);
+
+  /// The open application, or a new draft ([copyFrom]: an earlier application of
+  /// this account whose business details pre-fill it).
+  Future<ArtisanApplication> startApplication({int? copyFrom}) async =>
+      _application(
+        await _send(
+          'POST',
+          'artisans/application/',
+          body: copyFrom == null ? null : {'copy_from': copyFrom},
+        ),
+      );
+
+  Future<List<MyApplicationRow>> myApplications() async => [
+    for (final a in (await _send('GET', 'artisans/applications/'))['items'] as List<dynamic>)
+      MyApplicationRow.fromJson(a as Map<String, dynamic>),
+  ];
+
+  Future<SellingStatus> sellingStatus(int profileId) async => SellingStatus.fromJson(
+    await _send('GET', 'admin/artisans/profiles/$profileId/restriction/'),
+  );
+
+  /// A [reason] restricts selling; null lifts the restriction.
+  Future<SellingStatus> setSelling(int profileId, {String? reason}) async =>
+      SellingStatus.fromJson(
+        await _send(
+          reason == null ? 'DELETE' : 'POST',
+          'admin/artisans/profiles/$profileId/restriction/',
+          body: reason == null ? null : {'reason': reason},
+        ),
+      );
+
+  Future<ArtisanApplication> saveApplication(
+    Map<String, Object?> fields,
+  ) async => _application(
+    await _send('PATCH', 'artisans/application/', body: fields),
+  );
+
+  Future<ArtisanApplication> submitApplication() async =>
+      _application(await _send('POST', 'artisans/application/submit/'));
+
+  Future<ArtisanApplication> withdrawApplication() async =>
+      _application(await _send('POST', 'artisans/application/withdraw/'));
+
+  /// [kind] is `logo`, `cover` or `portfolio`.
+  Future<ArtisanApplication> uploadApplicationImage(
+    String kind,
+    List<int> bytes,
+    String filename,
+  ) async => _application(
+    await _send(
+      kind == 'portfolio' ? 'POST' : 'PUT',
+      'artisans/application/$kind/',
+      upload: (bytes: bytes, name: filename),
+    ),
+  );
+
+  Future<ArtisanApplication> removeApplicationImage(
+    String kind, [
+    int? id,
+  ]) async => _application(
+    await _send(
+      'DELETE',
+      id == null
+          ? 'artisans/application/$kind/'
+          : 'artisans/application/portfolio/$id/',
+    ),
+  );
+
+  Future<ArtisanProfile> mySpecialties() async =>
+      ArtisanProfile.fromJson(await _send('GET', 'artisans/specialties/'));
+
+  Future<List<SpecialtyRequestRow>> specialtyRequestHistory() async => [
+    for (final r
+        in (await _send('GET', 'artisans/specialties/requests/'))['items']
+            as List<dynamic>)
+      SpecialtyRequestRow.fromJson(r as Map<String, dynamic>),
+  ];
+
+  Future<void> requestSpecialties(List<int> subcategories) => _send(
+    'POST',
+    'artisans/specialties/requests/',
+    body: {'subcategories': subcategories},
+  );
+
+  Future<void> markNotificationsRead() =>
+      _send('POST', 'artisans/notifications/');
+
+  // --- Artisan applications (reviewers) ---------------------------------------
+
+  Future<ReviewCounts> reviewCounts() async =>
+      ReviewCounts.fromJson(await _send('GET', 'admin/artisans/summary/'));
+
+  Future<Paged<ApplicationRow>> applications({
+    String search = '',
+    String? status,
+    int? category,
+    int? subcategory,
+    bool oldestFirst = false,
+    int page = 1,
+  }) async => Paged.fromJson(
+    await _send(
+      'GET',
+      'admin/artisans/applications/',
+      query: {
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        'status': ?status,
+        if (category != null) 'category': '$category',
+        if (subcategory != null) 'subcategory': '$subcategory',
+        if (oldestFirst) 'ordering': 'submitted_at',
+        if (page > 1) 'page': '$page',
+      },
+    ),
+    ApplicationRow.fromJson,
+  );
+
+  Future<ArtisanApplication> reviewApplication(int id) async =>
+      _application(await _send('GET', 'admin/artisans/applications/$id/'));
+
+  /// [action] is `approve`, `reject`, `request-changes` or `note`.
+  Future<ArtisanApplication> decideApplication(
+    int id,
+    String action,
+    Map<String, Object?> body,
+  ) async => _application(
+    await _send('POST', 'admin/artisans/applications/$id/$action/', body: body),
+  );
+
+  Future<Paged<SpecialtyRequestRow>> specialtyRequests({
+    String? status,
+    int page = 1,
+  }) async => Paged.fromJson(
+    await _send(
+      'GET',
+      'admin/artisans/specialty-requests/',
+      query: {'status': ?status, if (page > 1) 'page': '$page'},
+    ),
+    SpecialtyRequestRow.fromJson,
+  );
+
+  Future<void> decideSpecialtyRequest(
+    int id,
+    bool approve,
+    String message,
+  ) => _send(
+    'POST',
+    'admin/artisans/specialty-requests/$id/${approve ? 'approve' : 'reject'}/',
+    body: {'message': message},
+  );
+
   // --- Categories (administration) -------------------------------------------
 
   Future<CatalogSummary> catalogSummary() async {
@@ -371,6 +565,7 @@ class ApiClient {
     try {
       final value = jsonDecode(utf8.decode(response.bodyBytes));
       if (value is Map<String, dynamic>) return value;
+      if (value is List<dynamic>) return {'items': value};
     } on FormatException {
       // Fall through: not the API's JSON.
     }

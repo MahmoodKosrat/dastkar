@@ -17,8 +17,23 @@ T _actionLabel(String action) => switch (action) {
   'admin_role_revoked' => T.actionAdminRevoked,
   'account_created' => T.actionCreated,
   'account_deleted' => T.actionDeleted,
+  'selling_restricted' => T.actionRestricted,
+  'selling_restored' => T.actionSellingRestored,
   _ => T.actionUpdated,
 };
+
+/// Artisan review actions: `application_approved`, `specialty_request_rejected`, ...
+(T, T)? _artisanAction(String action) {
+  final match = RegExp(r'^(application|specialty_request)_(\w+)$').firstMatch(action);
+  if (match == null) return null;
+  final what = match[1] == 'application' ? T.actionReview : T.actionSpecialty;
+  final verb = switch (match[2]) {
+    'approved' => T.actionApproved,
+    'rejected' => T.actionRejected,
+    _ => T.actionChanges,
+  };
+  return (what, verb);
+}
 
 /// Catalog actions are `category_created`, `subcategories_reordered` and so on.
 (T, T)? _catalogAction(String action) {
@@ -105,7 +120,7 @@ class AuditTile extends StatelessWidget {
     final styles = Theme.of(context).textTheme;
     // A mirrored character: it points along the reading direction by itself.
     const arrow = '»';
-    final catalog = _catalogAction(entry.action);
+    final catalog = _catalogAction(entry.action) ?? _artisanAction(entry.action);
     final changes = [
       for (final change in entry.changes.entries)
         if ((_fields[change.key] != null || change.key.startsWith('name_')) &&

@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
     "accounts",
     "catalog",
+    "artisans",
     "dastkar",
 ]
 
@@ -116,6 +117,10 @@ USE_TZ = True
 # OneDrive for a real one).
 MEDIA_ROOT = Path(os.getenv("DJANGO_MEDIA_ROOT") or BASE_DIR / "media")
 MEDIA_URL = "/media/"
+# Applicants' pictures are private: stored outside MEDIA_ROOT and never served by URL;
+# only the API sends them, to the owner and to reviewers. Back this folder up too.
+PRIVATE_MEDIA_ROOT = Path(os.getenv("DJANGO_PRIVATE_MEDIA_ROOT") or BASE_DIR / "private_media")
+ARTISAN_PORTFOLIO_MAX_IMAGES = int(os.getenv("ARTISAN_PORTFOLIO_MAX_IMAGES", "8"))
 # Limits for every uploaded picture (see dastkar/images.py).
 IMAGE_MAX_BYTES = int(os.getenv("IMAGE_MAX_BYTES", 2 * 1024 * 1024))
 IMAGE_MIN_SIDE = int(os.getenv("IMAGE_MIN_SIDE", "64"))

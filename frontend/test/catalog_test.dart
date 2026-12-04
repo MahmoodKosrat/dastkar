@@ -85,6 +85,10 @@ Handler catalogServer(
   final list = categories ?? [food, art];
   return (request) async {
     log.add(request);
+    if (request.url.path.startsWith('/api/admin/artisans/') ||
+        request.url.path.startsWith('/api/artisans/')) {
+      return failure('not_found', 404); // not part of these tests
+    }
     if (!request.url.path.startsWith('/api/admin/catalog/')) {
       return json(page([])); // the dashboard's own counts and audit entries
     }
@@ -164,6 +168,8 @@ Future<void> flip(WidgetTester tester, Finder finder) async {
 }
 
 Future<void> open(WidgetTester tester, String name) async {
+  await tester.ensureVisible(find.text(name).first); // clear of the navigation bar
+  await tester.pumpAndSettle();
   await tester.tap(find.text(name).first);
   await tester.pumpAndSettle();
 }

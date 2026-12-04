@@ -304,7 +304,7 @@ Role names were then fixed as Artisan (English), دەستکار (Kurdish Sorani)
 
 ## Phase 1: categories and subcategories (4 December 2026)
 
-Not committed yet; awaiting the owner's review. Reference: [catalog.md](catalog.md).
+Approved and committed (4 December 2026). Reference: [catalog.md](catalog.md).
 
 | Check | Result |
 |---|---|
@@ -333,3 +333,37 @@ Not committed yet; awaiting the owner's review. Reference: [catalog.md](catalog.
 | Cleanup | Demo database, server, pictures, password files and the temporary Gradle setting removed; emulator stopped. The installed debug app is the default build for `10.0.2.2:8000`; it showed the real categories from the running real server |
 
 **Not tested:** signing in to the real accounts; a physical phone; iOS; serving pictures outside `DEBUG`. The emulator test is slow when memory is short (about 10 minutes), and attaching an accessibility tool during it makes Flutter report an open semantics handle at the end.
+
+## Phase 2: Artisan applications and specialties (5 December 2026)
+
+Approved by the owner. Reference: [artisans.md](artisans.md).
+
+| Check | Result |
+|---|---|
+| Backup before migrating | `dastkar-20261204-203642.dump`, restored by `scripts/backup-db.ps1` (3 accounts, 3 audit entries, 34 migrations) |
+| Rehearsal on a restored copy (since dropped) | `accounts` 0008 and `artisans` 0001 applied; hashes of accounts, grants, audit rows, tokens, categories (7) and subcategories (37) identical before and after; reverse to `accounts` 0007 and forward again worked |
+| Real database | Migrated; the same hashes were identical afterwards; `makemigrations --check` no changes. 7 active categories, 37 active subcategories, 3 accounts, 1 Super Admin, 0 applications |
+| Django | **240 passed** (34 new in `artisans/tests.py`: who may apply, drafts and slugs, field and specialty validation with inactive, archived and parent-inactive catalog entries, consents with version and time, required information, submit, lock, withdraw and resubmit, permissions for every role and an Admin without the grant, approval creating profile, specialties, role, audit and notice, partial approval and no category-wide rights, decision rules, atomic failure, own application, rejection and changes with private notes hidden from the applicant, list filters, search, ordering and summary, a manually granted role is not eligibility, eligibility after deactivation, archiving and restoring, restriction, suspended accounts, specialty requests and their review, picture cleaning, private storage and access control, invalid and oversized pictures and the picture limit, notifications, audit listing, and two threads approving at once: exactly one succeeds) |
+| Flutter | `analyze` no issues; **122 passed, 2 skipped** (25 new in `test/artisan_test.dart`: account type choice, signing up as an Artisan opens the wizard, Become an Artisan and resume, wizard validation and per-step saving, catalog specialty picker with search across categories, consent and terms, portfolio upload, server refusals, status screens, withdrawal confirmation, Artisan Studio specialties and requests, review dashboard, filters, partial approval, message rules, specialty requests, and English, Kurdish and Arabic layouts at 360 and 1280 pixels). Two existing tests changed: sign-up now passes through the account type screen, and one request-log check ignores the new `artisans/me` call |
+| Android emulator `Medium_Phone_API_37.0`, temporary database `dastkar_demo_x` with private and public media in throwaway folders (all dropped) | `integration_test/artisan_emulator_test.dart` **passed** (about 2.5 minutes): Customer sign-up; sign-up through the Artisan option opens the wizard; business details; three specialties across two categories from the live catalog; portfolio picture; draft saved and resumed with its values; submission; **no Artisan role and no profile while pending**; a reviewer (Admin with only `manage_artisans`) approved with one specialty declined; the Artisan signed in again: Artisan Studio appeared, Customer home and its tiles stayed, the declined specialty was not granted; an additional specialty was requested and approved, the approved list updated and eligibility became true; the Studio tab in Arabic (مشغل الأُسْطَة) and Kurdish (ستۆدیۆی دەستکار) with right-to-left navigation; refusals: Customer, an Admin without the grant and an old Artisan got 403 on the review endpoints, another person's application 404, guests 401, private pictures 401 for guests and 404 for another account |
+| Real Android photo picker, by hand | Sign-up through the Artisan option, wizard to the location step, the system photo picker chose a JPEG with GPS, device and orientation data; it uploaded, showed upright in the portfolio, and the application was submitted. The stored file is a 420 x 640 JPEG with no EXIF, in the private folder; the public media folder stayed empty |
+| Cleanup | Demo database, server, pictures, password and photo files and the temporary Gradle setting removed; emulator stopped. The installed debug app is the default build for `10.0.2.2:8000`; it showed the real categories from the running real server, which answers `artisans/me/` with 401 without a token |
+
+**Not tested:** `security_e2e.py` and the live suites were not re-run after Phase 2 (their code paths are unchanged); a physical phone; iOS; signing in to the real accounts; a selling-restriction screen (the API is tested). The wizard run in the integration test used a stand-in picture; the real picker was verified separately by hand.
+
+### Phase 2 follow-up (5 December 2026)
+
+No new migration (`makemigrations --check`: no changes), so no backup or rehearsal was needed; the real database was not touched.
+
+| Check | Result |
+|---|---|
+| Django (full suite) | **254 passed** (14 new in `artisans/tests.py`: restriction permissions for every role, mandatory reason, restrict and restore keeping the account, notice, audit entry and history, restore not bypassing a suspended account or unavailable specialties; rejected and withdrawn history for both sides; reuse of earlier details without decisions, pictures or consent, foreign ids refused; draft survives sign-out and sign-in; unauthorised approval and privilege fields; suspended account; specialty restrictions; private pictures refused to other Customers, Artisans, Admins without the grant and Drivers; Django's debug media server cannot reach private files) |
+| Flutter | `analyze` no issues; **129 passed, 2 skipped** (7 new in `test/artisan_test.dart`: leave dialog with keep, discard and save, Back saves the step, failed save keeps the typing, selling restrict and restore with confirmation, no controls on a pending application, earlier applications and Apply again) |
+| `security_e2e.py`, temporary database `dastkar_live_x` on port 8001 (dropped) | **99 of 99** (38 new Artisan checks: guest, Customer and Admin-without-grant refusals on every reviewer endpoint, privilege fields refused, approval by the applicant, a Customer or an Admin without the grant refused, double approval, restriction without a reason, by the Artisan or by an unauthorised Admin refused, restriction visible to the Artisan, specialty requests blocked, restore). `integrity.sql`: all checks PASS and the three protection statements were refused |
+| Live suites, same database | `live_api_test.dart` and `live_ui_test.dart` **passed** (the UI test now passes through the account-type screen; the first run hit the login throttle left by the security script, a server restart cleared it) |
+| Pictures | Covered by Django tests (see above); backup rules for `media/` and `private_media/` written in [database-backup.md](database-backup.md) |
+
+| Android emulator `Medium_Phone_API_37.0`, temporary database `dastkar_demo_x` on port 8001 (dropped) | `integration_test/artisan_followup_test.dart` **passed** (about 1 minute). The first attempt a day earlier could not start the emulator (insufficient RAM: another program held about 3 GB); it was run once RAM was free. Two mistakes in the test itself were fixed on the way (the reason field index in the dialog, and the notifications response type); no application defect appeared. Covered on the device: Continue then typing, back arrow asks, Keep editing keeps the text, Save draft and leave stores the draft (checked through the API), sign out and in resumes it with the text, an untouched form leaves without asking; a reviewer restricts selling (empty reason refused, then accepted; the Artisan's `restricted` flag and the `selling_restricted` notice checked through the API; history shown), restores after the confirmation; a rejected applicant sees the reviewer's message, taps Apply again, gets the reuse note and the earlier business name, with consent not carried over |
+| Cleanup | Emulator and server stopped, `dastkar_demo_x` dropped, demo folders and password file deleted, temporary Gradle setting removed |
+
+**Not tested:** a physical phone; iOS; restoring the dump together with the picture folders; signing in to the real accounts; Kurdish and Arabic on the follow-up screens (English only on the device; the widget tests cover layout in all three).

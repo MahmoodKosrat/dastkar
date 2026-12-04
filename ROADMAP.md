@@ -1,6 +1,6 @@
 # Dastkar roadmap
 
-Status: **proposed order**, derived from [DastKar.md](DastKar.md). The owner gives the instructions for each phase and approves it before the next begins. Phases 0 and 1 are done; Phase 2 is not started. See [PROGRESS.md](PROGRESS.md) for what exists and [CLAUDE.md](CLAUDE.md) for the rules.
+Status: **proposed order**, derived from [DastKar.md](DastKar.md). The owner gives the instructions for each phase and approves it before the next begins. Phases 0 and 1 are done; Phase 2 is approved and committed; Phase 3 is not started. See [PROGRESS.md](PROGRESS.md) for what exists and [CLAUDE.md](CLAUDE.md) for the rules.
 
 Every phase keeps the same rules: back up first, new migrations only, three languages, one Super Admin, Driver role intact, tests run before anything is called done.
 
@@ -9,8 +9,8 @@ Every phase keeps the same rules: back up first, new migrations only, three lang
 | 0 | Artisan terminology | | **Done**, commit `972379f` |
 | 1 | Dynamic categories and subcategories | 0 | **Done and approved on 4 December 2026.** `catalog` app, Super Admin Categories section, public read API, `manage_categories`, seed command. See [docs/catalog.md](docs/catalog.md) |
 | A | Account completion (can run in parallel) | 0 | Edit name, email, phone; change and reset password; session list; replaces "not available yet" notices |
-| 2 | Artisan registration, specialties and approval | 1 | `ArtisanApplication` (name, phone, area, public-phone acknowledgement, approved specialties chosen from the categories, state), Admin review queue and decision feedback. Resolves: how a customer becomes an Artisan; Admin permission `manage_artisans` gets its real use |
-| 3 | Shops, products and media | 2 | `Shop`, Artisan Studio shop screen, product create/edit/unpublish using categories and subcategories, integer IQD prices, images (videos optional), media storage decision and limits, category suggestions and review |
+| 2 | Artisan registration, specialties and approval | 1 | **Done (approved 5 December 2026), with selling restriction screen, application history and wizard draft protection.** `artisans` app: application wizard, review queue, approved specialties, specialty requests, publishing-eligibility check, private portfolio pictures. See [docs/artisans.md](docs/artisans.md) |
+| 3 | Shops, products and media | 2 | `Shop` (reusing the approved `BusinessProfile`; call `artisans.eligibility.publishing_eligibility` before publishing), shop screen, product pictures (reuse `dastkar/images.py`), public portfolio and business display (the `is_public` flag exists, nothing reads it),  Artisan Studio shop screen, product create/edit/unpublish using categories and subcategories, integer IQD prices, images (videos optional), media storage decision and limits, category suggestions and review |
 | 4 | Public catalog | 3 | Guest browsing (replacing the fixed category tiles), search, filters (category, price, area, rating), sorting, product and shop pages, favorites for customers, pagination |
 | 5 | Orders and checkout | 4 | Single-shop cart, delivery details, cash on delivery and simulated online payment (clearly labeled), server-side totals and price snapshot, status progression `pending` to `delivered` with history, Artisan order management, order history for customers |
 | 6 | Custom orders | 5 | Mandatory request form, reference images, quote and acceptance, no duplicate orders from one quote |
