@@ -58,7 +58,11 @@ def clean_image(upload, field="image"):
                 upright = upright.convert("RGB")
             out = io.BytesIO()
             extension, options = FORMATS[kind]
-            upright.save(out, kind, **options)  # no exif, icc_profile or text given
+            # Pillow falls back to the image's own info (ICC profile, JPEG comment, ...)
+            # for anything not passed to save(), so clear it, keeping only transparency.
+            transparency = upright.info.get("transparency")
+            upright.info = {} if transparency is None else {"transparency": transparency}
+            upright.save(out, kind, **options)
     except serializers.ValidationError:
         raise
     except Exception:  # unreadable, truncated, a decompression bomb, ...

@@ -91,6 +91,23 @@ class MetadataTests(SimpleTestCase):
         self.assertEqual(getattr(picture, "n_frames", 1), 1)
 
 
+class InheritedMetadataTests(SimpleTestCase):
+    def test_png_icc_profile_is_dropped(self):
+        from PIL import ImageCms
+
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        data = encode(gradient(), "PNG", icc_profile=profile)
+        self.assertIn("icc_profile", Image.open(io.BytesIO(data)).info)
+        picture = reopen(clean_image(upload(data, "a.png")))
+        self.assertNotIn("icc_profile", picture.info)
+
+    def test_jpeg_comment_is_dropped(self):
+        data = encode(gradient(), "JPEG", comment=b"owner: Sara Ahmed")
+        self.assertIn(b"Sara Ahmed", data)
+        raw = clean_image(upload(data)).read()
+        self.assertNotIn(b"Sara Ahmed", raw)
+
+
 class QualityTests(SimpleTestCase):
     def test_format_is_kept_and_pixels_stay_close(self):
         source = gradient()
