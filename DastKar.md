@@ -16,6 +16,8 @@
 
 **Context status:** 25 November 2026; role and account decisions updated 28 November 2026; the Seller role renamed Artisan on 4 December 2026
 
+**Current implementation, roadmap and working rules:** [PROGRESS.md](PROGRESS.md), [ROADMAP.md](ROADMAP.md) and [CLAUDE.md](CLAUDE.md). This document holds requirements and decisions; those hold what is built and how to continue.
+
 **Official terminology (permanent decision, 4 December 2026):** The role that earlier documents and the submitted proposal call *Seller* (or *Vendor*) is officially named **Artisan**. The official user types are Guest, Customer, Artisan, Driver, Admin and Super Admin. An Artisan is a small or home-based business owner who sells handmade, homemade, artistic or personalized products, including homemade food.
 
 | Language | Official role name | Plural | Notes |
@@ -307,7 +309,7 @@ The exact screen names, bottom tabs, router, dashboard layout and staff UI platf
 | Backend | Python Django (confirmed replacement for Flask) |
 | REST API | Django REST Framework (adopted in starter) |
 | Production-target database | PostgreSQL (confirmed) |
-| Local starter database | SQLite by default; PostgreSQL configuration available |
+| Development database | PostgreSQL 17 in Docker (the original starter used SQLite) |
 | Data exchange | HTTP/JSON; multipart media uploads are a proposed convention |
 | Authorization | Role-based permissions plus object-level ownership/participation checks |
 | Development environment | VS Code; Flutter SDK, Android SDK/emulator, Python environment, Git; Xcode/macOS if iOS builds needed |
@@ -486,7 +488,7 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 |---|---|
 | Admin/Super Admin interface | Final mobile versus web choice deferred; starter Django admin provisional |
 | Account and staff design | Shared customer/artisan account preferred; detailed staff groups and permission policy not finalized |
-| Authentication | DRF Token in starter; final token/session lifecycle and recovery/verification design undecided |
+| Authentication | JWT implemented (see section 13); password reset, email or phone verification and profile editing undecided |
 | Media | Images and short videos confirmed; provider, limits, processing and storage policy undecided |
 | Notifications | In-app and push confirmed; push provider not selected |
 | Messaging | In-app confirmed; WebSockets, polling, read receipts and retention details undecided |
@@ -503,7 +505,20 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 | Food safety/commercial release | No automatic hygiene verification; actual legal, artisan and consumer-protection policies require separate consideration before launch |
 | Academic calendar | Eight-month duration confirmed; exact dates pending university schedule |
 
-## 13. Source and decision provenance
+## 13. Implemented architecture and decisions (4 December 2026)
+
+Confirmed by the owner through the approved phases. Details: [PROGRESS.md](PROGRESS.md) and the linked documents.
+
+- **Backend:** one Django app, `accounts`, at `/api/` (no version prefix). Errors are `{"error": {"code", "message", "fields"?, "codes"?}}`; the app translates by `code`. Pagination 25 per page, at most 100.
+- **Authentication:** JWT, 15-minute access token, 7-day refresh token that rotates and is blacklisted after use; a password change invalidates older access tokens; scoped rate limits on register, login and refresh.
+- **Accounts:** email login, E.164 phone numbers (Iraqi `07...` input is converted), unique email and phone, preferred language `ckb`, `ar` or `en`. Registration only creates Customers.
+- **Roles** are derived from flags (`is_artisan`, `is_driver`, `is_staff`, `is_superuser`); there is no role table. Admin permissions are Django permissions: `manage_users`, `manage_artisans`, `manage_drivers`. Staff accounts cannot be Artisans or Drivers. The server enforces everything; the app only hides controls.
+- **Super Admin:** exactly one, enforced by a unique constraint and database triggers; created only on the server; password reset with `manage.py recover_superadmin`.
+- **Deletion** is soft; the record and history stay and the email and phone remain reserved. The audit log records role, status and permission changes in the same transaction; entries written before the Seller rename keep the old names.
+- **Flutter:** `ChangeNotifier` state, `Navigator`, a typed API client, secure token storage, all text in one `T` enum in three languages, Vazirmatn, Fraunces and Noto Naskh Arabic fonts, Western digits, right-to-left for Kurdish and Arabic. Administration is inside the Flutter app for now (the final choice remains open in section 12).
+- **Official role terminology** is in the table near the top of this document. The Arabic Artisan Studio tab is مشغل الأُسْطَة.
+
+## 14. Source and decision provenance
 
 - Submitted proposal: `1449_Mahmood_Kosrat_Akram_DastKar_54744_1457204442.docx`, especially Objectives (p. 3), Scope (p. 4), Methodology (pp. 5–6), Requirements (pp. 6–7), and Gantt/references (pp. 7–9).
 - Subsequent confirmed decisions: Django instead of Flask; Flutter retained; PostgreSQL retained; Guest and Super Admin added to Customer, Seller and Admin; Driver role (permissions only) added on 28 November 2026; single Super Admin and soft account deletion decided on 28 November 2026; Seller renamed Artisan throughout the database, API, app and documentation on 4 December 2026 (migration `0006_seller_to_artisan`; audit entries written earlier keep the old names).

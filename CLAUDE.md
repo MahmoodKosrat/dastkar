@@ -1,0 +1,60 @@
+# Instructions for coding sessions on Dastkar
+
+Dastkar is a multilingual marketplace for handmade and homemade products (graduation project, Erbil). Stack: Django 5.2 + DRF + PostgreSQL, Flutter. Read these first, in order:
+
+1. [PROGRESS.md](PROGRESS.md): what exists, test results, Git state, how to start the app, known limits.
+2. [ROADMAP.md](ROADMAP.md): remaining phases and their dependencies.
+3. [DastKar.md](DastKar.md): confirmed requirements and decisions. It separates confirmed facts from proposals.
+4. [README.md](README.md) and [docs/](docs/): setup, API, roles, backup, security. Link to them; do not copy them.
+
+## Rules that never change
+
+- **Start no phase until the user gives its instructions.** The user approves each phase. Do not add features that were not asked for.
+- **Official terminology.** Use these names in code, database values, API, interface text, translations, tests and docs. Never substitute other words. Never call the role Seller.
+
+  | | Name |
+  |---|---|
+  | English | Artisan |
+  | Kurdish Sorani | دەستکار |
+  | Arabic | أُسْطَة (plural الأُسْطَوات) |
+  | Arabic Artisan Studio tab | مشغل الأُسْطَة |
+  | English Artisan Studio tab | Artisan Studio |
+  | Backend identifier | `artisan` (`is_artisan`, `manage_artisans`, `?role=artisan`) |
+
+  The Arabic word is a deliberate branding decision. Do not replace it with حرفي, فنان or مبدع.
+- **Exactly one Super Admin.** The database enforces it. Do not weaken the constraint or the triggers. Keep the **Driver** role (assigned by an Admin; permissions only for now).
+- **Never reset or delete data.** No `docker compose down -v`, no dropping the `dastkar` database, no deleting accounts. Run `scripts/backup-db.ps1` before every migration. Rehearse risky migrations on a restored copy.
+- **Migrations:** only add new ones. Never edit applied migrations 0001 to 0006. Keep them reversible and non-destructive. Do not add a migration for wording changes. Rename in place when rows must survive (see 0006).
+- **Audit history is not edited.** Entries written before the rename keep `is_seller` and `manage_sellers`; the Flutter audit screen maps them.
+- **Secrets:** never commit `.env`, passwords, tokens, keys or database dumps. Never print the real Super Admin's password or ask for it; the owner signs in themselves. Check with `git ls-files "*.env*" "*.dump" "*.sql" "*.pem" "*.key"`: only `backend/.env.example` and `backend/e2e/integrity.sql` may appear.
+- **Git:** commit only when asked; push only when asked. The remote is a private repository, branch `main`. Commit messages carry no attribution trailer, and tracked files do not mention the tools used. The repository's local Git config already holds the owner's noreply address.
+- **Be honest about tests.** Say a test passed only after running it. State what was not tested.
+
+## Conventions
+
+**Backend** (`backend/accounts/`)
+- The server decides every permission. The app hides controls only for convenience.
+- Roles are derived from flags (`is_artisan`, `is_driver`, `is_staff`, `is_superuser`), never stored twice. Rules live in PostgreSQL constraints as well as Python.
+- Change another person's account only through `services.change_account`, which locks the row, checks rank, validates and writes the audit entry in one transaction.
+- Every error is `{"error": {"code", "message", "fields"?, "codes"?}}`. The app translates by `code`; it never shows server English.
+- Use `accounts/permissions.py` classes (`IsCustomer`, `IsApprovedArtisan`, `IsDriver`, `IsAdmin`, `IsSuperAdmin`). Limit records to their owner inside the view.
+- Registration cannot grant privileges. Unknown fields are refused (400).
+- Each area has a test module; add tests beside the change.
+
+**Flutter** (`frontend/lib/`, layout in [frontend/README.md](frontend/README.md))
+- Every user-visible string is an entry of the `T` enum in `l10n.dart` with English, Kurdish and Arabic text. A test fails if one is missing.
+- Kurdish and Arabic are right to left (own `ckb` delegate); use start/end, not left/right. Digits are Western (0-9).
+- State is `ChangeNotifier`, navigation is `Navigator`. Added packages so far: `http`, `material_ui`, `flutter_secure_storage`. Add none without need.
+- Translations are drafts for native-speaker review, except the role names above.
+
+**Docs:** keep them short. Update the existing document instead of adding a new one. Dated test results go in `docs/testing-report.md`.
+
+## Working in this environment (Windows, PowerShell)
+
+- Flutter is not on `PATH` on the owner's machine: `C:\flutter_windows_3.50.1-stable\flutter\bin\flutter.bat`. Emulator: `Medium_Phone_API_37.0`; the app reaches the host at `http://10.0.2.2:8000/api`.
+- Backend commands run from `backend/` with `.venv\Scripts\python`. Tests need PostgreSQL running.
+- The desktop app that hosts the coding session is packaged so that its tool shells see a private copy of `%LOCALAPPDATA%`. Install packages and verify user-facing steps in the Terminal panel, not only in tool shells.
+- Terminal-panel commands must be literal single lines (no pipes or variables); put longer logic in a script file.
+- For live tests, e2e scripts and emulator checks, create a throwaway database (for example `dastkar_demo_x`) and server on port 8001, then drop them. Never point mutating tests at the real database.
+- Never print values from `backend/.env`. The project folder lives in OneDrive; see [docs/database-security.md](docs/database-security.md).
+- Avoid blind global find-and-replace: it once turned "resellers" into "reartisans". Review every replaced line.

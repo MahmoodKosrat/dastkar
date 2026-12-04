@@ -10,6 +10,8 @@ frontend/           Flutter app (Android, iOS, web)
 docker-compose.yml  PostgreSQL for local development
 ```
 
+For a new session or contributor: [CLAUDE.md](CLAUDE.md) (rules and conventions), [PROGRESS.md](PROGRESS.md) (what is built, Git state, limits) and [ROADMAP.md](ROADMAP.md) (next phases).
+
 Commands below are for Windows PowerShell.
 
 ## Prerequisites
