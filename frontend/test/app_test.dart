@@ -164,11 +164,13 @@ void main() {
   group('entry screens', () {
     testWidgets('a guest sees only what exists', (tester) async {
       phone(tester);
-      final session = await fakeSession((r) async => fail('no request'));
+      final session = await fakeSession(guestServer);
       await pumpApp(tester, session);
       await tapText(tester, 'Browse as guest');
       expect(find.text('Coming soon'), findsOneWidget);
-      expect(find.text('Other handmade goods'), findsOneWidget);
+      // The tiles are whatever the server says guests may see.
+      expect(find.text('Homemade Food'), findsOneWidget);
+      expect(find.text('Art'), findsOneWidget);
     });
 
     testWidgets('sign in opens the role home', (tester) async {
@@ -252,6 +254,8 @@ void main() {
       phone(tester);
       var requests = 0;
       final session = await fakeSession((r) async {
+        // The welcome screen's public category tiles are not form requests.
+        if (r.url.path.startsWith('/api/catalog/')) return json({'results': []});
         requests++;
         return failure(
           'validation_error',
@@ -311,6 +315,7 @@ void main() {
       phone(tester);
       final sent = <String>[];
       final session = await fakeSession((r) async {
+        if (r.url.path.startsWith('/api/catalog/')) return json({'results': []});
         sent.add('${r.method} ${r.body}');
         return json(account(language: 'ckb'));
       }, user: account());
@@ -505,7 +510,7 @@ void main() {
           }
           for (final screen in [T.createAccount, T.signIn, T.browseGuest]) {
             final session = await fakeSession(
-              (r) async => fail('no request'),
+              guestServer,
               language: language.code,
             );
             await tester.pumpWidget(const SizedBox());

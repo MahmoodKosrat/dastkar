@@ -90,6 +90,7 @@ class PermissionBoxes extends StatelessWidget {
         (Permission.users, T.manageUsers),
         (Permission.artisans, T.manageArtisans),
         (Permission.drivers, T.manageDrivers),
+        (Permission.categories, T.manageCategories),
       ])
         _box(
           context,
@@ -172,7 +173,7 @@ class _RoleEditorState extends State<_RoleEditor> {
   late bool _driver = widget.account.isDriver;
   late Set<String> _permissions = widget.account.isAdmin
       ? {...widget.account.permissions}
-      : {...Permission.all};
+      : ({...Permission.all}..remove(Permission.categories));
   bool _busy = false;
   ApiError? _error;
 

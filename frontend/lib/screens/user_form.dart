@@ -43,7 +43,8 @@ class _UserFormScreenState extends State<UserFormScreen> {
       widget.existing?.language ?? widget.session.language.code;
   bool _artisan = false;
   bool _driver = false;
-  Set<String> _permissions = {...Permission.all};
+  // Category access is never pre-ticked: the Super Admin grants it deliberately.
+  Set<String> _permissions = {...Permission.all}..remove(Permission.categories);
   bool _busy = false;
   ApiError? _error;
 

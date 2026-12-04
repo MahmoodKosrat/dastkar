@@ -302,7 +302,7 @@ void main() {
     testWidgets('a guest is offered no signed-in screens', (tester) async {
       phone(tester);
       final session = await serverSession(
-        (r) async => fail('no request'),
+        guestServer,
         store: MemoryStore(),
       );
       await pumpApp(tester, session);

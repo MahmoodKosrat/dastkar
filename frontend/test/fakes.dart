@@ -73,6 +73,27 @@ Map<String, Object?> page(
   'results': results,
 };
 
+/// A server that only answers guests' public category list.
+Future<http.Response> guestServer(http.Request request) async {
+  if (request.url.path == '/api/catalog/categories/') {
+    return json(
+      page([
+        for (final (i, name) in ['Homemade Food', 'Art'].indexed)
+          {
+            'id': i + 1,
+            'slug': 'category-$i',
+            'name': name,
+            'description': '',
+            'icon': 'cake',
+            'image': null,
+            'display_order': i,
+          },
+      ]),
+    );
+  }
+  throw StateError('unexpected request ${request.url}');
+}
+
 typedef Handler = Future<http.Response> Function(http.Request request);
 
 /// A session backed by a fake server. Signed in when [user] is given.

@@ -2,7 +2,7 @@
 
 Multilingual marketplace for homemade and handmade products. Project background is in [DastKar.md](DastKar.md).
 
-Built so far: the project foundation, the user account database, the [authentication API](docs/api-auth.md), [role-based access control](docs/rbac.md) and [user management](docs/user-management.md). The [UI design](docs/ui-design.md), revision 2, is approved. The [Flutter app](frontend/README.md) provides sign-in, role dashboards and user management. There are no marketplace features yet. Test results and a demonstration script are in the [testing report](docs/testing-report.md).
+Built so far: the project foundation, the user account database, the [authentication API](docs/api-auth.md), [role-based access control](docs/rbac.md) and [user management](docs/user-management.md). The [UI design](docs/ui-design.md), revision 2, is approved. The [Flutter app](frontend/README.md) provides sign-in, role dashboards and user management. [Categories and subcategories](docs/catalog.md) (Phase 1) are built; there are no other marketplace features yet. Test results and a demonstration script are in the [testing report](docs/testing-report.md).
 
 ```text
 backend/            Django + Django REST Framework API

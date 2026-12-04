@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'catalog_icons.dart';
 import 'l10n.dart';
 import 'messages.dart';
 import 'models.dart';
@@ -411,64 +412,98 @@ class InfoCard extends StatelessWidget {
   }
 }
 
-/// The seven confirmed categories. Fixed text until the catalog exists.
-class CategoryGrid extends StatelessWidget {
-  const CategoryGrid({super.key}) : compact = false;
+/// The categories guests can see, from the server. Shows nothing while loading
+/// or when the server cannot be reached, so the screen around it stays usable.
+class CategoryGrid extends StatefulWidget {
+  const CategoryGrid({super.key, required this.api, this.heading})
+    : compact = false;
 
   /// Four categories in one row, for the welcome screen.
-  const CategoryGrid.compact({super.key}) : compact = true;
+  const CategoryGrid.compact({super.key, required this.api})
+    : compact = true,
+      heading = null;
 
+  final ApiClient api;
   final bool compact;
 
-  static const _items = [
-    (Icons.cake_outlined, T.catFood),
-    (Icons.image_outlined, T.catArt),
-    (Icons.interests_outlined, T.catCrafts),
-    (Icons.diamond_outlined, T.catJewelry),
-    (Icons.checkroom_outlined, T.catClothing),
-    (Icons.card_giftcard_outlined, T.catGifts),
-    (Icons.grid_view_outlined, T.catOther),
-  ];
+  /// Shown above the tiles, only when there are tiles.
+  final String? heading;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final columns = compact ? 4 : 3;
-      final width = (box.maxWidth - 10 * (columns - 1)) / columns;
-      final items = compact
-          ? [_items[0], _items[1], _items[2], _items[4]]
-          : _items;
-      return Wrap(
-        spacing: 10,
-        runSpacing: 10,
-        children: [
-          for (final (icon, label) in items)
-            SizedBox(
-              width: label == T.catOther ? box.maxWidth : width,
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 12,
-                  ),
-                  child: Column(
-                    spacing: 6,
-                    children: [
-                      Icon(icon, color: Palette.primary),
-                      Text(
-                        context.tr(label),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.labelSmall,
+  State<CategoryGrid> createState() => _CategoryGridState();
+}
+
+class _CategoryGridState extends State<CategoryGrid> {
+  List<PublicCategory> _items = const [];
+  String? _loaded;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final language = context.appLanguage.code;
+    if (language != _loaded) {
+      _loaded = language;
+      _load(language);
+    }
+  }
+
+  Future<void> _load(String language) async {
+    try {
+      final items = await widget.api.publicCategories(language);
+      if (mounted && language == _loaded) setState(() => _items = items);
+    } on ApiError {
+      if (mounted) setState(() => _items = const []);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_items.isEmpty) return const SizedBox.shrink();
+    final items = widget.compact ? _items.take(4).toList() : _items;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 14,
+      children: [
+        if (widget.heading != null)
+          Text(widget.heading!, style: Theme.of(context).textTheme.titleMedium),
+        LayoutBuilder(
+          builder: (context, box) {
+            final columns = widget.compact ? 4 : 3;
+            final width = (box.maxWidth - 10 * (columns - 1)) / columns;
+            return Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final category in items)
+                  SizedBox(
+                    width: width,
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 12,
+                        ),
+                        child: Column(
+                          spacing: 6,
+                          children: [
+                            Icon(iconFor(category.icon), color: Palette.primary),
+                            Text(
+                              category.name,
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            ),
-        ],
-      );
-    },
-  );
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
 }
 
 // --- Messages and states ------------------------------------------------------

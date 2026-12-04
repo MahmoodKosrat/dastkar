@@ -24,7 +24,7 @@ Dastkar is a multilingual marketplace for handmade and homemade products (gradua
   The Arabic word is a deliberate branding decision. Do not replace it with حرفي, فنان or مبدع.
 - **Exactly one Super Admin.** The database enforces it. Do not weaken the constraint or the triggers. Keep the **Driver** role (assigned by an Admin; permissions only for now).
 - **Never reset or delete data.** No `docker compose down -v`, no dropping the `dastkar` database, no deleting accounts. Run `scripts/backup-db.ps1` before every migration. Rehearse risky migrations on a restored copy.
-- **Migrations:** only add new ones. Never edit applied migrations 0001 to 0006. Keep them reversible and non-destructive. Do not add a migration for wording changes. Rename in place when rows must survive (see 0006).
+- **Migrations:** only add new ones. Never edit applied migrations (`accounts` 0001 to 0007, `catalog` 0001). Keep them reversible and non-destructive. Do not add a migration for wording changes. Rename in place when rows must survive (see 0006).
 - **Audit history is not edited.** Entries written before the rename keep `is_seller` and `manage_sellers`; the Flutter audit screen maps them.
 - **Secrets:** never commit `.env`, passwords, tokens, keys or database dumps. Never print the real Super Admin's password or ask for it; the owner signs in themselves. Check with `git ls-files "*.env*" "*.dump" "*.sql" "*.pem" "*.key"`: only `backend/.env.example` and `backend/e2e/integrity.sql` may appear.
 - **Git:** commit only when asked; push only when asked. The remote is a private repository, branch `main`. Commit messages carry no attribution trailer, and tracked files do not mention the tools used. The repository's local Git config already holds the owner's noreply address.
@@ -40,11 +40,12 @@ Dastkar is a multilingual marketplace for handmade and homemade products (gradua
 - Use `accounts/permissions.py` classes (`IsCustomer`, `IsApprovedArtisan`, `IsDriver`, `IsAdmin`, `IsSuperAdmin`). Limit records to their owner inside the view.
 - Registration cannot grant privileges. Unknown fields are refused (400).
 - Each area has a test module; add tests beside the change.
+- Categories live in `backend/catalog/` ([docs/catalog.md](docs/catalog.md)); the category administration screens hardcode no taxonomy data (the old `CategoryGrid` tiles do, until the public catalog phase). Gradle may crash with little free memory (see PROGRESS.md, Lessons from Phase 1).
 
 **Flutter** (`frontend/lib/`, layout in [frontend/README.md](frontend/README.md))
 - Every user-visible string is an entry of the `T` enum in `l10n.dart` with English, Kurdish and Arabic text. A test fails if one is missing.
 - Kurdish and Arabic are right to left (own `ckb` delegate); use start/end, not left/right. Digits are Western (0-9).
-- State is `ChangeNotifier`, navigation is `Navigator`. Added packages so far: `http`, `material_ui`, `flutter_secure_storage`. Add none without need.
+- State is `ChangeNotifier`, navigation is `Navigator`. Added packages so far: `http`, `material_ui`, `flutter_secure_storage`, `image_picker`. Add none without need.
 - Translations are drafts for native-speaker review, except the role names above.
 
 **Docs:** keep them short. Update the existing document instead of adding a new one. Dated test results go in `docs/testing-report.md`.

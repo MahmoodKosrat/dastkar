@@ -47,7 +47,7 @@ Base URL in development: `http://127.0.0.1:8000/api` (Android emulator: `http://
 
 `roles` is `["customer"]`, optionally followed by `"artisan"` and `"driver"`, or else `["admin"]` or `["super_admin"]`. See [rbac.md](rbac.md).
 
-`permissions` lists what an admin may do (`manage_users`, `manage_artisans`, `manage_drivers`). The Super Admin receives all three; other accounts receive none.
+`permissions` lists what an admin may do (`manage_users`, `manage_artisans`, `manage_drivers`, `manage_categories`). The Super Admin receives all four; other accounts receive none.
 
 ## Register
 

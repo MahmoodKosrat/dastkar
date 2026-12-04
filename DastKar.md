@@ -14,7 +14,7 @@
 
 **Planned duration:** Eight months
 
-**Context status:** 25 November 2026; role and account decisions updated 28 November 2026; the Seller role renamed Artisan on 4 December 2026
+**Context status:** 25 November 2026; role and account decisions updated 28 November 2026; the Seller role renamed Artisan on 4 December 2026; dynamic categories added (Phase 1) on 4 December 2026
 
 **Current implementation, roadmap and working rules:** [PROGRESS.md](PROGRESS.md), [ROADMAP.md](ROADMAP.md) and [CLAUDE.md](CLAUDE.md). This document holds requirements and decisions; those hold what is built and how to continue.
 
@@ -211,6 +211,8 @@ The seven originally agreed categories are:
 6. Personalized Gifts — custom gifts and gift boxes.
 7. Other Handmade Products — additional eligible products not covered above.
 
+Since Phase 1 these are data, not code: a two-level taxonomy (category and subcategory, with Kurdish Sorani and Arabic names) managed by the Super Admin, and the `seed_catalog` command creates the seven categories with 37 subcategories ([docs/catalog.md](docs/catalog.md)). Artisans will later pick their approved specialties from it.
+
 The submitted proposal uses slightly different category wording (including cosmetics in one combined label); the list above is the earlier explicitly confirmed category set. Exact catalog labels and subcategories can evolve. Artisan eligibility remains tied to original/home-produced goods.
 
 Artisans can suggest a new category when the existing categories do not fit their products. The suggested workflow includes a proposed name, reason and pending review. An administrator can approve or reject the suggestion; approved categories become available to the catalog. Artisans cannot create unrestricted public categories themselves.
@@ -350,7 +352,8 @@ The following entities describe the intended business domain. Specific table nam
 | User | Account identifier, name, password hash, preferred language, active state and permissions |
 | ArtisanApplication | Applicant, shop details, contact phone, area, public-phone acknowledgement, decision/reviewer |
 | Shop | Owner, name, bio, public business contact number, public location, approval/publication state |
-| Category | Name/localized labels, active state |
+| Category | Slug, names and descriptions in three languages, picture, icon, order, active and archived state (built) |
+| Subcategory | Same fields, belongs to one category (built) |
 | CategorySuggestion | Artisan, proposed name, reason, review state, reviewer |
 | Product | Shop, category, title, description, price (IQD), availability, publication state, timestamps |
 | ProductMedia | Product, image/video type, file reference, display order |
@@ -516,6 +519,7 @@ Confirmed by the owner through the approved phases. Details: [PROGRESS.md](PROGR
 - **Super Admin:** exactly one, enforced by a unique constraint and database triggers; created only on the server; password reset with `manage.py recover_superadmin`.
 - **Deletion** is soft; the record and history stay and the email and phone remain reserved. The audit log records role, status and permission changes in the same transaction; entries written before the Seller rename keep the old names.
 - **Flutter:** `ChangeNotifier` state, `Navigator`, a typed API client, secure token storage, all text in one `T` enum in three languages, Vazirmatn, Fraunces and Noto Naskh Arabic fonts, Western digits, right-to-left for Kurdish and Arabic. Administration is inside the Flutter app for now (the final choice remains open in section 12).
+- **Categories (Phase 1):** app `catalog`. Two levels only; records are archived, never deleted; slugs and parents never change; a record is public only when it and its parent are active and not archived. Managed with the new admin permission `manage_categories` (Super Admin always, an Admin only when granted); changes go to the audit log, which now also holds entries about catalog objects. Public read API at `/api/catalog/` with `?lang=`. Pictures are checked by content, decoded and written again without metadata (JPEG, PNG, WebP, size and dimension limits; shared code for later Artisan and product pictures). `seed_catalog` identifies records by slug. Kurdish and Arabic names are drafts for review.
 - **Official role terminology** is in the table near the top of this document. The Arabic Artisan Studio tab is مشغل الأُسْطَة.
 
 ## 14. Source and decision provenance
@@ -523,6 +527,7 @@ Confirmed by the owner through the approved phases. Details: [PROGRESS.md](PROGR
 - Submitted proposal: `1449_Mahmood_Kosrat_Akram_DastKar_54744_1457204442.docx`, especially Objectives (p. 3), Scope (p. 4), Methodology (pp. 5–6), Requirements (pp. 6–7), and Gantt/references (pp. 7–9).
 - Subsequent confirmed decisions: Django instead of Flask; Flutter retained; PostgreSQL retained; Guest and Super Admin added to Customer, Seller and Admin; Driver role (permissions only) added on 28 November 2026; single Super Admin and soft account deletion decided on 28 November 2026; Seller renamed Artisan throughout the database, API, app and documentation on 4 December 2026 (migration `0006_seller_to_artisan`; audit entries written earlier keep the old names).
 - Prior design specifications: `Dastkar_Backend_Requirements.md` and `Dastkar_Frontend_Requirements.md`. These contributed conceptual models, permissions and workflows, which are proposals where not separately confirmed.
+- Phase 1 (dynamic categories and subcategories) was specified by the owner on 4 December 2026 and implemented in the `catalog` app; details in [docs/catalog.md](docs/catalog.md).
 - Starter implementation snapshot: `dastkar_backend.zip` and `dastkar_frontend.zip` and their README/source files.
 
 Student ID, supervisor details and other personal academic cover-page information are intentionally omitted because they are unnecessary for software development. This context distinguishes what Dastkar is intended to become from what its initial code currently provides.

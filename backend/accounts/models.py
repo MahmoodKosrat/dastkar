@@ -11,6 +11,7 @@ ADMIN_PERMISSIONS = {
     "manage_users": "Can create, edit, suspend and delete ordinary accounts",
     "manage_artisans": "Can approve and remove artisans",
     "manage_drivers": "Can assign and remove drivers",
+    "manage_categories": "Can manage categories and subcategories",
 }
 
 SUPER_ADMIN_EXISTS = (
@@ -238,18 +239,44 @@ class AuditLog(models.Model):
         ACCOUNT_CREATED = "account_created"
         ACCOUNT_DELETED = "account_deleted"
         SUPER_ADMIN_PASSWORD_RECOVERED = "super_admin_password_recovered"
+        CATEGORY_CREATED = "category_created"
+        CATEGORY_UPDATED = "category_updated"
+        CATEGORY_STATUS_CHANGED = "category_status_changed"
+        CATEGORY_ARCHIVED = "category_archived"
+        CATEGORY_RESTORED = "category_restored"
+        CATEGORIES_REORDERED = "categories_reordered"
+        SUBCATEGORY_CREATED = "subcategory_created"
+        SUBCATEGORY_UPDATED = "subcategory_updated"
+        SUBCATEGORY_STATUS_CHANGED = "subcategory_status_changed"
+        SUBCATEGORY_ARCHIVED = "subcategory_archived"
+        SUBCATEGORY_RESTORED = "subcategory_restored"
+        SUBCATEGORIES_REORDERED = "subcategories_reordered"
 
     # PROTECT: an account with history is deactivated, not deleted.
     actor = models.ForeignKey(
         User, models.PROTECT, null=True, blank=True, related_name="actions_taken"
     )
-    target = models.ForeignKey(User, models.PROTECT, related_name="audit_entries")
+    # An account change names its target; a catalog change names object_type and
+    # object_id instead (no foreign key, so accounts never depends on catalog).
+    target = models.ForeignKey(
+        User, models.PROTECT, null=True, blank=True, related_name="audit_entries"
+    )
+    object_type = models.CharField(max_length=20, blank=True)
+    object_id = models.BigIntegerField(null=True, blank=True)
     action = models.CharField(max_length=32, choices=Action.choices)
     changes = models.JSONField()  # {"field": [old, new]}
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(target__isnull=False) | ~Q(object_type=""),
+                name="auditlog_has_subject",
+            )
+        ]
 
     def __str__(self):
-        return f"{self.action} on user {self.target_id}"
+        if self.target_id:
+            return f"{self.action} on user {self.target_id}"
+        return f"{self.action} on {self.object_type} {self.object_id}"

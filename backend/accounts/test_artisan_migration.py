@@ -46,12 +46,10 @@ class ArtisanMigrationTests(TransactionTestCase):
             [(permission.pk, "manage_artisans")],
         )
         Permission = new.get_model("auth", "Permission")
-        self.assertEqual(
-            Permission.objects.filter(
-                content_type__app_label="accounts", codename__startswith="manage_"
-            ).count(),
-            3,
-        )
+        names = Permission.objects.filter(
+            content_type__app_label="accounts", codename__in=["manage_sellers", "manage_artisans"]
+        ).values_list("codename", flat=True)
+        self.assertEqual(list(names), ["manage_artisans"])  # renamed, not duplicated
         # Audit history is kept exactly as it was written.
         audit = new.get_model("accounts", "AuditLog").objects.get(pk=entry.pk)
         self.assertEqual(audit.changes, HISTORY)

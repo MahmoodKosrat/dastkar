@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed. Commit `972379f` is the Phase 0 end point on `main` of the private repository `MahmoodKosrat/dastkar`; later commits only add these handover documents. Marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** Phase 2 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -13,9 +13,21 @@
 | Administration API | User list, search, filter, create, edit, status, roles, delete; admins; audit log | [docs/user-management.md](docs/user-management.md) |
 | Super Admin | Exactly one, enforced by constraint and triggers; created with `createsuperuser`; reset with `manage.py recover_superadmin` | [docs/user-management.md](docs/user-management.md#super-admin) |
 | Flutter app | Welcome, guest home, sign in and register, role dashboards (Customer, Artisan Studio, Driver), profile and language, user management, role management, admin dashboard, Super Admin audit log; three languages | [docs/ui-design.md](docs/ui-design.md), [frontend/README.md](frontend/README.md) |
+| Catalog | Two-level taxonomy (categories, subcategories) in the `catalog` app: admin API, public API, pictures, seed command, audit, `manage_categories` permission; Flutter Categories section | [docs/catalog.md](docs/catalog.md) |
 | Operations | Verified backup script, restore and recovery guide, security review, GitHub guide | [docs/database-backup.md](docs/database-backup.md), [docs/database-security.md](docs/database-security.md), [docs/github.md](docs/github.md) |
 
-Not built: artisan applications, shops, categories, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+Not built: artisan applications and specialties, shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+
+## Phase 1: categories and subcategories (completed)
+
+Full reference: [docs/catalog.md](docs/catalog.md).
+
+- **Backend:** new app `catalog` (`Category`, `Subcategory`: three languages, slug, picture, icon key, order, `is_active`, `archived_at`). Admin API under `/api/admin/catalog/`, public read-only API under `/api/catalog/` (`?lang=`), `PUT` picture upload checked by content, `seed_catalog` command (7 categories, 37 subcategories, idempotent, never overwrites).
+- **Permission and audit:** `manage_categories` joins the other admin permissions (the Super Admin always has it; Admins only when granted, never pre-ticked). Catalog changes are written to the existing audit log, which now allows entries without a target account (`object_type`, `object_id`).
+- **Migrations:** `accounts` 0007 and `catalog` 0001, applied to the development database after a verified backup and a rehearsal on a restored copy. The real database was seeded on 4 December 2026 (backup `dastkar-20261204-191855.dump` first).
+- **Flutter:** the old fixed `CategoryGrid` tiles (and their `T.cat*` texts) are replaced by tiles from `/api/catalog/categories/`; Categories section (dashboard with server counts, search, status filter, reorder arrows, details, forms for both levels, picture and icon, confirmations), audit text for catalog entries, `manage_categories` in the role screens. New package: `image_picker`; dev dependency `integration_test` (Flutter SDK).
+- **Final improvements (after review):** uploaded pictures are decoded and re-encoded by the shared `backend/dastkar/images.py` (no EXIF/GPS/ICC, orientation applied, bombs and malformed files refused) and are reusable for Artisan and product pictures; `seed_catalog` identifies records by slug, stops with a clear list on name clashes and rolls back on any failure; the media folder is `DJANGO_MEDIA_ROOT` (default `backend/media/`, permanent data to back up with the database); the real database was seeded after a verified backup.
+- **Decisions:** a new record is an inactive draft; `name_en` always required, Kurdish and Arabic required before activating; slug and parent never change; archiving keeps `is_active`; public visibility is computed from the record and its parent, nothing cascades; no delete endpoints; reorder takes every id of the group; the app reorders only the unfiltered list.
 
 ## Phase 0: Seller renamed Artisan
 
@@ -35,25 +47,28 @@ Official names: English Artisan; Kurdish Sorani دەستکار; Arabic أُسْ�
 | 0003, 0004 | Roles, audit log, driver, status and single Super Admin constraint |
 | 0005 | Triggers: the Super Admin cannot be deleted or demoted, even by SQL |
 | 0006 | Seller to Artisan (above) |
+| `accounts` 0007 | `manage_categories` permission; audit entries may name a catalog object instead of an account |
+| `catalog` 0001 | `Category`, `Subcategory` |
 
-The development database is at 0006. Never edit applied migrations.
+The development database is at `accounts` 0007 and `catalog` 0001. Never edit applied migrations.
 
 ## Tests (latest runs)
 
 | Run | Result |
 |---|---|
-| Django `manage.py test` | 150 passed (full, after Phase 0 code); 70 role, permission, user and migration tests passed again after the translation changes |
+| Django `manage.py test` | **204 passed** (Phase 1 final, full run: 150 earlier plus 54 catalog and image tests) |
 | `makemigrations --check` | No changes |
-| `flutter analyze`, `flutter test` | No issues; 65 passed, 2 skipped (live tests need a disposable server) |
+| `flutter analyze`, `flutter test` | No issues; **97 passed, 2 skipped** (the 2 live tests need a disposable server and passed when run that way) |
 | Live API and screen tests, security script | Passed (61 of 61) on a temporary database |
-| Android emulator (debug) | English, Kurdish and Arabic checked on a temporary database; the app also reached the real backend |
+| Live API client test, live screen journey, `e2e/security_e2e.py` (Phase 1) | Passed; **61 of 61** security checks, on a temporary database (dropped) |
+| Android emulator (debug, Phase 1) | `integration_test/catalog_emulator_test.dart` passed on `Medium_Phone_API_37.0` against a temporary database (since dropped): the whole category workflow and the refusals. Final run (with the guest tiles, subcategory dates, Arabic and Kurdish right-to-left checks and the customer tiles) passed, and the real Android photo picker was driven by hand (see testing report). The installed debug app is the default build that reaches port 8000. Not signed in to real accounts |
 
 Details and what was not tested: [docs/testing-report.md](docs/testing-report.md). After backend or Flutter changes, rerun the suites; the full Django suite takes about four minutes.
 
 ## Git
 
 - Remote `origin`: private repository `MahmoodKosrat/dastkar`, branch `main`, tracking and in sync.
-- Commits: `5cca9e7` Initial commit; `2722b43` Rename the Seller role to Artisan; `972379f` Arabic Artisan Studio label; then the handover documents.
+- Commits: `5cca9e7` Initial commit; `2722b43` Rename the Seller role to Artisan; `972379f` Arabic Artisan Studio label; `2834076` handover documents. Phase 1 is the commit after these.
 - Tracked sensitive files: none. Only `backend/.env.example` and `backend/e2e/integrity.sql` match the secret patterns, as intended. Local-only: `.env`, backups in `%USERPROFILE%\DastkarBackups`, `.claude/`, `graphify-out/`.
 - Git warns "LF will be replaced by CRLF"; it is harmless.
 
@@ -85,7 +100,16 @@ Health check: `http://127.0.0.1:8000/api/health/`. First-time setup, `.env` and 
 - **Accounts:** no password reset or change, no profile editing except language, no applying to become an Artisan (an Admin sets the role).
 - **Translations:** Kurdish and Arabic are drafts for native-speaker review, except the role names. In Kurdish, دەستکاری means both "crafts" and "approved artisan"; context decides.
 - **Platforms:** tested on web and an Android emulator only. No physical phone, no release build, no iOS. The application ID is still the placeholder `com.example.dastkar`.
+- **Categories:** the welcome, guest and customer home tiles now load from the public API (nothing when it cannot be reached). Kurdish and Arabic category names are drafts. `seed_catalog` matches existing records by English name only, so a manual record sharing only a Kurdish or Arabic name makes it stop (nothing is changed). Django serves `/media/` only in `DEBUG`; `backend/media/` is not in the database backup. The device gallery picker was not driven on the emulator (the test supplied the picture); the upload itself was.
 - **Not done:** a code audit was started and stopped before any finding; no audit report exists.
+
+## Lessons from Phase 1
+
+- A grouped query ignores `Meta.ordering`; the annotated category list needed an explicit `order_by`.
+- A DRF serializer already has a `parent` attribute; storing something else under that name silently breaks it.
+- In widget tests a focused text field scrolls itself back into view and undoes `ensureVisible`; drop the focus first.
+- The machine has little free memory with the emulator open: Gradle's 8 GB heap crashed the JVM. A temporary `~/.gradle/gradle.properties` with a 2 GB heap fixed it (removed afterwards); `gradlew --stop` before and after.
+- `flutter install` has no `--dart-define`; build the APK with `flutter build apk` and install it with `adb`.
 
 ## Lessons from the Phase 0 session
 

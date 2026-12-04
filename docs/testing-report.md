@@ -301,3 +301,35 @@ Role names were then fixed as Artisan (English), دەستکار (Kurdish Sorani)
 | Real Django (port 8000) and real database | App sent a sign-in with a made-up email and got the server's "not correct" answer; Django logged `POST /api/auth/login/ 401`. The real database still holds 3 accounts and 1 Super Admin |
 
 **Not tested:** signing in to the real Super Admin account (left to its owner), notifications (not built yet), a physical phone. The Kurdish دەستکار is also the spelling of the brand name and of "crafts" (دەستکاری), so some labels depend on context.
+
+## Phase 1: categories and subcategories (4 December 2026)
+
+Not committed yet; awaiting the owner's review. Reference: [catalog.md](catalog.md).
+
+| Check | Result |
+|---|---|
+| Backup before migrating | `dastkar-20261204-184533.dump`, restored into a throwaway container by `scripts/backup-db.ps1` (3 accounts, 3 audit entries, 32 migrations) |
+| Rehearsal on a restored copy (`dastkar_rehearsal`, since dropped) | `accounts` 0007 and `catalog` 0001 applied; hashes of accounts (3), grants (3), audit rows (3), outstanding and blacklisted tokens (6 each) identical before and after; reverse to `accounts` 0006 and forward again worked; `seed_catalog` twice gave 7 and 37 |
+| Real database | Migrated; `makemigrations --check` no changes. The same hashes were taken on the real database afterwards and are **identical** to the backup's (accounts, grants, audit rows, tokens). The real database was not seeded |
+| Django tests | **187 passed** (37 new in `catalog/tests.py`: creation and editing, duplicates ignoring case and spacing, required translations and the database constraints, invalid parents, no delete, visibility rules and parent effects, archive and restore, reorder, search and filters, summary, public language and fields, stale token, permissions for every role and a granted Admin, grant through the Admin API, audit entries, picture checks by content, size limit, seed idempotency and respect for admin changes). One older migration test was updated: it counted all `manage_` permissions and now checks the rename itself |
+| Flutter `analyze`, `test` | No issues; **97 passed, 2 skipped** (32 new in `test/catalog_test.dart`, including the guest tiles from the public API, in the chosen language, with no sign-in header, and absent without a dangling heading when the server is down: API client, dashboard counts from the server, search and filter requests, empty, offline and refused states, section visibility by grant, reorder requests, create and edit forms, field and picture errors, confirmations, subcategories, English, Kurdish and Arabic at 360 and 1280 pixels with the reading direction, audit text) |
+| Android emulator `Medium_Phone_API_37.0`, debug build, temporary database `dastkar_demo_x` on port 8001 (dropped afterwards) | `integration_test/catalog_emulator_test.dart` **passed**: sign in as the Super Admin; Categories with the seeded counts; create a category with three names and a picture; add and edit a subcategory; move the category up; deactivate (gone from the public API); reactivate (back); archive (gone); restore (back); audit entries for every step; Admin without the grant, Customer and Artisan refused (403) on list and create, no token refused (401). A screenshot showed the picture and Kurdish and Arabic names rendering |
+| Existing live suites, temporary database `dastkar_live_x` (dropped) | `live_api_test.dart` (updated: the Super Admin now has 4 permissions) and `live_ui_test.dart` **passed**; `security_e2e.py` (run against port 8001) **61 of 61** |
+| Cleanup | Demo database dropped, demo pictures and the throwaway password file deleted, server and emulator stopped, temporary Gradle setting removed |
+
+**Not tested:** the device gallery picker (the test supplied the picture; the upload and the server checks were real); a physical phone; Kurdish and Arabic screens on the emulator other than the detail screenshot; signing in to the real accounts; running `seed_catalog` on the real database; serving pictures outside `DEBUG`. The emulator run was made before the final guest-tile and subcategory-date changes. It needed a temporary 2 GB Gradle heap because of low free memory.
+
+### Phase 1 final review (4 December 2026)
+
+| Check | Result |
+|---|---|
+| Pictures | `backend/dastkar/images.py` re-encodes every upload; `dastkar/test_images.py` (17 tests) covers GPS, device and owner EXIF removal for JPEG and WebP, orientation, PNG text chunks and appended bytes, animation, quality, CMYK, palette and alpha, non-images, GIF, truncated files, size limits and decompression bombs refused in under a second |
+| `seed_catalog` | Found by slug: renamed records kept, no duplicates, edits, pictures, order, inactive and archived state kept, name clashes stop the run with a list and change nothing, a failure halfway rolls back |
+| Real database | Verified backup `dastkar-20261204-191855.dump` first. Seeded: **7 categories, 37 subcategories, all active, no blank translations, no pictures**; a second run created 0. Accounts (3), grants, audit rows and tokens have identical hashes before and after; one Super Admin. Public API (checked on a temporary server on port 8001 and on the running real server on 8000): 7 categories and 37 subcategories in English, Kurdish and Arabic |
+| Media | `backend/media/` held only demonstration pictures (created by the throwaway server; the real catalog tables did not exist before this phase and hold no pictures). Permanent uploads use `DJANGO_MEDIA_ROOT` (default `backend/media/`); documented in `catalog.md`. Demo runs used a throwaway folder that was deleted |
+| Django | **204 passed**; `makemigrations --check`: no changes |
+| Flutter | `analyze` no issues; **97 passed, 2 skipped** |
+| Android emulator, temporary database `dastkar_demo_x` (dropped) | Integration test passed: guest tiles, Super Admin sign-in, dashboard counts, create with three names and a picture, subcategory with created/updated dates, edit, reorder, deactivate and reactivate (public API follows), archive and restore, Arabic and Kurdish (and back to English) with right-to-left navigation and names starting at the right edge, audit entries, refusals for an Admin without the grant, Customer, Artisan and guest, and the Customer home tiles. By hand: the real Android photo picker chose a JPEG carrying GPS and device EXIF and orientation 6; it uploaded, rendered upright, and the stored file is 420 x 640 with no EXIF |
+| Cleanup | Demo database, server, pictures, password files and the temporary Gradle setting removed; emulator stopped. The installed debug app is the default build for `10.0.2.2:8000`; it showed the real categories from the running real server |
+
+**Not tested:** signing in to the real accounts; a physical phone; iOS; serving pictures outside `DEBUG`. The emulator test is slow when memory is short (about 10 minutes), and attaching an accessibility tool during it makes Flutter report an open semantics handle at the end.

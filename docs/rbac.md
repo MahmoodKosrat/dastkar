@@ -29,7 +29,8 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | Health check | yes | yes | yes | yes | yes | yes |
 | Register, log in | yes | yes | yes | yes | log in | log in |
 | Refresh, log out, view own profile, save own language | no | yes | yes | yes | yes | yes |
-| Browse the public catalog (*planned*) | yes | yes | yes | yes | yes | yes |
+| Browse the public categories ([catalog](catalog.md)) | yes | yes | yes | yes | yes | yes |
+| Browse the product catalog (*planned*) | yes | yes | yes | yes | yes | yes |
 | Customer features (*planned*) | no | own | own | own | no | no |
 | Artisan features (*planned*) | no | no | own | no | no | no |
 | Driver features (*planned*) | no | no | no | own | no | no |
@@ -39,6 +40,7 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | Activate, deactivate or suspend ordinary accounts | no | no | no | no | `manage_users` | yes |
 | Approve or remove artisans | no | no | no | no | `manage_artisans` | yes |
 | Assign or remove drivers | no | no | no | no | `manage_drivers` | yes |
+| Manage categories and subcategories | no | no | no | no | `manage_categories` | yes |
 | Edit, suspend or delete admins | no | no | no | no | no | yes |
 | Create admins, set permissions, revoke | no | no | no | no | no | yes |
 | Read the audit log | no | no | no | no | no | yes |
@@ -115,7 +117,7 @@ Each entry records the action, the actor, the target, the old and new values, an
 }
 ```
 
-Actions: `super_admin_created` and `super_admin_password_recovered` (no actor), `account_created`, `account_deleted`, `admin_created`, `admin_role_set`, `admin_role_revoked`, `account_updated`.
+Catalog changes ([details](catalog.md#audit-log)) have no `target`; they carry `object_type` and `object_id` instead. Actions: `category_*`, `subcategory_*`, `categories_reordered` and `subcategories_reordered`, and `super_admin_created` and `super_admin_password_recovered` (no actor), `account_created`, `account_deleted`, `admin_created`, `admin_role_set`, `admin_role_revoked`, `account_updated`.
 
 - Written in the same transaction as the change. Refused requests and changes that alter nothing are not recorded.
 - Accounts that appear in the log cannot be erased from the database. `DELETE users/<id>/` is a soft delete, so it still works.

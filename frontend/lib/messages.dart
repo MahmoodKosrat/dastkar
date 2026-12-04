@@ -23,11 +23,29 @@ String errorText(BuildContext context, ApiError error) {
     'validation_error' when general.contains('role_conflict') => context.tr(
       T.roleConflict,
     ),
+    'validation_error' when general.contains('archived') => context.tr(
+      T.archivedEdit,
+    ),
+    'validation_error' when general.contains('parent_archived') ||
+        (error.fieldCodes['category'] ?? const []).contains(
+          'parent_archived',
+        ) => context.tr(T.parentArchived),
+    'validation_error' when const {
+      'conflict',
+      'already_archived',
+      'not_archived',
+      'order_mismatch',
+    }.any((c) => general.contains(c) || _anyField(error, c)) => context.tr(
+      T.catalogConflict,
+    ),
     'validation_error' => context.tr(T.checkFields),
     _ when error.status == 401 => context.tr(T.sessionEnded),
     _ => context.tr(T.serverError),
   };
 }
+
+bool _anyField(ApiError error, String code) =>
+    error.fieldCodes.values.any((codes) => codes.contains(code));
 
 const phoneExample = '0750 123 4567';
 
@@ -40,7 +58,16 @@ String? fieldError(BuildContext context, ApiError? error, String field) {
     return context.tr(T.required);
   }
   if (code == 'max_length') return context.tr(T.tooLong);
+  if (code == 'duplicate') return context.tr(T.nameTaken);
+  if (code == 'required_to_activate') return context.tr(T.requiredToActivate);
   return switch (field) {
+    'image' => context.tr(switch (code) {
+      'image_too_large' => T.imageTooLarge,
+      'invalid_image' => T.imageInvalid,
+      'unsupported_image_format' => T.imageUnsupported,
+      'image_dimensions' => T.imageDimensions,
+      _ => T.fieldInvalid,
+    }),
     'email' => context.tr(code == 'unique' ? T.emailTaken : T.emailInvalid),
     'phone_number' =>
       code == 'unique'

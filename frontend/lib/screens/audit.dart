@@ -20,6 +20,23 @@ T _actionLabel(String action) => switch (action) {
   _ => T.actionUpdated,
 };
 
+/// Catalog actions are `category_created`, `subcategories_reordered` and so on.
+(T, T)? _catalogAction(String action) {
+  final match = RegExp(r'^(category|subcategory|categories|subcategories)_(\w+)$')
+      .firstMatch(action);
+  if (match == null) return null;
+  final what = match[1]!.startsWith('sub') ? T.subcategory : T.category;
+  final verb = switch (match[2]) {
+    'created' => T.created,
+    'status_changed' => T.actionStatusChanged,
+    'archived' => T.actionArchived,
+    'restored' => T.actionRestored,
+    'reordered' => T.actionReordered,
+    _ => T.updated,
+  };
+  return (what, verb);
+}
+
 const _fields = {
   'full_name': T.fullName,
   'email': T.email,
@@ -33,6 +50,11 @@ const _fields = {
   'is_staff': T.admin,
   'is_superuser': T.superAdmin,
   'permissions': T.adminAccess,
+  'is_active': T.active,
+  'archived': T.archived,
+  'display_order': T.displayOrder,
+  'icon': T.icon,
+  'image': T.image,
   'credentials_reset': T.password,
 };
 
@@ -48,6 +70,7 @@ String _value(BuildContext context, String field, Object? value) {
                   Permission.users => T.manageUsers,
                   // 'manage_sellers' is the name in entries written before the rename.
                   Permission.artisans || 'manage_sellers' => T.manageArtisans,
+                  Permission.categories => T.manageCategories,
                   _ => T.manageDrivers,
                 }),
               )
@@ -64,6 +87,14 @@ String _value(BuildContext context, String field, Object? value) {
   return ltr('$value');
 }
 
+String _fieldLabel(BuildContext context, String field) {
+  if (field.startsWith('name_')) {
+    final language = AppLanguage.fromCode(field.substring(5));
+    return context.tr(T.nameIn, language.label);
+  }
+  return context.tr(_fields[field]!);
+}
+
 class AuditTile extends StatelessWidget {
   const AuditTile(this.entry, {super.key});
 
@@ -74,27 +105,35 @@ class AuditTile extends StatelessWidget {
     final styles = Theme.of(context).textTheme;
     // A mirrored character: it points along the reading direction by itself.
     const arrow = '»';
+    final catalog = _catalogAction(entry.action);
+    final changes = [
+      for (final change in entry.changes.entries)
+        if ((_fields[change.key] != null || change.key.startsWith('name_')) &&
+            change.value is List)
+          change,
+    ];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            context.tr(_actionLabel(entry.action)),
+            catalog == null
+                ? context.tr(_actionLabel(entry.action))
+                : '${context.tr(catalog.$1)} · ${context.tr(catalog.$2)}',
             style: styles.titleMedium,
           ),
           Text(
             '${entry.actorEmail == null ? context.tr(T.server) : ltr(entry.actorEmail!)}'
-            ' $arrow ${ltr(entry.targetEmail)}',
+            ' $arrow ${entry.targetEmail != null ? ltr(entry.targetEmail!) : ltr('${entry.changes['slug'] ?? entry.objectId}')}',
           ),
-          for (final change in entry.changes.entries)
-            if (_fields[change.key] != null && change.value is List)
-              Text(
-                '${context.tr(_fields[change.key]!)}: '
-                '${_value(context, change.key, (change.value as List)[0])} $arrow '
-                '${_value(context, change.key, (change.value as List)[1])}',
-                style: styles.bodySmall,
-              ),
+          for (final change in changes)
+            Text(
+              '${_fieldLabel(context, change.key)}: '
+              '${_value(context, change.key, (change.value as List)[0])} $arrow '
+              '${_value(context, change.key, (change.value as List)[1])}',
+              style: styles.bodySmall,
+            ),
           Text(ltr(formatDateTime(entry.createdAt)), style: styles.bodySmall),
         ],
       ),

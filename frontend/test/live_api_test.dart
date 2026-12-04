@@ -97,7 +97,7 @@ void main() {
       final root = ApiClient(store: MemoryStore());
       final me = await root.login(_email, _password);
       expect(me.isSuperAdmin, isTrue);
-      expect(me.permissions, hasLength(3));
+      expect(me.permissions, hasLength(4));
 
       final created = await root.createUser({
         'full_name': 'Live Managed',

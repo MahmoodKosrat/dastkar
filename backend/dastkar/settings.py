@@ -23,6 +23,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "accounts",
+    "catalog",
     "dastkar",
 ]
 
@@ -108,5 +109,16 @@ LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Baghdad"
 USE_I18N = True
 USE_TZ = True
+
+# Uploaded pictures (git-ignored). In production a web server serves MEDIA_URL.
+# Permanent uploads: keep this folder backed up and never clear it in tests or cleanup.
+# DJANGO_MEDIA_ROOT moves it (a throwaway folder for demo servers, a disk outside
+# OneDrive for a real one).
+MEDIA_ROOT = Path(os.getenv("DJANGO_MEDIA_ROOT") or BASE_DIR / "media")
+MEDIA_URL = "/media/"
+# Limits for every uploaded picture (see dastkar/images.py).
+IMAGE_MAX_BYTES = int(os.getenv("IMAGE_MAX_BYTES", 2 * 1024 * 1024))
+IMAGE_MIN_SIDE = int(os.getenv("IMAGE_MIN_SIDE", "64"))
+IMAGE_MAX_SIDE = int(os.getenv("IMAGE_MAX_SIDE", "4096"))
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

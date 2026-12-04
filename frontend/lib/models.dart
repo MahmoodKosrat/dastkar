@@ -52,7 +52,8 @@ abstract final class Permission {
   static const users = 'manage_users';
   static const artisans = 'manage_artisans';
   static const drivers = 'manage_drivers';
-  static const all = [users, artisans, drivers];
+  static const categories = 'manage_categories';
+  static const all = [users, artisans, drivers, categories];
 }
 
 class Paged<T> {
@@ -76,14 +77,106 @@ class AuditEntry {
       action = json['action'] as String,
       actorEmail =
           (json['actor'] as Map<String, dynamic>?)?['email'] as String?,
-      targetEmail = (json['target'] as Map<String, dynamic>)['email'] as String,
+      targetEmail =
+          (json['target'] as Map<String, dynamic>?)?['email'] as String?,
+      objectType = json['object_type'] as String? ?? '',
+      objectId = json['object_id'] as int?,
       changes = json['changes'] as Map<String, dynamic>,
       createdAt = _date(json['created_at'])!;
 
   final int id;
   final String action;
   final String? actorEmail;
-  final String targetEmail;
+  /// Null for catalog changes, which name [objectType] and [objectId] instead.
+  final String? targetEmail;
+  final String objectType;
+  final int? objectId;
   final Map<String, dynamic> changes;
   final DateTime createdAt;
+}
+
+/// A category or subcategory as the administration API returns it: every
+/// translation, and its state.
+class CatalogItem {
+  CatalogItem.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      slug = json['slug'] as String,
+      status = json['status'] as String,
+      isActive = json['is_active'] as bool,
+      isPublic = json['is_public'] as bool,
+      displayOrder = json['display_order'] as int,
+      names = {
+        for (final code in _codes) code: json['name_$code'] as String? ?? '',
+      },
+      descriptions = {
+        for (final code in _codes)
+          code: json['description_$code'] as String? ?? '',
+      },
+      icon = json['icon'] as String? ?? '',
+      imageUrl = json['image'] as String?,
+      categoryId = json['category'] as int?,
+      subcategoryCount = json['subcategory_count'] as int? ?? 0,
+      children = [
+        for (final child in json['subcategories'] as List<dynamic>? ?? const [])
+          CatalogItem.fromJson(child as Map<String, dynamic>),
+      ],
+      createdAt = _date(json['created_at'])!,
+      updatedAt = _date(json['updated_at'])!;
+
+  static const _codes = ['en', 'ckb', 'ar'];
+
+  final int id;
+  final String slug;
+
+  /// `active`, `inactive` or `archived`.
+  final String status;
+  final bool isActive;
+
+  /// Whether guests can see it (it and its category are active, not archived).
+  final bool isPublic;
+  final int displayOrder;
+  final Map<String, String> names;
+  final Map<String, String> descriptions;
+  final String icon;
+  final String? imageUrl;
+
+  /// The parent's id; null for a category.
+  final int? categoryId;
+  final int subcategoryCount;
+  final List<CatalogItem> children;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  bool get isArchived => status == 'archived';
+
+  /// The name in [code], or English while that translation is a blank draft.
+  String name(String code) =>
+      names[code]?.isNotEmpty == true ? names[code]! : names['en']!;
+}
+
+class CatalogCounts {
+  CatalogCounts.fromJson(Map<String, dynamic> json)
+    : total = json['total'] as int,
+      active = json['active'] as int,
+      inactive = json['inactive'] as int,
+      archived = json['archived'] as int;
+
+  final int total;
+  final int active;
+  final int inactive;
+  final int archived;
+}
+
+typedef CatalogSummary = ({CatalogCounts categories, CatalogCounts subcategories});
+
+/// A category as guests see it: one language, nothing private.
+class PublicCategory {
+  PublicCategory.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      name = json['name'] as String,
+      icon = json['icon'] as String? ?? '';
+
+  final int id;
+  final String name;
+  final String icon;
 }

@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'admin_home.dart';
 import 'audit.dart';
+import 'categories.dart';
 import 'home.dart';
 import 'profile.dart';
 import 'users.dart';
@@ -20,6 +21,7 @@ enum AppSection {
   deliveries,
   dashboard,
   users,
+  categories,
   admins,
   audit,
   profile,
@@ -30,6 +32,7 @@ List<AppSection> sectionsFor(Account user) => [
   if (user.isAdmin) ...[
     AppSection.dashboard,
     AppSection.users,
+    if (user.can(Permission.categories)) AppSection.categories,
     if (user.isSuperAdmin) ...[AppSection.admins, AppSection.audit],
   ] else ...[
     AppSection.home,
@@ -45,6 +48,7 @@ List<AppSection> sectionsFor(Account user) => [
   AppSection.deliveries => (Icons.local_shipping_outlined, T.deliveries),
   AppSection.dashboard => (Icons.grid_view_outlined, T.dashboard),
   AppSection.users => (Icons.group_outlined, T.users),
+  AppSection.categories => (Icons.category_outlined, T.categories),
   AppSection.admins => (Icons.shield_outlined, T.admins),
   AppSection.audit => (Icons.list_alt, T.auditLog),
   AppSection.profile => (Icons.person_outline, T.profile),
@@ -99,11 +103,16 @@ class _RoleShellState extends State<RoleShell> {
       session: widget.session,
       onUsers: ({status}) => _go(AppSection.users, userStatus: status),
       onAudit: () => _go(AppSection.audit),
+      onCategories: () => _go(AppSection.categories),
     ),
     AppSection.users => UsersView(
       key: ValueKey('users $_visit'),
       session: widget.session,
       initialStatus: _userStatus,
+    ),
+    AppSection.categories => CategoriesView(
+      key: ValueKey('categories $_visit'),
+      session: widget.session,
     ),
     AppSection.admins => UsersView(
       key: ValueKey('admins $_visit'),

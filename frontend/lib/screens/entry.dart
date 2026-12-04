@@ -63,7 +63,7 @@ class WelcomeScreen extends StatelessWidget {
               PageBody(
                 maxWidth: 440,
                 children: [
-                  const CategoryGrid.compact(),
+                  CategoryGrid.compact(api: session.api),
                   FilledButton(
                     onPressed: () =>
                         _open(context, RegisterScreen(session: session)),
@@ -135,8 +135,10 @@ class GuestHomeScreen extends StatelessWidget {
               icon: Icons.schedule,
             ),
           ),
-          Text(context.tr(T.categories), style: styles.titleMedium),
-          const CategoryGrid(),
+          CategoryGrid(
+            api: session.api,
+            heading: context.tr(T.categories),
+          ),
           InfoCard(
             icon: Icons.storefront_outlined,
             tone: Tone.saffron,

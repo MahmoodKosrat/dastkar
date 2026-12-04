@@ -67,7 +67,7 @@ class _CustomerHomeState extends State<CustomerHome> {
             icon: Icons.schedule,
           ),
         ),
-        const CategoryGrid(),
+        CategoryGrid(api: widget.session.api),
         if (!user.isArtisan)
           InfoCard(
             icon: Icons.storefront_outlined,

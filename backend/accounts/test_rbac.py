@@ -14,7 +14,7 @@ from .test_api import PASSWORD, ApiTestCase
 USERS = "/api/admin/users/"
 ADMINS = "/api/admin/admins/"
 AUDIT = "/api/admin/audit-logs/"
-ALL = ["manage_artisans", "manage_drivers", "manage_users"]
+ALL = ["manage_artisans", "manage_categories", "manage_drivers", "manage_users"]
 
 _counter = iter(range(10**6))
 

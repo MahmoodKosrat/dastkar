@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.conf.urls.static import static
 from django.urls import include, path, re_path
 
 from . import errors, views
@@ -6,8 +8,12 @@ urlpatterns = [
     path("api/health/", views.health),
     path("api/auth/", include("accounts.urls")),
     path("api/admin/", include("accounts.admin_urls")),
+    path("api/admin/catalog/", include("catalog.admin_urls")),
+    path("api/catalog/", include("catalog.urls")),
     re_path(r"^api/", errors.not_found),
 ]
+if settings.DEBUG:  # production: the web server serves MEDIA_URL
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
 handler404 = errors.not_found
 handler500 = errors.server_error

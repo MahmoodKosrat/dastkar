@@ -234,11 +234,20 @@ class AuditAccountSerializer(serializers.ModelSerializer):
 
 class AuditLogSerializer(serializers.ModelSerializer):
     actor = AuditAccountSerializer()
-    target = AuditAccountSerializer()
+    target = AuditAccountSerializer(allow_null=True)
 
     class Meta:
         model = AuditLog
-        fields = ["id", "action", "actor", "target", "changes", "created_at"]
+        fields = [
+            "id",
+            "action",
+            "actor",
+            "target",
+            "object_type",
+            "object_id",
+            "changes",
+            "created_at",
+        ]
 
 
 class LoginSerializer(TokenObtainPairSerializer):

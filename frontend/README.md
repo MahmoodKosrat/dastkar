@@ -12,7 +12,9 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `lib/l10n.dart` | All text in English, Kurdish Sorani and Arabic |
 | `lib/messages.dart` | API codes to translated messages, field checks |
 | `lib/theme.dart`, `lib/widgets.dart` | Identity and shared widgets |
-| `lib/screens/` | One file per area |
+| `lib/screens/` | One file per area; `categories.dart` holds the category dashboard, details and forms |
+| `lib/catalog_icons.dart`, `lib/picker.dart` | Icon keys the server accepts; choosing a picture (`image_picker`) |
+| `integration_test/` | Phase 1 workflow on an emulator against a disposable server (see [docs/catalog.md](../docs/catalog.md)) |
 | `assets/fonts/` | Vazirmatn, Fraunces, Noto Naskh Arabic (SIL OFL) |
 
 State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only added packages are `http`, `material_ui` and `flutter_secure_storage`.

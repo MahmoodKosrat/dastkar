@@ -176,6 +176,120 @@ class ApiClient {
 
   Account _account(Map<String, dynamic> json) => Account.fromJson(json);
 
+  /// The categories guests may see, named in [language]. Needs no sign-in.
+  Future<List<PublicCategory>> publicCategories(String language) async {
+    final json = await _send(
+      'GET',
+      'catalog/categories/',
+      query: {'lang': language, 'page_size': '100'},
+      auth: false,
+    );
+    return [
+      for (final item in json['results'] as List<dynamic>? ?? const [])
+        PublicCategory.fromJson(item as Map<String, dynamic>),
+    ];
+  }
+
+  // --- Categories (administration) -------------------------------------------
+
+  Future<CatalogSummary> catalogSummary() async {
+    final json = await _send('GET', 'admin/catalog/summary/');
+    return (
+      categories: CatalogCounts.fromJson(
+        json['categories'] as Map<String, dynamic>,
+      ),
+      subcategories: CatalogCounts.fromJson(
+        json['subcategories'] as Map<String, dynamic>,
+      ),
+    );
+  }
+
+  /// One page of categories, in display order. [status] is `active`,
+  /// `inactive` or `archived`.
+  Future<Paged<CatalogItem>> categories({
+    String search = '',
+    String? status,
+    int page = 1,
+    int pageSize = 100,
+  }) async => Paged.fromJson(
+    await _send(
+      'GET',
+      'admin/catalog/categories/',
+      query: {
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        'status': ?status,
+        if (page > 1) 'page': '$page',
+        'page_size': '$pageSize',
+      },
+    ),
+    CatalogItem.fromJson,
+  );
+
+  /// A category with all of its subcategories.
+  Future<CatalogItem> category(int id) async => CatalogItem.fromJson(
+    await _send('GET', 'admin/catalog/categories/$id/'),
+  );
+
+  Future<CatalogItem> createCategory(Map<String, Object?> fields) async =>
+      CatalogItem.fromJson(
+        await _send('POST', 'admin/catalog/categories/', body: fields),
+      );
+
+  Future<CatalogItem> updateCategory(
+    int id,
+    Map<String, Object?> changes,
+  ) async => CatalogItem.fromJson(
+    await _send('PATCH', 'admin/catalog/categories/$id/', body: changes),
+  );
+
+  Future<CatalogItem> createSubcategory(
+    int categoryId,
+    Map<String, Object?> fields,
+  ) async => CatalogItem.fromJson(
+    await _send(
+      'POST',
+      'admin/catalog/categories/$categoryId/subcategories/',
+      body: fields,
+    ),
+  );
+
+  Future<CatalogItem> updateSubcategory(
+    int id,
+    Map<String, Object?> changes,
+  ) async => CatalogItem.fromJson(
+    await _send('PATCH', 'admin/catalog/subcategories/$id/', body: changes),
+  );
+
+  /// Archives or restores. [kind] is `categories` or `subcategories`.
+  Future<void> setArchived(String kind, int id, bool archived) => _send(
+    'POST',
+    'admin/catalog/$kind/$id/${archived ? 'archive' : 'restore'}/',
+  );
+
+  /// [ids] lists every record of the group, in the new order.
+  Future<void> reorderCategories(List<int> ids) =>
+      _send('POST', 'admin/catalog/categories/reorder/', body: {'ids': ids});
+
+  Future<void> reorderSubcategories(int categoryId, List<int> ids) => _send(
+    'POST',
+    'admin/catalog/categories/$categoryId/subcategories/reorder/',
+    body: {'ids': ids},
+  );
+
+  Future<void> uploadImage(
+    String kind,
+    int id,
+    List<int> bytes,
+    String filename,
+  ) => _send(
+    'PUT',
+    'admin/catalog/$kind/$id/image/',
+    upload: (bytes: bytes, name: filename),
+  );
+
+  Future<void> removeImage(String kind, int id) =>
+      _send('DELETE', 'admin/catalog/$kind/$id/image/');
+
   // --- Transport ------------------------------------------------------------
 
   Future<Map<String, dynamic>> _send(
@@ -183,6 +297,7 @@ class ApiClient {
     String path, {
     Map<String, Object?>? body,
     Map<String, String>? query,
+    ({List<int> bytes, String name})? upload,
     bool auth = true,
     bool retried = false,
   }) async {
@@ -194,13 +309,26 @@ class ApiClient {
     if (query != null && query.isNotEmpty) {
       uri = uri.replace(queryParameters: query);
     }
-    final request = http.Request(method, uri);
+    final http.BaseRequest request;
+    if (upload != null) {
+      request = http.MultipartRequest(method, uri)
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'image',
+            upload.bytes,
+            filename: upload.name,
+          ),
+        );
+    } else {
+      final plain = http.Request(method, uri);
+      if (body != null) {
+        plain.headers['content-type'] = 'application/json';
+        plain.body = jsonEncode(body);
+      }
+      request = plain;
+    }
     request.headers['accept'] = 'application/json';
     if (auth) request.headers['authorization'] = 'Bearer $sentToken';
-    if (body != null) {
-      request.headers['content-type'] = 'application/json';
-      request.body = jsonEncode(body);
-    }
 
     final http.Response response;
     try {
@@ -224,7 +352,14 @@ class ApiClient {
       if (error.code == 'token_not_valid' && !retried) {
         // Another request may already have replaced the expired token.
         if (sentToken == _access) await _refreshTokens();
-        return _send(method, path, body: body, query: query, retried: true);
+        return _send(
+          method,
+          path,
+          body: body,
+          query: query,
+          upload: upload,
+          retried: true,
+        );
       }
       await _endSession();
     }

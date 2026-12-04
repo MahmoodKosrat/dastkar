@@ -47,11 +47,13 @@ class AdminHome extends StatefulWidget {
     required this.session,
     required this.onUsers,
     required this.onAudit,
+    required this.onCategories,
   });
 
   final Session session;
   final void Function({String? status}) onUsers;
   final VoidCallback onAudit;
+  final VoidCallback onCategories;
 
   @override
   State<AdminHome> createState() => _AdminHomeState();
@@ -112,6 +114,11 @@ class _AdminHomeState extends State<AdminHome> {
               onPressed: () => widget.onUsers(),
               child: Text(context.tr(T.viewUsers)),
             ),
+            if (me.can(Permission.categories))
+              OutlinedButton(
+                onPressed: widget.onCategories,
+                child: Text(context.tr(T.manageCategories)),
+              ),
             OutlinedButton(
               onPressed: () => widget.onUsers(status: 'suspended'),
               child: Text(context.tr(T.reviewSuspended)),
@@ -193,6 +200,7 @@ class _AdminHomeState extends State<AdminHome> {
                     (Permission.users, T.manageUsers),
                     (Permission.artisans, T.manageArtisans),
                     (Permission.drivers, T.manageDrivers),
+                    (Permission.categories, T.manageCategories),
                   ])
                     Tag(
                       context.tr(label),
