@@ -47,7 +47,7 @@ enum T {
 
   // Navigation
   home('Home', 'سەرەکی', 'الرئيسية'),
-  artisanStudio('Artisan Studio', 'ستۆدیۆی دەستکار', 'استوديو الأُسْطَة'),
+  artisanStudio('Artisan Studio', 'ستۆدیۆی دەستکار', 'مشغل الأُسْطَة'),
   deliveries('Deliveries', 'گەیاندن', 'التوصيل'),
   profile('Profile', 'پرۆفایل', 'حسابي'),
   dashboard('Dashboard', 'داشبۆرد', 'لوحة التحكم'),

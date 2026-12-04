@@ -22,7 +22,7 @@
 |---|---|---|---|
 | English | Artisan | Artisans | The navigation tab for an Artisan's workspace is *Artisan Studio* |
 | Kurdish Sorani | دەستکار | دەستکاران | The same word as the brand name; the role label is *دەستکار*, the workspace tab *ستۆدیۆی دەستکار* |
-| Arabic | أُسْطَة | الأُسْطَوات | An intentional branding decision that reflects Dastkar's Iraqi cultural identity. It is the official role name in the interface, not only in promotion. Do not replace it with حرفي, فنان or مبدع. The workspace tab is *استوديو الأُسْطَة* |
+| Arabic | أُسْطَة | الأُسْطَوات | An intentional branding decision that reflects Dastkar's Iraqi cultural identity. It is the official role name in the interface, not only in promotion. Do not replace it with حرفي, فنان or مبدع. The workspace tab is *مشغل الأُسْطَة* |
 | Backend identifier | `artisan` | | Database field `is_artisan`, admin permission `manage_artisans`, API filter `?role=artisan` |
 
 Use these names in all future code, database values, API names, interface text, translations, tests and documentation. In Arabic sentences the word is inflected like any noun (أُسْطَة, الأُسْطَة, الأُسْطَوات, إدارة الأُسْطَوات). The words *seller* and *selling* remain only where they describe an activity in ordinary sentences, in quotations from the submitted proposal, in the description of the original starter code (section 10), and in the audit entries written before the rename. The Kurdish and Arabic wording is otherwise a draft for native-speaker review; the role names above are final.
