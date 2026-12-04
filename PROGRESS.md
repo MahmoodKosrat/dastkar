@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed (hash in the Git section).** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -87,7 +87,7 @@ Details and what was not tested: [docs/testing-report.md](docs/testing-report.md
 ## Git
 
 - Remote `origin`: private repository `MahmoodKosrat/dastkar`, branch `main`, tracking and in sync.
-- Commits: `5cca9e7` Initial commit; `2722b43` Rename the Seller role to Artisan; `972379f` Arabic Artisan Studio label; `2834076` handover documents. Phase 1, then `d1b6d67` (image metadata fix), then Phase 2 (the latest commit on `main`).
+- Commits: `5cca9e7` Initial commit; `2722b43` Rename the Seller role to Artisan; `972379f` Arabic Artisan Studio label; `2834076` handover documents. Phase 1, then `d1b6d67` (image metadata fix), then Phase 2 `2fc6f54`.
 - Tracked sensitive files: none. Only `backend/.env.example` and `backend/e2e/integrity.sql` match the secret patterns, as intended. Local-only: `.env`, backups in `%USERPROFILE%\DastkarBackups`, `.claude/`, `graphify-out/`.
 - Git warns "LF will be replaced by CRLF"; it is harmless.
 
