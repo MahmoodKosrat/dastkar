@@ -310,7 +310,7 @@ def request_changes(actor, pk, message, note=""):
 @transaction.atomic
 def add_note(actor, pk, note):
     app = _locked(pk)
-    if app.status == S.DRAFT:
+    if app.submitted_at is None:
         raise PermissionDenied()
     _history(app, actor, "note", app.status, app.status, note=note)
     return app

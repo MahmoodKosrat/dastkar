@@ -367,3 +367,7 @@ No new migration (`makemigrations --check`: no changes), so no backup or rehears
 | Cleanup | Emulator and server stopped, `dastkar_demo_x` dropped, demo folders and password file deleted, temporary Gradle setting removed |
 
 **Not tested:** a physical phone; iOS; restoring the dump together with the picture folders; signing in to the real accounts; Kurdish and Arabic on the follow-up screens (English only on the device; the widget tests cover layout in all three).
+
+### Phase 2 security fixes (5 December 2026)
+
+Two findings of an automated review of the Phase 2 commit were fixed: reviewers could see an application that was never submitted once it was withdrawn (list, detail, summary, notes and its private pictures; now everything for reviewers requires `submitted_at`), and logo, cover and portfolio changes could save a stale copy of the application row during a simultaneous submit (now cleaned first, then run on the row-locked open application with the status re-checked and only the picture field saved; a refused upload stores nothing, a failed row save removes its file). No migration. **Django: 258 passed** (4 new in `ReviewerVisibilityAndLockTests`, which fail on the previous code and pass now; one older test's expectation changed because an unsent draft is private). Flutter and the emulator were not rerun: no app code changed.

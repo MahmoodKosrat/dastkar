@@ -669,7 +669,7 @@ class HistoryAndReuseTests(ArtisanTestCase):
         self.assertEqual(mine[1]["applicant_message"], "Photos are unclear")
         self.assertEqual(self.call("get", f"{API}applications/{first}/", user).json()["status"], "rejected")
         listed = self.call("get", ADMIN + "applications/", self.reviewer).json()["results"]
-        self.assertEqual({a["id"] for a in listed}, {first, second})
+        self.assertEqual({a["id"] for a in listed}, {first})  # the second was never submitted (no specialties): private
         self.assertEqual(self.call("get", f"{ADMIN}applications/{first}/", self.reviewer).json()["history"][-1]["action"], "rejected")
         self.assertEqual(self.call("get", API + "applications/", account("customer")).json(), [])
         self.assertEqual(self.call("get", API + "applications/").status_code, 401)
@@ -764,6 +764,81 @@ class SecurityTests(ArtisanTestCase):
         with self.assertRaises(Http404):
             serve(RequestFactory().get("/media/" + name), name, document_root=self.dirs[0])
         self.assertNotIn(Path(self.dirs[0]).resolve(), stored.resolve().parents)
+
+
+class ReviewerVisibilityAndLockTests(ArtisanTestCase):
+    def files(self):
+        return list(Path(self.dirs[1]).rglob("*.*"))
+
+    def add(self, user):
+        return self.call("post", API + "application/portfolio/", user, {"image": upload(picture())}, format="multipart")
+
+    def test_a_draft_withdrawn_unsent_never_reaches_reviewers(self):
+        user = account("customer")
+        self.draft(user, specialties=[self.pottery.pk])
+        data = self.add(user).json()
+        url = data["portfolio"][0]["url"].replace("http://testserver", "")
+        self.assertEqual(self.call("post", API + "application/withdraw/", user).status_code, 200)
+        for who in (self.reviewer, self.boss):
+            self.assertEqual(self.call("get", ADMIN + "applications/", who).json()["results"], [])
+            self.assertEqual(self.call("get", f"{ADMIN}applications/{data['id']}/", who).status_code, 404)
+            self.assertEqual(self.call("get", url, who).status_code, 404)
+            self.assertEqual(self.call("post", f"{ADMIN}applications/{data['id']}/note/", who, {"note": "x"}).status_code, 403)
+        self.assertEqual(self.call("get", ADMIN + "summary/", self.reviewer).json()["total"], 0)
+        self.assertEqual(self.call("get", url, user).status_code, 200)  # the owner still can
+        # once submitted and then withdrawn it stays visible: that is history
+        other, app_id = self.submitted()
+        self.call("post", API + "application/withdraw/", other)
+        self.assertEqual(self.call("get", f"{ADMIN}applications/{app_id}/", self.reviewer).status_code, 200)
+
+    def test_an_upload_racing_a_submit_cannot_undo_it(self):
+        from unittest import mock
+
+        from . import views
+
+        user = account("customer")
+        self.draft(user, specialties=[self.pottery.pk])
+        real = views._upload
+
+        def upload_then_submit(request):
+            content = real(request)  # the file is cleaned ...
+            Application.objects.filter(user=user).update(status="pending")  # ... and meanwhile the applicant submits
+            return content
+
+        with mock.patch.object(views, "_upload", upload_then_submit):
+            r = self.call("put", API + "application/logo/", user, {"image": upload(picture())}, format="multipart")
+            self.assertCode(r, "not_editable")
+            r = self.add(user)
+            self.assertCode(r, "not_editable")
+        # Both refusals roll the request back, including the simulated submit, so what is
+        # checked is that the stale copy was not used: refused, nothing stored.
+        self.assertFalse(Application.objects.get(user=user).logo)
+        self.assertEqual(self.files(), [])  # nothing orphaned
+
+    def test_portfolio_changes_follow_the_lifecycle(self):
+        user = account("customer")
+        self.draft(user, specialties=[self.pottery.pk])
+        item = self.add(user).json()["portfolio"][0]["id"]
+        self.call("post", API + "application/submit/", user)
+        before = self.files()
+        self.assertCode(self.add(user), "not_editable")
+        self.assertCode(self.call("delete", f"{API}application/portfolio/{item}/", user), "not_editable")
+        self.assertEqual(self.files(), before)  # neither added nor removed
+        self.call("post", f"{ADMIN}applications/{Application.objects.get(user=user).pk}/reject/", self.reviewer, {"message": "No"})
+        self.assertEqual(self.add(user).status_code, 404)  # nothing open any more
+        self.assertEqual(self.files(), before)
+
+    def test_refused_uploads_leave_no_files(self):
+        user = account("customer")
+        self.draft(user)
+        with self.settings(ARTISAN_PORTFOLIO_MAX_IMAGES=1):
+            self.assertEqual(self.add(user).status_code, 201)
+            kept = self.files()
+            self.assertEqual(self.add(user).status_code, 400)  # full
+        self.assertEqual(self.files(), kept)
+        r = self.call("post", API + "application/portfolio/", user, {"image": upload(b"not an image")}, format="multipart")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.files(), kept)
 
 
 class ConcurrencyTests(TransactionTestCase):

@@ -34,7 +34,7 @@ Full reference: [docs/artisans.md](docs/artisans.md).
 - **Selling restriction screen:** "Selling status" section on an approved application's review screen (eligibility and reasons, Restrict with a mandatory reason, Restore after confirmation, history). `GET profiles/<id>/restriction/` added; audit entries carry the reason; the Artisan gets an in-app notice and sees the reason in Artisan Studio. Restoring only lifts the flag. No new migration.
 - **History and reuse:** `GET artisans/applications/`; `POST application/ {copy_from}` copies business details and still-available specialties, never decisions, pictures or consent.
 - **Backup:** `docs/database-backup.md` now covers `media/` and `private_media/`.
-- **Tests:** Django 254 passed; Flutter 129 passed, 2 skipped, analyze clean; targeted emulator test `artisan_followup_test.dart` passed; `security_e2e.py` 99 of 99 (38 new Artisan checks); live suites passed (the live UI test now goes through the account-type screen); see [docs/testing-report.md](docs/testing-report.md).
+- **Tests:** Django 254 passed (258 after the security fixes below); Flutter 129 passed, 2 skipped, analyze clean; targeted emulator test `artisan_followup_test.dart` passed; `security_e2e.py` 99 of 99 (38 new Artisan checks); live suites passed (the live UI test now goes through the account-type screen); see [docs/testing-report.md](docs/testing-report.md).
 
 ## Phase 1: categories and subcategories (completed)
 

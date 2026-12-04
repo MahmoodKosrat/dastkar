@@ -127,7 +127,12 @@ class ActionView(APIView):
 
 
 def _editable_application(request):
-    app = _mine(request)
+    """The caller's open application, row-locked (call inside a transaction): a
+    submit, withdrawal or decision running at the same time is waited for, so the
+    status is re-checked on the current row and a stale copy is never saved."""
+    app = Application.objects.select_for_update().filter(user=request.user, status__in=Application.OPEN).first()
+    if app is None:
+        raise NotFound()
     if app.status not in Application.EDITABLE:
         services.fail("non_field_errors", "not_editable", "This application cannot be changed now.")
     return app
@@ -155,10 +160,11 @@ class SingleImageView(APIView):
 
     @transaction.atomic
     def put(self, request):
+        content = _upload(request)  # cleaned before the lock; a bad file stores nothing
         app = _editable_application(request)
-        content = _upload(request)
         _drop_later(getattr(app, self.kind))
-        getattr(app, self.kind).save(content.name, content, save=True)
+        getattr(app, self.kind).save(content.name, content, save=False)
+        app.save(update_fields=[self.kind, "updated_at"])  # never the whole row: the status is not ours
         return Response(_data(request, app))
 
     @transaction.atomic
@@ -176,12 +182,17 @@ class PortfolioView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        content = _upload(request)
         app = _editable_application(request)
         if app.portfolio.count() >= settings.ARTISAN_PORTFOLIO_MAX_IMAGES:
             reject("too_many_images", "The portfolio is full.")
-        content = _upload(request)
         item = PortfolioImage(application=app)
-        item.image.save(content.name, content, save=True)
+        item.image.save(content.name, content, save=False)
+        try:
+            item.save()
+        except Exception:
+            item.image.storage.delete(item.image.name)  # no file without a row
+            raise
         return Response(_data(request, app), status=201)
 
 
@@ -219,7 +230,7 @@ class ImageFileView(APIView):
         user = request.user
         reviewer = user.is_active and user.is_staff and user.has_perm(MANAGE)
         owner = app.user_id == user.pk and user.is_active and not user.is_staff
-        if not (owner or (reviewer and app.status != Application.Status.DRAFT)):
+        if not (owner or (reviewer and app.submitted_at is not None)):
             raise NotFound()  # no hint that the picture exists
         if kind == "portfolio":
             field = get_object_or_404(PortfolioImage, pk=item, application=app).image
@@ -272,7 +283,8 @@ class NotificationsView(APIView):
 
 # --- Reviewers -----------------------------------------------------------------------
 
-REVIEWED = ~Q(status="draft")
+# Reviewers see only what was once submitted: a draft withdrawn unsent stays private.
+SUBMITTED = Q(submitted_at__isnull=False)
 
 
 def _app_queryset():
@@ -285,7 +297,7 @@ class AdminSummaryView(APIView):
     permission_classes = [CanReviewArtisans]
 
     def get(self, request):
-        c = Application.objects.exclude(status="draft").aggregate(
+        c = Application.objects.filter(SUBMITTED).aggregate(
             total=Count("id"),
             pending=Count("id", filter=Q(status="pending")),
             approved=Count("id", filter=Q(status="approved")),
@@ -301,7 +313,7 @@ class AdminApplicationListView(APIView):
 
     def get(self, request):
         q = request.query_params
-        rows = Application.objects.exclude(status="draft").select_related("user")
+        rows = Application.objects.filter(SUBMITTED).select_related("user")
         if q.get("status"):
             rows = rows.filter(status=q["status"])
         if q.get("search"):
@@ -331,7 +343,7 @@ class AdminApplicationView(APIView):
     permission_classes = [CanReviewArtisans]
 
     def get(self, request, pk):
-        app = get_object_or_404(_app_queryset().exclude(status="draft"), pk=pk)
+        app = get_object_or_404(_app_queryset().filter(SUBMITTED), pk=pk)
         return Response(s.application_data(app, request, reviewer=True))
 
 
