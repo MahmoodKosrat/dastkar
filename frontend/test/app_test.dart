@@ -61,7 +61,7 @@ final account7 = account(id: 7, name: 'Omer Hassan', email: 'omer@example.com');
 Map<String, Object?> adminAccount([
   List<String> permissions = const [
     'manage_users',
-    'manage_sellers',
+    'manage_artisans',
     'manage_drivers',
   ],
 ]) => account(
@@ -75,25 +75,25 @@ Map<String, Object?> adminAccount([
 void main() {
   group('roles and navigation', () {
     for (final (name, roles, shown, hidden) in [
-      ('customer', ['customer'], ['Home', 'Profile'], ['Selling', 'Users']),
+      ('customer', ['customer'], ['Home', 'Profile'], ['Artisan Studio', 'Users']),
       (
-        'seller',
-        ['customer', 'seller'],
-        ['Home', 'Selling'],
+        'artisan',
+        ['customer', 'artisan'],
+        ['Home', 'Artisan Studio'],
         ['Deliveries', 'Users'],
       ),
       (
         'driver',
         ['customer', 'driver'],
         ['Home', 'Deliveries'],
-        ['Selling', 'Users'],
+        ['Artisan Studio', 'Users'],
       ),
       ('admin', ['admin'], ['Dashboard', 'Users'], ['Home', 'Audit log']),
       (
         'super admin',
         ['super_admin'],
         ['Users', 'Admins', 'Audit log'],
-        ['Home', 'Selling'],
+        ['Home', 'Artisan Studio'],
       ),
     ]) {
       testWidgets('$name sees its own navigation', (tester) async {
@@ -391,7 +391,7 @@ void main() {
       phone(tester);
       final session = await fakeSession(
         adminServer([account7]),
-        user: adminAccount(['manage_sellers']),
+        user: adminAccount(['manage_artisans']),
       );
       await pumpApp(tester, session);
       await tapText(tester, 'Users');
@@ -409,7 +409,7 @@ void main() {
       final boxes = tester
           .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
           .toList();
-      expect(boxes[1].onChanged, isNotNull, reason: 'seller');
+      expect(boxes[1].onChanged, isNotNull, reason: 'artisan');
       expect(boxes[2].onChanged, isNull, reason: 'driver');
       expect(find.text('Make admin'), findsNothing);
     });
@@ -461,7 +461,7 @@ void main() {
             account(language: language.code),
             account(
               language: language.code,
-              roles: ['customer', 'seller', 'driver'],
+              roles: ['customer', 'artisan', 'driver'],
             ),
             adminAccount()..['preferred_language'] = language.code,
             account(language: language.code, roles: ['super_admin'], id: 1),
@@ -475,7 +475,7 @@ void main() {
             expect(tester.takeException(), isNull);
             final roles = (user['roles']! as List).cast<String>();
             final labels = [
-              if (roles.contains('seller')) T.selling,
+              if (roles.contains('artisan')) T.artisanStudio,
               if (roles.contains('driver')) T.deliveries,
               if (roles.contains('admin') || roles.contains('super_admin'))
                 T.users,

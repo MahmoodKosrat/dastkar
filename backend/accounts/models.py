@@ -9,7 +9,7 @@ from django.db.models.functions import Lower
 # What a Super Admin can allow an Admin to change on ordinary accounts.
 ADMIN_PERMISSIONS = {
     "manage_users": "Can create, edit, suspend and delete ordinary accounts",
-    "manage_sellers": "Can approve and remove sellers",
+    "manage_artisans": "Can approve and remove artisans",
     "manage_drivers": "Can assign and remove drivers",
 }
 
@@ -101,7 +101,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(
         default=True, help_text="Inactive accounts cannot log in."
     )
-    is_seller = models.BooleanField(
+    is_artisan = models.BooleanField(
         default=False, help_text="Approved to sell. Keeps all customer abilities."
     )
     is_driver = models.BooleanField(default=False, help_text="Assigned to deliver.")
@@ -148,9 +148,9 @@ class User(AbstractBaseUser, PermissionsMixin):
                 violation_error_message="A Super Admin must also be staff.",
             ),
             models.CheckConstraint(
-                condition=Q(is_staff=False) | Q(is_seller=False),
-                name="user_staff_is_not_seller",
-                violation_error_message="Staff accounts cannot be sellers.",
+                condition=Q(is_staff=False) | Q(is_artisan=False),
+                name="user_staff_is_not_artisan",
+                violation_error_message="Staff accounts cannot be artisans.",
             ),
             models.CheckConstraint(
                 condition=Q(is_staff=False) | Q(is_driver=False),
@@ -200,8 +200,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         if self.is_staff:
             return ["admin"]
         roles = ["customer"]
-        if self.is_seller:
-            roles.append("seller")
+        if self.is_artisan:
+            roles.append("artisan")
         if self.is_driver:
             roles.append("driver")
         return roles

@@ -218,7 +218,7 @@ class _UsersViewState extends State<UsersView> {
               _dropdown(T.role, _role, [
                 (null, T.all),
                 ('customer', T.customer),
-                ('seller', T.seller),
+                ('artisan', T.artisan),
                 ('driver', T.driver),
                 if (me.isSuperAdmin) ('admin', T.admin),
                 if (me.isSuperAdmin) ('super_admin', T.superAdmin),

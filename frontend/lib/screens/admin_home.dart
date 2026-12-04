@@ -21,7 +21,7 @@ Future<_Overview> _load(ApiClient api, Account me) async {
   // Future.wait reports the first failure as it is, so the screen can explain it.
   final counts = await Future.wait([
     count(),
-    count(role: 'seller'),
+    count(role: 'artisan'),
     count(role: 'driver'),
     count(status: 'suspended'),
     if (me.isSuperAdmin) api.admins(pageSize: 1).then((p) => p.count),
@@ -33,7 +33,7 @@ Future<_Overview> _load(ApiClient api, Account me) async {
     counts: [
       (me.isSuperAdmin ? T.allAccounts : T.ordinaryUsers, counts[0]),
       if (me.isSuperAdmin) (T.admins, counts[4]),
-      (T.sellers, counts[1]),
+      (T.artisans, counts[1]),
       (T.drivers, counts[2]),
       (T.suspended, counts[3]),
     ],
@@ -191,7 +191,7 @@ class _AdminHomeState extends State<AdminHome> {
                 children: [
                   for (final (code, label) in [
                     (Permission.users, T.manageUsers),
-                    (Permission.sellers, T.manageSellers),
+                    (Permission.artisans, T.manageArtisans),
                     (Permission.drivers, T.manageDrivers),
                   ])
                     Tag(

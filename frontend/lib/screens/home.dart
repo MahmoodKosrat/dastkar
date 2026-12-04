@@ -1,4 +1,4 @@
-/// Customer, seller and driver homes. They show only what exists today.
+/// Customer, artisan and driver homes. They show only what exists today.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -68,7 +68,7 @@ class _CustomerHomeState extends State<CustomerHome> {
           ),
         ),
         const CategoryGrid(),
-        if (!user.isSeller)
+        if (!user.isArtisan)
           InfoCard(
             icon: Icons.storefront_outlined,
             tone: Tone.saffron,
@@ -81,8 +81,8 @@ class _CustomerHomeState extends State<CustomerHome> {
   }
 }
 
-class SellerHome extends StatelessWidget {
-  const SellerHome({super.key, required this.onProfile});
+class ArtisanHome extends StatelessWidget {
+  const ArtisanHome({super.key, required this.onProfile});
 
   final VoidCallback onProfile;
 
@@ -91,7 +91,7 @@ class SellerHome extends StatelessWidget {
     children: [
       FeatureCard(
         badge: Tag(
-          context.tr(T.approvedSeller),
+          context.tr(T.approvedArtisan),
           tone: Tone.success,
           icon: Icons.check,
         ),

@@ -1,4 +1,4 @@
-"""Role checks for DRF views, for example permission_classes = [IsApprovedSeller].
+"""Role checks for DRF views, for example permission_classes = [IsApprovedArtisan].
 
 They say who may use a view. A view must still limit records to their owner.
 """
@@ -15,15 +15,15 @@ class _ActiveAccount(BasePermission):
 
 
 class IsCustomer(_ActiveAccount):
-    """Marketplace accounts, including sellers and drivers. Staff are excluded."""
+    """Marketplace accounts, including artisans and drivers. Staff are excluded."""
 
     def allows(self, user):
         return not user.is_staff
 
 
-class IsApprovedSeller(_ActiveAccount):
+class IsApprovedArtisan(_ActiveAccount):
     def allows(self, user):
-        return user.is_seller and not user.is_staff
+        return user.is_artisan and not user.is_staff
 
 
 class IsDriver(_ActiveAccount):

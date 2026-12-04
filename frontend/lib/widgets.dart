@@ -962,7 +962,7 @@ class Tag extends StatelessWidget {
 }
 
 T roleLabel(String role) => switch (role) {
-  'seller' => T.seller,
+  'artisan' => T.artisan,
   'driver' => T.driver,
   'admin' => T.admin,
   'super_admin' => T.superAdmin,

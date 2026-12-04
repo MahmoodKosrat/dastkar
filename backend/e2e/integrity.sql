@@ -1,7 +1,7 @@
 \pset footer off
 SELECT check_name, found, expected, CASE WHEN found = expected THEN 'PASS' ELSE 'FAIL' END AS result FROM (
   SELECT 'super admins' AS check_name, count(*) FILTER (WHERE is_superuser) AS found, 1::bigint AS expected FROM accounts_user
-  UNION ALL SELECT 'staff holding seller or driver', count(*), 0 FROM accounts_user WHERE is_staff AND (is_seller OR is_driver)
+  UNION ALL SELECT 'staff holding artisan or driver', count(*), 0 FROM accounts_user WHERE is_staff AND (is_artisan OR is_driver)
   UNION ALL SELECT 'suspended or deleted but active', count(*), 0 FROM accounts_user WHERE is_active AND (suspended_at IS NOT NULL OR deleted_at IS NOT NULL)
   UNION ALL SELECT 'deleted with usable password', count(*), 0 FROM accounts_user WHERE deleted_at IS NOT NULL AND password NOT LIKE '!%'
   UNION ALL SELECT 'duplicate emails ignoring case', count(*), 0 FROM (SELECT lower(email) FROM accounts_user GROUP BY 1 HAVING count(*) > 1) d

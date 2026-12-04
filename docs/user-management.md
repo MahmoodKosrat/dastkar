@@ -19,7 +19,7 @@ The Super Admin passes every permission check.
 
 **Who can be managed**
 
-- Admins: ordinary accounts only (Customers, Sellers, Drivers). Staff accounts are invisible to them (`404`), and changing one is refused (`403`).
+- Admins: ordinary accounts only (Customers, Artisans, Drivers). Staff accounts are invisible to them (`404`), and changing one is refused (`403`).
 - Super Admin: ordinary and Admin accounts. Use `users/<id>/` to edit, suspend or delete an admin.
 - Nobody: their own account, or the Super Admin account (`403`).
 
@@ -32,7 +32,7 @@ The Super Admin passes every permission check.
   "full_name": "Sara Ahmed",
   "phone_number": "+9647501234567",
   "preferred_language": "en",
-  "roles": ["customer", "seller"],
+  "roles": ["customer", "artisan"],
   "created_at": "2026-11-28T12:00:00+03:00",
   "updated_at": "2026-11-28T12:30:00+03:00",
   "status": "active",
@@ -46,12 +46,12 @@ The Super Admin passes every permission check.
 
 ## List, search and filter
 
-`GET users/?search=sara&role=seller&status=active&page=1&page_size=25`
+`GET users/?search=sara&role=artisan&status=active&page=1&page_size=25`
 
 | Parameter | Meaning |
 |---|---|
 | `search` | Part of a name, email or phone number, ignoring case. Several words must all match. `07...` also matches `+9647...` |
-| `role` | `customer` (every non-staff account, including sellers and drivers), `seller`, `driver`, `admin`, `super_admin` |
+| `role` | `customer` (every non-staff account, including artisans and drivers), `artisan`, `driver`, `admin`, `super_admin` |
 | `status` | `active`, `inactive`, `suspended`, `deleted`. Without it, deleted accounts are hidden |
 | `page`, `page_size` | 25 per page by default, 100 at most |
 
@@ -72,11 +72,11 @@ Results are ordered by ID. An unknown `role` or `status` returns `400`; a page p
   "phone_number": "07501234567",
   "password": "<initial password>",
   "preferred_language": "ckb",
-  "is_seller": true
+  "is_artisan": true
 }
 ```
 
-The first five fields follow the [registration rules](api-auth.md#register). `is_seller` and `is_driver` are optional; setting one also needs `manage_sellers` or `manage_drivers`. New accounts are active. Any other field is refused. To create an admin use `POST admins/` ([details](rbac.md#create-an-admin)).
+The first five fields follow the [registration rules](api-auth.md#register). `is_artisan` and `is_driver` are optional; setting one also needs `manage_artisans` or `manage_drivers`. New accounts are active. Any other field is refused. To create an admin use `POST admins/` ([details](rbac.md#create-an-admin)).
 
 There is no password change endpoint yet, so whoever creates the account knows its password.
 
@@ -88,7 +88,7 @@ There is no password change endpoint yet, so whoever creates the account knows i
 |---|---|---|
 | `full_name`, `email`, `phone_number`, `preferred_language` | As for registration | `manage_users` |
 | `status` | `active`, `inactive`, `suspended` | `manage_users` |
-| `is_seller` | `true` / `false` | `manage_sellers` |
+| `is_artisan` | `true` / `false` | `manage_artisans` |
 | `is_driver` | `true` / `false` | `manage_drivers` |
 
 If any field needs a missing permission, nothing changes. Passwords cannot be edited.
@@ -111,7 +111,7 @@ Setting `inactive` or `suspended` ends all of the account's sessions: access sto
 | Status | `deleted`; `deleted_at` is recorded and the account cannot log in |
 | Sessions | All refresh tokens revoked |
 | Password | Made unusable |
-| Roles | Seller, Driver and Admin roles, permissions and groups removed |
+| Roles | Artisan, Driver and Admin roles, permissions and groups removed |
 | Personal data | Name, email and phone are **kept** |
 | Email and phone | Stay reserved: they cannot register a new account |
 | Listing | Hidden unless `status=deleted` |
@@ -146,7 +146,7 @@ The format and common codes are in [api-auth.md](api-auth.md#errors).
 | Case | Status | Code |
 |---|---|---|
 | Invalid, duplicate or disallowed field; bad filter | 400 | `validation_error` |
-| Change to a deleted account; staff made a seller or driver | 400 | `validation_error` (`non_field_errors`) |
+| Change to a deleted account; staff made an artisan or driver | 400 | `validation_error` (`non_field_errors`) |
 | Not signed in | 401 | `not_authenticated` |
 | Missing permission; protected account | 403 | `permission_denied` |
 | Unknown ID or page; staff account viewed by an Admin | 404 | `not_found` |

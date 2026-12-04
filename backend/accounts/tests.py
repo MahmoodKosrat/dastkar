@@ -117,14 +117,14 @@ class UserCreationTests(TestCase):
 
 
 class RoleTests(TestCase):
-    def test_customer_becomes_seller_on_the_same_account(self):
+    def test_customer_becomes_artisan_on_the_same_account(self):
         user = make_user()
         user_id = user.pk
-        user.is_seller = True
-        user.save(update_fields=["is_seller"])
+        user.is_artisan = True
+        user.save(update_fields=["is_artisan"])
         user.refresh_from_db()
         self.assertEqual(user.pk, user_id)
-        self.assertEqual(user.roles, ["customer", "seller"])
+        self.assertEqual(user.roles, ["customer", "artisan"])
         self.assertEqual(User.objects.count(), 1)
 
     def test_admin_role(self):
@@ -188,7 +188,7 @@ class DatabaseConstraintTests(TestCase):
             {"phone_number": "07501234567"},
             {"phone_number": "+9647507654321"},
             {"is_superuser": True},
-            {"is_staff": True, "is_seller": True},
+            {"is_staff": True, "is_artisan": True},
             {"preferred_language": "fr"},
         ]:
             with self.subTest(changes=changes):

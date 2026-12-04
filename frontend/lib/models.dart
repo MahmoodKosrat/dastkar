@@ -36,7 +36,7 @@ class Account {
 
   bool get isSuperAdmin => roles.contains('super_admin');
   bool get isAdmin => isSuperAdmin || roles.contains('admin');
-  bool get isSeller => roles.contains('seller');
+  bool get isArtisan => roles.contains('artisan');
   bool get isDriver => roles.contains('driver');
   bool get isDeleted => status == 'deleted';
 
@@ -50,9 +50,9 @@ class Account {
 
 abstract final class Permission {
   static const users = 'manage_users';
-  static const sellers = 'manage_sellers';
+  static const artisans = 'manage_artisans';
   static const drivers = 'manage_drivers';
-  static const all = [users, sellers, drivers];
+  static const all = [users, artisans, drivers];
 }
 
 class Paged<T> {

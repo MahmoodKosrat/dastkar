@@ -47,7 +47,7 @@ enum T {
 
   // Navigation
   home('Home', 'سەرەکی', 'الرئيسية'),
-  selling('Selling', 'فرۆشتن', 'البيع'),
+  artisanStudio('Artisan Studio', 'ستۆدیۆی دەستکار', 'استوديو الأُسْطَة'),
   deliveries('Deliveries', 'گەیاندن', 'التوصيل'),
   profile('Profile', 'پرۆفایل', 'حسابي'),
   dashboard('Dashboard', 'داشبۆرد', 'لوحة التحكم'),
@@ -57,7 +57,7 @@ enum T {
 
   // Roles and status
   customer('Customer', 'کڕیار', 'زبون'),
-  seller('Seller', 'فرۆشیار', 'بائع'),
+  artisan('Artisan', 'دەستکار', 'أُسْطَة'),
   driver('Driver', 'شۆفێر', 'سائق'),
   admin('Admin', 'بەڕێوەبەر', 'مشرف'),
   superAdmin('Super Admin', 'بەڕێوەبەری باڵا', 'المشرف العام'),
@@ -190,9 +190,9 @@ enum T {
     'تم حذف هذا الحساب.',
   ),
   roleConflict(
-    'Remove Seller and Driver roles before making someone an admin.',
-    'پێش کردنی بە بەڕێوەبەر، ڕۆڵی فرۆشیار و شۆفێر لابە.',
-    'أزل دوري البائع والسائق قبل التعيين مشرفاً.',
+    'Remove Artisan and Driver roles before making someone an admin.',
+    'پێش کردنی بە بەڕێوەبەر، ڕۆڵی دەستکار و شۆفێر لابە.',
+    'أزل دوري الأُسْطَة والسائق قبل التعيين مشرفاً.',
   ),
 
   // Field messages
@@ -240,7 +240,7 @@ enum T {
   tooLong('This is too long.', 'ئەمە زۆر درێژە.', 'النص طويل جداً.'),
   fieldInvalid('Check this field.', 'ئەم خانەیە بپشکنە.', 'تحقق من هذا الحقل.'),
 
-  // Customer, seller, driver
+  // Customer, artisan, driver
   hello('Hello, {n}', 'سڵاو، {n}', 'مرحباً، {n}'),
   helloSub(
     'Good things made nearby.',
@@ -253,13 +253,13 @@ enum T {
     'ستجد هنا صنّاعاً محليين.',
   ),
   sellSub(
-    'An administrator approves sellers. Applying in the app is not open yet.',
-    'بەڕێوەبەر فرۆشیاران پەسەند دەکات. داواکاری لە ئەپەوە هێشتا نەکراوەتەوە.',
-    'يعتمد المشرف البائعين. التقديم عبر التطبيق غير متاح بعد.',
+    'An administrator approves artisans. Applying in the app is not open yet.',
+    'بەڕێوەبەر دەستکاران پەسەند دەکات. داواکاری لە ئەپەوە هێشتا نەکراوەتەوە.',
+    'يعتمد المشرف الأُسْطَوات. التقديم عبر التطبيق غير متاح بعد.',
   ),
   yourAccount('Your account', 'هەژمارەکەت', 'حسابك'),
   yourAccountSub('Details and language', 'زانیاری و زمان', 'البيانات واللغة'),
-  approvedSeller('Approved seller', 'فرۆشیاری پەسەندکراو', 'بائع معتمد'),
+  approvedArtisan('Approved artisan', 'دەستکاری پەسەندکراو', 'حساب أُسْطَة معتمد'),
   craftHome('Your craft has a home', 'دەستکارییەکەت ماڵی هەیە', 'لحرفتك مكان'),
   approvedSub(
     'You are approved to sell on Dastkar.',
@@ -298,9 +298,9 @@ enum T {
     'ميزات التوصيل غير متاحة بعد.',
   ),
   driverNote(
-    'Sellers still arrange their own deliveries.',
-    'فرۆشیاران خۆیان گەیاندن ڕێکدەخەن.',
-    'لا يزال البائعون يرتبون التوصيل بأنفسهم.',
+    'Artisans still arrange their own deliveries.',
+    'دەستکاران خۆیان گەیاندن ڕێکدەخەن.',
+    'ترتيب التوصيل يتولاه الأُسْطَوات بأنفسهم.',
   ),
 
   // Profile and logout
@@ -346,7 +346,7 @@ enum T {
   // Admin dashboards
   allAccounts('All accounts', 'هەموو هەژمارەکان', 'كل الحسابات'),
   ordinaryUsers('Users', 'بەکارهێنەران', 'المستخدمون'),
-  sellers('Sellers', 'فرۆشیاران', 'البائعون'),
+  artisans('Artisans', 'دەستکاران', 'الأُسْطَوات'),
   drivers('Drivers', 'شۆفێرەکان', 'السائقون'),
   quickActions('Quick actions', 'کرداری خێرا', 'إجراءات سريعة'),
   createUser('Create user', 'دروستکردنی بەکارهێنەر', 'إنشاء مستخدم'),
@@ -359,7 +359,7 @@ enum T {
   ),
   yourPermissions('Your permissions', 'مۆڵەتەکانت', 'صلاحياتك'),
   manageUsers('Manage users', 'بەڕێوەبردنی بەکارهێنەران', 'إدارة المستخدمين'),
-  manageSellers('Manage sellers', 'بەڕێوەبردنی فرۆشیاران', 'إدارة البائعين'),
+  manageArtisans('Manage artisans', 'بەڕێوەبردنی دەستکاران', 'إدارة الأُسْطَوات'),
   manageDrivers('Manage drivers', 'بەڕێوەبردنی شۆفێران', 'إدارة السائقين'),
   onlySuperChanges(
     'Only the Super Admin can change these.',
@@ -506,10 +506,10 @@ enum T {
     'وشەی نهێنی لێرە نابینرێت و ناگۆڕدرێت.',
     'لا يمكن عرض كلمة المرور أو تغييرها هنا.',
   ),
-  sellerHelp(
-    'Seller: approved to sell',
-    'فرۆشیار: ڕێگەپێدراو بۆ فرۆشتن',
-    'بائع: معتمد للبيع',
+  artisanHelp(
+    'Artisan: approved to sell',
+    'دەستکار: ڕێگەپێدراو بۆ فرۆشتن',
+    'أُسْطَة: صلاحية البيع',
   ),
   driverHelp(
     'Driver: can be given driver features',

@@ -5,6 +5,7 @@
 Differences in the app:
 
 - Icons are Flutter's built-in outlined Material icons.
+- The role drawn as Seller in the approved mockups is now named Artisan (4 December 2026). The review PDF below keeps the old name because it was not regenerated.
 - The backend gained `permissions` in `auth/me/`, error `codes` for translated messages, and a readable `Retry-After` header.
 
 - PDF for review: [ui-design-review.pdf](ui-design-review.pdf) (38 pages; the identity pages are English, every screen is in English, Kurdish Sorani and Arabic)
@@ -53,7 +54,7 @@ flowchart TD
   Login <--> Register
   Register -->|success| Home
   Login -->|success| Home
-  Home -->|customer / seller / driver| Market[Role tabs: Home, Selling, Deliveries]
+  Home -->|customer / artisan / driver| Market[Role tabs: Home, Artisan Studio, Deliveries]
   Home -->|admin| AdminDash[Admin dashboard]
   Home -->|super_admin| SuperDash[Super Admin dashboard]
   Market --> Profile
@@ -85,9 +86,9 @@ flowchart TD
 |---|---|
 | Guest (no account) | Home, Sign in |
 | Customer | Home, Profile |
-| Seller | Home, Selling, Profile |
+| Artisan | Home, Artisan Studio, Profile |
 | Driver | Home, Deliveries, Profile |
-| Seller and driver | Home, Selling, Deliveries, Profile |
+| Artisan and driver | Home, Artisan Studio, Deliveries, Profile |
 | Admin | Dashboard, Users, Profile, Log out |
 | Super Admin | Dashboard, Users, Admins, Audit log, Profile, Log out |
 
@@ -103,7 +104,7 @@ Build tabs from `roles`. Hiding a control is only convenience; the server enforc
 | Login | `POST auth/login/` | wrong details, throttled, session ended, loading, offline |
 | Register | `POST auth/register/` | field validation, success |
 | Profile | `GET auth/me/`, `PATCH auth/me/` (language) | saving, saved, failed, loading, load error |
-| Customer, Seller, Driver dashboards | `GET auth/me/` | honest empty states for unbuilt features |
+| Customer, Artisan, Driver dashboards | `GET auth/me/` | honest empty states for unbuilt features |
 | Admin dashboard | `GET admin/users/` counts with filters and `page_size=1` | sample data |
 | Super Admin dashboard | the above, `admin/admins/`, `admin/audit-logs/` | sample data |
 | User list | `GET admin/users/` | loading, empty search, 403, offline, success banner, pagination |
@@ -176,7 +177,7 @@ Text contrast of at least 4.5:1, status shown with a symbol and word as well as 
 | Admin screens must know the signed-in admin's permissions | Added: `auth/me/` returns `permissions` |
 | Change own name, email or phone | No endpoint; only the language can be saved (`PATCH auth/me/`) |
 | Forgot or change password | No endpoint |
-| Apply to become a seller | No endpoint; an admin sets the role |
+| Apply to become an artisan | No endpoint; an admin sets the role |
 | Shop, product and delivery content | Not built; dashboards show empty states |
 
 ## Review checklist

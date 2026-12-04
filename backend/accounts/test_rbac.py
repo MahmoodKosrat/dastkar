@@ -14,7 +14,7 @@ from .test_api import PASSWORD, ApiTestCase
 USERS = "/api/admin/users/"
 ADMINS = "/api/admin/admins/"
 AUDIT = "/api/admin/audit-logs/"
-ALL = ["manage_drivers", "manage_sellers", "manage_users"]
+ALL = ["manage_artisans", "manage_drivers", "manage_users"]
 
 _counter = iter(range(10**6))
 
@@ -24,10 +24,10 @@ def account(kind="customer", grants=ALL, **flags):
     number = next(_counter)
     kinds = {
         "customer": {},
-        "seller": {"is_seller": True},
+        "artisan": {"is_artisan": True},
         "driver": {"is_driver": True},
-        "seller_driver": {"is_seller": True, "is_driver": True},
-        "inactive": {"is_active": False, "is_seller": True, "is_driver": True},
+        "artisan_driver": {"is_artisan": True, "is_driver": True},
+        "inactive": {"is_active": False, "is_artisan": True, "is_driver": True},
         "admin": {"is_staff": True},
         "super_admin": {"is_staff": True, "is_superuser": True},
     }
@@ -59,12 +59,12 @@ class DriverRoleModelTests(TestCase):
     def test_roles_combine_for_marketplace_accounts(self):
         self.assertEqual(account("driver").roles, ["customer", "driver"])
         self.assertEqual(
-            account("seller_driver").roles, ["customer", "seller", "driver"]
+            account("artisan_driver").roles, ["customer", "artisan", "driver"]
         )
 
     def test_database_keeps_staff_out_of_marketplace_roles(self):
         admin = account("admin")
-        for flag in ["is_seller", "is_driver"]:
+        for flag in ["is_artisan", "is_driver"]:
             with self.subTest(flag=flag):
                 with self.assertRaises(IntegrityError), transaction.atomic():
                     User.objects.filter(pk=admin.pk).update(**{flag: True})
@@ -86,16 +86,16 @@ class DriverRoleModelTests(TestCase):
 KINDS = [
     "guest",
     "customer",
-    "seller",
+    "artisan",
     "driver",
-    "seller_driver",
+    "artisan_driver",
     "inactive",
     "admin",
     "super_admin",
 ]
 MATRIX = {
     permissions.IsCustomer: [0, 1, 1, 1, 1, 0, 0, 0],
-    permissions.IsApprovedSeller: [0, 0, 1, 0, 1, 0, 0, 0],
+    permissions.IsApprovedArtisan: [0, 0, 1, 0, 1, 0, 0, 0],
     permissions.IsDriver: [0, 0, 0, 1, 1, 0, 0, 0],
     permissions.IsAdmin: [0, 0, 0, 0, 0, 0, 1, 1],
     permissions.IsSuperAdmin: [0, 0, 0, 0, 0, 0, 0, 1],
@@ -138,7 +138,7 @@ class RbacApiTestCase(ApiTestCase):
         return self.call("patch", f"{USERS}{target.pk}/", actor, changes)
 
     def assertUnchanged(self, user):
-        fields = ["is_active", "is_seller", "is_driver", "is_staff", "is_superuser"]
+        fields = ["is_active", "is_artisan", "is_driver", "is_staff", "is_superuser"]
         before = [getattr(user, field) for field in fields]
         grants = granted(user)
         user.refresh_from_db()
@@ -159,7 +159,7 @@ class EndpointAccessTests(RbacApiTestCase):
             ("delete", f"{ADMINS}{other_admin.pk}/", "super"),
             ("get", AUDIT, "super"),
         ]
-        outsiders = [account(k) for k in ["customer", "seller", "driver"]]
+        outsiders = [account(k) for k in ["customer", "artisan", "driver"]]
         admin = account("admin")
         for method, url, level in endpoints:
             with self.subTest(method=method, url=url):
@@ -202,9 +202,9 @@ class UserManagementTests(RbacApiTestCase):
 
     def test_admin_manages_ordinary_user(self):
         for changes, roles in [
-            ({"is_seller": True}, ["customer", "seller"]),
-            ({"is_driver": True}, ["customer", "seller", "driver"]),
-            ({"is_seller": False}, ["customer", "driver"]),
+            ({"is_artisan": True}, ["customer", "artisan"]),
+            ({"is_driver": True}, ["customer", "artisan", "driver"]),
+            ({"is_artisan": False}, ["customer", "driver"]),
             ({"status": "inactive"}, ["customer", "driver"]),
         ]:
             with self.subTest(changes=changes):
@@ -230,7 +230,7 @@ class UserManagementTests(RbacApiTestCase):
     def test_each_field_needs_its_permission(self):
         for grant, field, value in [
             ("manage_users", "status", "inactive"),
-            ("manage_sellers", "is_seller", True),
+            ("manage_artisans", "is_artisan", True),
             ("manage_drivers", "is_driver", True),
         ]:
             with self.subTest(grant=grant):
@@ -244,9 +244,9 @@ class UserManagementTests(RbacApiTestCase):
                 self.assertEqual(response.status_code, 200, response.content)
 
     def test_one_missing_permission_refuses_the_whole_change(self):
-        admin = account("admin", grants=["manage_sellers"])
+        admin = account("admin", grants=["manage_artisans"])
         response = self.patch_user(
-            admin, self.customer, is_seller=True, is_driver=True
+            admin, self.customer, is_artisan=True, is_driver=True
         )
         self.assertError(response, 403, "permission_denied")
         self.assertUnchanged(self.customer)
@@ -283,7 +283,7 @@ class UserManagementTests(RbacApiTestCase):
             ]:
                 with self.subTest(actor=actor, field=field):
                     response = self.patch_user(
-                        actor, self.customer, is_seller=True, **{field: value}
+                        actor, self.customer, is_artisan=True, **{field: value}
                     )
                     self.assertError(response, 400, "validation_error", [field])
         self.assertUnchanged(self.customer)
@@ -291,16 +291,23 @@ class UserManagementTests(RbacApiTestCase):
     def test_bad_requests(self):
         response = self.patch_user(self.admin, self.customer)
         self.assertError(response, 400, "validation_error", ["non_field_errors"])
-        response = self.patch_user(self.admin, self.customer, is_seller="maybe")
-        self.assertError(response, 400, "validation_error", ["is_seller"])
+        response = self.patch_user(self.admin, self.customer, is_artisan="maybe")
+        self.assertError(response, 400, "validation_error", ["is_artisan"])
         for pk in [999999, 10**30]:
             response = self.call(
                 "patch", f"{USERS}{pk}/", self.admin, {"status": "inactive"}
             )
             self.assertError(response, 404, "not_found")
 
-    def test_admin_cannot_be_made_a_seller(self):
-        response = self.patch_user(self.root, self.admin, is_seller=True)
+    def test_old_seller_names_are_refused(self):
+        response = self.patch_user(self.admin, self.customer, is_seller=True)
+        self.assertError(response, 400, "validation_error", ["is_seller"])
+        response = self.call("get", f"{USERS}?role=seller", self.admin)
+        self.assertError(response, 400, "validation_error", ["role"])
+        self.assertUnchanged(self.customer)
+
+    def test_admin_cannot_be_made_an_artisan(self):
+        response = self.patch_user(self.root, self.admin, is_artisan=True)
         self.assertError(response, 400, "validation_error", ["non_field_errors"])
         self.assertUnchanged(self.admin)
 
@@ -325,14 +332,14 @@ class AdminManagementTests(RbacApiTestCase):
         )
 
     def new_admin(self, **overrides):
-        data = self.registration(permissions=["manage_sellers"]) | overrides
+        data = self.registration(permissions=["manage_artisans"]) | overrides
         return self.call("post", ADMINS, self.root, data)
 
     def test_create_admin_account(self):
         response = self.new_admin()
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(response.json()["roles"], ["admin"])
-        self.assertEqual(response.json()["permissions"], ["manage_sellers"])
+        self.assertEqual(response.json()["permissions"], ["manage_artisans"])
         self.assertNotIn("password", response.json())
         user = User.objects.get(pk=response.json()["id"])
         self.assertFalse(user.is_superuser)
@@ -399,7 +406,7 @@ class AdminManagementTests(RbacApiTestCase):
         self.assertEqual(admin.groups.count(), 0)
 
     def test_marketplace_roles_must_be_removed_before_promotion(self):
-        for kind in ["seller", "driver"]:
+        for kind in ["artisan", "driver"]:
             with self.subTest(kind=kind):
                 user = account(kind)
                 response = self.set_admin(user, ALL)

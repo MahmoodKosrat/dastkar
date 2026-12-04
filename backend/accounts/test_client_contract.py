@@ -19,7 +19,7 @@ class OwnPermissionsTests(RbacApiTestCase):
         self.assertEqual(self.permissions_of(account("super_admin")), ALL)
 
     def test_marketplace_accounts_have_none(self):
-        self.assertEqual(self.permissions_of(account("seller")), [])
+        self.assertEqual(self.permissions_of(account("artisan")), [])
 
     def test_login_includes_them(self):
         admin = account("admin", grants=["manage_users"])
@@ -59,11 +59,11 @@ class ErrorCodeTests(RbacApiTestCase):
         self.assertEqual(self.codes(response)["email"], ["unique"])
 
     def test_role_conflict_and_deleted_account(self):
-        root, seller = account("super_admin"), account("seller")
-        response = self.call("put", f"{ADMINS}{seller.pk}/", root, {"permissions": []})
+        root, artisan = account("super_admin"), account("artisan")
+        response = self.call("put", f"{ADMINS}{artisan.pk}/", root, {"permissions": []})
         self.assertEqual(self.codes(response)["non_field_errors"], ["role_conflict"])
-        self.call("delete", f"{USERS}{seller.pk}/", root)
-        response = self.call("delete", f"{USERS}{seller.pk}/", root)
+        self.call("delete", f"{USERS}{artisan.pk}/", root)
+        response = self.call("delete", f"{USERS}{artisan.pk}/", root)
         self.assertEqual(self.codes(response)["non_field_errors"], ["account_deleted"])
 
 

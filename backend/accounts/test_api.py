@@ -101,7 +101,7 @@ class RegistrationTests(ApiTestCase):
         self.assertEqual(self.log_in(password=password).status_code, 200)
 
     def test_privileged_fields_are_refused(self):
-        for field in ["is_staff", "is_superuser", "is_seller", "is_active", "roles"]:
+        for field in ["is_staff", "is_superuser", "is_artisan", "is_active", "roles"]:
             with self.subTest(field=field):
                 response = self.post(REGISTER, self.registration(**{field: True}))
                 self.assertError(response, 400, "validation_error", [field])

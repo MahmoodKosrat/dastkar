@@ -14,7 +14,18 @@
 
 **Planned duration:** Eight months
 
-**Context status:** 25 November 2026; role and account decisions updated 28 November 2026
+**Context status:** 25 November 2026; role and account decisions updated 28 November 2026; the Seller role renamed Artisan on 4 December 2026
+
+**Official terminology (permanent decision, 4 December 2026):** The role that earlier documents and the submitted proposal call *Seller* (or *Vendor*) is officially named **Artisan**. The official user types are Guest, Customer, Artisan, Driver, Admin and Super Admin. An Artisan is a small or home-based business owner who sells handmade, homemade, artistic or personalized products, including homemade food.
+
+| Language | Official role name | Plural | Notes |
+|---|---|---|---|
+| English | Artisan | Artisans | The navigation tab for an Artisan's workspace is *Artisan Studio* |
+| Kurdish Sorani | دەستکار | دەستکاران | The same word as the brand name; the role label is *دەستکار*, the workspace tab *ستۆدیۆی دەستکار* |
+| Arabic | أُسْطَة | الأُسْطَوات | An intentional branding decision that reflects Dastkar's Iraqi cultural identity. It is the official role name in the interface, not only in promotion. Do not replace it with حرفي, فنان or مبدع. The workspace tab is *استوديو الأُسْطَة* |
+| Backend identifier | `artisan` | | Database field `is_artisan`, admin permission `manage_artisans`, API filter `?role=artisan` |
+
+Use these names in all future code, database values, API names, interface text, translations, tests and documentation. In Arabic sentences the word is inflected like any noun (أُسْطَة, الأُسْطَة, الأُسْطَوات, إدارة الأُسْطَوات). The words *seller* and *selling* remain only where they describe an activity in ordinary sentences, in quotations from the submitted proposal, in the description of the original starter code (section 10), and in the audit entries written before the rename. The Kurdish and Arabic wording is otherwise a draft for native-speaker review; the role names above are final.
 
 This document consolidates the submitted graduation proposal, subsequent confirmed project decisions, earlier technical specifications, and the initial VS Code starter projects. It is descriptive project context, not a coding prompt, task list, implementation instruction, or claim that every feature already exists. Confirmed requirements, suggested technical designs, and the starter-code snapshot are distinguished throughout.
 
@@ -22,13 +33,13 @@ This document consolidates the submitted graduation proposal, subsequent confirm
 
 Dastkar is a mobile marketplace that helps individual creators and small home-based businesses establish an online presence and sell products they make themselves. It is intended for people who may have the skills and resources to produce goods but cannot afford a physical retail shop or a dedicated e-commerce website.
 
-Examples include a home baker selling cakes, an artist selling paintings, a craftsperson selling handmade jewelry, and a home business producing embroidered clothing. Each approved seller can establish a personal storefront, showcase products, receive standard and personalized orders, communicate directly with customers, and manage delivery.
+Examples include a home baker selling cakes, an artist selling paintings, a craftsperson selling handmade jewelry, and a home business producing embroidered clothing. Each approved artisan can establish a personal storefront, showcase products, receive standard and personalized orders, communicate directly with customers, and manage delivery.
 
 The central purpose is supporting small businesses and entrepreneurship rather than building another general retail marketplace. Customers benefit from a categorized local catalog and the ability to discover, contact, and purchase from independent creators. Dastkar is not limited to homemade food.
 
 The initial geographical scope is Erbil. Expansion to other cities in the Kurdistan Region and eventually Iraq is a possible future development, not a requirement to launch nationally during the graduation project.
 
-The academic deliverable is a functioning, evaluated software prototype. Increased seller income, employment, business growth, or wider economic benefits are intended possibilities, not measured or guaranteed outcomes of this project.
+The academic deliverable is a functioning, evaluated software prototype. Increased artisan income, employment, business growth, or wider economic benefits are intended possibilities, not measured or guaranteed outcomes of this project.
 
 ## 2. Academic context and research
 
@@ -42,18 +53,18 @@ A clearer formulation discussed during planning is:
 
 > How can a multilingual mobile marketplace be designed, developed, and evaluated to support small and home-based businesses in Erbil in selling products, managing customized orders, and facilitating customer purchases?
 
-Secondary question: Are the core tasks sufficiently usable for potential sellers and customers?
+Secondary question: Are the core tasks sufficiently usable for potential artisans and customers?
 
 ### Evaluation methodology
 
-The project uses iterative prototyping, covering requirements analysis, system design, implementation, integration, functional testing and user-based evaluation. Potential customers and sellers in Erbil are the target evaluation population. The proposal tentatively plans about 12–20 participants, subject to recruitment, voluntary participation and consent. Short interviews or questionnaires may inform requirements and feedback.
+The project uses iterative prototyping, covering requirements analysis, system design, implementation, integration, functional testing and user-based evaluation. Potential customers and artisans in Erbil are the target evaluation population. The proposal tentatively plans about 12–20 participants, subject to recruitment, voluntary participation and consent. Short interviews or questionnaires may inform requirements and feedback.
 
 Evaluation measures include task completion, time on task, observed errors and satisfaction. Findings are descriptive, using counts, percentages, averages and recurring themes from feedback, rather than statistically generalizing to everyone in Erbil. ISO 9241-11:2018 and Nielsen's usability heuristics are the usability references. Functional and integration testing cover both normal workflows and failures/unauthorized access.
 
 ### Related work
 
 - Best Buy: reference for catalog browsing, searching, shopping carts, checkout, order information and general mobile shopping interaction patterns.
-- Talabat: reference for local ordering, delivery status and customer notifications. Dastkar differs in that sellers arrange deliveries themselves, and dedicated couriers and live GPS are out of scope.
+- Talabat: reference for local ordering, delivery status and customer notifications. Dastkar differs in that artisans arrange deliveries themselves, and dedicated couriers and live GPS are out of scope.
 - Other platforms discussed during planning: Etsy, Kashxa and Iraq Handmade. They provide relevant market context but are not the two main application comparisons selected for the submitted proposal. Dastkar's originality is not a claim that no similar marketplace exists.
 
 Proposal references:
@@ -88,15 +99,15 @@ The backend row reflects the updated Django choice instead of the Flask wording 
 | Area | Current project scope |
 |---|---|
 | Marketplace | Local, creator-focused, multi-vendor mobile marketplace |
-| Eligible sellers | Individuals and small home-based businesses producing their own goods; not ordinary commercial resellers |
+| Eligible artisans | Individuals and small home-based businesses producing their own goods; not ordinary commercial resellers |
 | Buyer access | Guests can browse; authenticated customers can transact |
-| Seller access | Basic administrator-reviewed seller approval |
-| Catalog | Seven initial categories, approved seller suggestions, product search/filter/sort |
+| Artisan access | Basic administrator-reviewed artisan approval |
+| Catalog | Seven initial categories, approved artisan suggestions, product search/filter/sort |
 | Media | Images and optional short product videos; reference images on custom requests |
 | Orders | Standard purchases and mandatory structured custom-order requests |
 | Payments | Cash on delivery and simulated online checkout |
-| Fulfillment | Seller-managed delivery and order-status tracking |
-| Communication | In-app messages and mandatory public seller contact numbers |
+| Fulfillment | Artisan-managed delivery and order-status tracking |
+| Communication | In-app messages and mandatory public artisan contact numbers |
 | Trust | Purchase-verified reviews, reports and administrative moderation |
 | Convenience | Favorite products and shops, in-app and push notifications |
 | Languages | Kurdish (Sorani), Arabic and English |
@@ -107,37 +118,37 @@ The backend row reflects the updated Django choice instead of the Flask wording 
 - Real financial transactions or live payment gateway integration.
 - A delivery-driver system: driver delivery workflows, courier dispatch services, or live GPS driver tracking. (A Driver role exists for permissions only.)
 - Document uploads (including PDFs and identity documents).
-- General commercial reselling as a seller business model.
+- General commercial reselling as an artisan business model.
 - Automatic verification of food hygiene or product safety.
 - A nationwide commercial release or long-term economic-impact study.
 
-Food safety, applicable legal requirements, seller responsibility and consumer disclosure remain considerations before a real commercial launch. Basic seller approval is not a certificate of identity, food safety, product quality or regulatory compliance.
+Food safety, applicable legal requirements, artisan responsibility and consumer disclosure remain considerations before a real commercial launch. Basic artisan approval is not a certificate of identity, food safety, product quality or regulatory compliance.
 
 ## 4. User roles and access model
 
-Dastkar has six actors. The first three established in the proposal are Customer, Seller and Admin; Guest, Super Admin and Driver are later confirmed additions. The following specific permission boundaries were developed in subsequent design discussions and are the planned model, not proof of current functionality.
+Dastkar has six actors. The first three established in the proposal are Customer, Seller and Admin; the proposal's Seller is now named Artisan (see the official terminology above). Guest, Super Admin and Driver are later confirmed additions. The following specific permission boundaries were developed in subsequent design discussions and are the planned model, not proof of current functionality.
 
 ### Guest
 
-An unauthenticated visitor who can browse public categories, search/filter/sort published products, view public product details and approved shop profiles, see the publicly disclosed seller contact number, and access registration/login. A guest has no stored account role and cannot order, save favorites, send messages, submit authenticated reports or write reviews.
+An unauthenticated visitor who can browse public categories, search/filter/sort published products, view public product details and approved shop profiles, see the publicly disclosed artisan contact number, and access registration/login. A guest has no stored account role and cannot order, save favorites, send messages, submit authenticated reports or write reviews.
 
 ### Customer (Buyer)
 
-An authenticated marketplace user with access to public browsing, account management, favorite products and shops, standard checkout, custom-order requests, quotation acceptance, personal order history and tracking, in-app messaging, notifications, eligible reviews and reporting. Customers can apply to become sellers.
+An authenticated marketplace user with access to public browsing, account management, favorite products and shops, standard checkout, custom-order requests, quotation acceptance, personal order history and tracking, in-app messaging, notifications, eligible reviews and reporting. Customers can apply to become artisans.
 
-### Seller (Vendor)
+### Artisan (Vendor)
 
-An approved independent creator or home-based business. Seller capabilities include applying for approval, managing the seller's own shop, maintaining public contact information, creating/editing/removing product listings and media, proposing categories, managing incoming orders, responding to custom requests, issuing quotations, communicating with customers, arranging delivery and updating statuses, and receiving notifications. Pending or rejected applicants cannot operate as approved sellers.
+An approved independent creator or home-based business. Artisan capabilities include applying for approval, managing the artisan's own shop, maintaining public contact information, creating/editing/removing product listings and media, proposing categories, managing incoming orders, responding to custom requests, issuing quotations, communicating with customers, arranging delivery and updating statuses, and receiving notifications. Pending or rejected applicants cannot operate as approved artisans.
 
-The preferred account model from the technical discussions is one marketplace account that can hold both Customer and approved Seller capabilities. A separate customer account is not necessary to become a seller. Sellers retain normal customer capabilities when buying from other shops. This is a recommended model rather than a separately confirmed business rule.
+The preferred account model from the technical discussions is one marketplace account that can hold both Customer and approved Artisan capabilities. A separate customer account is not necessary to become an artisan. Artisans retain normal customer capabilities when buying from other shops. This is a recommended model rather than a separately confirmed business rule.
 
 ### Driver
 
-A role that an Admin assigns to an ordinary marketplace account, which keeps its Customer abilities and may also be a Seller. Public registration cannot grant it, and staff accounts cannot hold it. Version 1 establishes only the role and its backend permission check. What drivers can do with deliveries is not defined; sellers still arrange deliveries.
+A role that an Admin assigns to an ordinary marketplace account, which keeps its Customer abilities and may also be an Artisan. Public registration cannot grant it, and staff accounts cannot hold it. Version 1 establishes only the role and its backend permission check. What drivers can do with deliveries is not defined; artisans still arrange deliveries.
 
 ### Admin (Administrator)
 
-A privileged platform moderator. Responsibilities include reviewing seller applications, approving/rejecting sellers, managing categories and category suggestions, moderating products and reviews, reviewing user reports and complaints, managing or suspending ordinary accounts, and inspecting orders for support/moderation. Admin cannot grant staff privileges or change Super Admin accounts. General monitoring does not automatically authorize arbitrary changes to customer orders or access to private messages.
+A privileged platform moderator. Responsibilities include reviewing artisan applications, approving/rejecting artisans, managing categories and category suggestions, moderating products and reviews, reviewing user reports and complaints, managing or suspending ordinary accounts, and inspecting orders for support/moderation. Admin cannot grant staff privileges or change Super Admin accounts. General monitoring does not automatically authorize arbitrary changes to customer orders or access to private messages.
 
 ### Super Admin (Super Administrator)
 
@@ -152,41 +163,41 @@ Highest privileged system administrator. The planned responsibilities include al
 
 ### Permission matrix (planned)
 
-| Capability | Guest | Customer | Seller* | Driver† | Admin | Super Admin |
+| Capability | Guest | Customer | Artisan* | Driver† | Admin | Super Admin |
 |---|---|---|---|---|---|---|
 | Public catalog and shop browsing | Yes | Yes | Yes | Yes | Yes | Yes |
 | Account registration/login | Yes | Yes | Yes | Yes | Staff login | Staff login |
 | Purchase products and request custom orders | No | Yes | Yes* | Yes | No | No |
 | Favorite products and shops | No | Yes | Yes* | Yes | No | No |
 | Review own delivered purchases | No | Yes | Yes* | Yes | No | No |
-| Apply to become seller | No | Yes | Already approved | Yes | No | No |
+| Apply to become artisan | No | Yes | Already approved | Yes | No | No |
 | Manage own shop and products | No | No | Yes | No | No (moderation only) | No (moderation only) |
 | Suggest categories | No | No | Yes | No | Reviews suggestions | Reviews suggestions |
 | Manage own incoming orders | No | No | Yes | No | Inspect | Inspect |
 | Messaging | No | Own conversations | Own conversations | Own conversations | Not routine access | Not routine access |
 | Submit reports | No | Yes | Yes | Yes | Handles reports | Handles reports |
-| Approve sellers/manage categories | No | No | No | No | Yes | Yes |
+| Approve artisans/manage categories | No | No | No | No | Yes | Yes |
 | Moderate listings/reviews/accounts | No | No | No | No | Yes | Yes |
 | Manage Admin accounts/permissions | No | No | No | No | No | Yes |
 | Change the Super Admin account through the API | No | No | No | No | No | No |
 | Audit logs/global settings/statistics | No | No | No | No | Not assumed | Yes |
 | Assign or remove the Driver role | No | No | No | No | Yes | Yes |
 
-*Seller customer capabilities reflect the preferred shared-account model. All personal resources are ownership- or participation-scoped; roles alone do not grant access to other users' private records.
+*Artisan customer capabilities reflect the preferred shared-account model. All personal resources are ownership- or participation-scoped; roles alone do not grant access to other users' private records.
 
-†A Driver who is also a Seller has both columns. Admin abilities over ordinary accounts, sellers and drivers depend on the permissions a Super Admin grants.
+†A Driver who is also an Artisan has both columns. Admin abilities over ordinary accounts, artisans and drivers depend on the permissions a Super Admin grants.
 
 ## 5. Functional requirements and business workflows
 
-### 5.1 Accounts, authentication and seller approval
+### 5.1 Accounts, authentication and artisan approval
 
-Registration, login, logout and personal account management are core functions. Public registration is for ordinary marketplace accounts. Seller registration/application includes name, contact phone number, location/area and shop details. Basic verification is performed by an administrator; identity-document upload was explicitly removed from scope. A seller application has a pending state until an administrator reviews it. Approval/rejection and decision feedback are part of the planned flow.
+Registration, login, logout and personal account management are core functions. Public registration is for ordinary marketplace accounts. Artisan registration/application includes name, contact phone number, location/area and shop details. Basic verification is performed by an administrator; identity-document upload was explicitly removed from scope. An artisan application has a pending state until an administrator reviews it. Approval/rejection and decision feedback are part of the planned flow.
 
-The seller's contact phone number is mandatory and publicly displayed on the shop profile. During seller registration, the application clearly discloses the public visibility of this number and obtains explicit acknowledgement. A dedicated business contact number is encouraged. Private customer contact data, account details and delivery addresses are not public. Public seller area is distinct from a private residential address. Phone OTP verification is not a confirmed requirement.
+The artisan's contact phone number is mandatory and publicly displayed on the shop profile. During artisan registration, the application clearly discloses the public visibility of this number and obtains explicit acknowledgement. A dedicated business contact number is encouraged. Private customer contact data, account details and delivery addresses are not public. Public artisan area is distinct from a private residential address. Phone OTP verification is not a confirmed requirement.
 
-### 5.2 Seller shops and product catalog
+### 5.2 Artisan shops and product catalog
 
-An approved seller can establish a personal storefront with shop name, bio/description, location, mandatory public phone number, and product listings. Product information includes title, description, price, category, media and availability. Sellers manage their own listings and can add, edit or remove them. Public discovery shows eligible published products from approved shops.
+An approved artisan can establish a personal storefront with shop name, bio/description, location, mandatory public phone number, and product listings. Product information includes title, description, price, category, media and availability. Artisans manage their own listings and can add, edit or remove them. Public discovery shows eligible published products from approved shops.
 
 The seven originally agreed categories are:
 
@@ -198,23 +209,23 @@ The seven originally agreed categories are:
 6. Personalized Gifts — custom gifts and gift boxes.
 7. Other Handmade Products — additional eligible products not covered above.
 
-The submitted proposal uses slightly different category wording (including cosmetics in one combined label); the list above is the earlier explicitly confirmed category set. Exact catalog labels and subcategories can evolve. Seller eligibility remains tied to original/home-produced goods.
+The submitted proposal uses slightly different category wording (including cosmetics in one combined label); the list above is the earlier explicitly confirmed category set. Exact catalog labels and subcategories can evolve. Artisan eligibility remains tied to original/home-produced goods.
 
-Sellers can suggest a new category when the existing categories do not fit their products. The suggested workflow includes a proposed name, reason and pending review. An administrator can approve or reject the suggestion; approved categories become available to the catalog. Sellers cannot create unrestricted public categories themselves.
+Artisans can suggest a new category when the existing categories do not fit their products. The suggested workflow includes a proposed name, reason and pending review. An administrator can approve or reject the suggestion; approved categories become available to the catalog. Artisans cannot create unrestricted public categories themselves.
 
 ### 5.3 Media
 
-Sellers can upload product images and optionally short videos to show the product, its details or the craft process. Customers can upload reference images for customized orders. Documents are not supported. File size, count, duration, supported formats, compression and storage service are still design decisions. Custom-order images are private to relevant authorized users; product media is publicly visible when the listing is published.
+Artisans can upload product images and optionally short videos to show the product, its details or the craft process. Customers can upload reference images for customized orders. Documents are not supported. File size, count, duration, supported formats, compression and storage service are still design decisions. Custom-order images are private to relevant authorized users; product media is publicly visible when the listing is published.
 
 ### 5.4 Discovery and favorites
 
-The catalog supports keyword search by product name/description and filtering by category, price range, seller location and rating. Sorting includes newest listings, price and ratings. Location discovery initially concerns areas within Erbil; live location/GPS is not required for this function. The exact area taxonomy and distance-based searching have not been finalized.
+The catalog supports keyword search by product name/description and filtering by category, price range, artisan location and rating. Sorting includes newest listings, price and ratings. Location discovery initially concerns areas within Erbil; live location/GPS is not required for this function. The exact area taxonomy and distance-based searching have not been finalized.
 
 Customers can save and remove individual products and shops. Favorites are account-specific and accessible from a dedicated section. This is bookmarking, not a confirmed social following or feed feature.
 
 ### 5.5 Standard orders and checkout
 
-Customers select eligible products and quantities, provide delivery information, select a payment method, and confirm an order. They can view their own order details and status. Sellers receive incoming orders and manage fulfillment. Product availability, price, total and seller approval are validated by the backend. Purchase totals are calculated server-side, with a snapshot of purchased price to preserve historical order amounts.
+Customers select eligible products and quantities, provide delivery information, select a payment method, and confirm an order. They can view their own order details and status. Artisans receive incoming orders and manage fulfillment. Product availability, price, total and artisan approval are validated by the backend. Purchase totals are calculated server-side, with a snapshot of purchased price to preserve historical order amounts.
 
 Cash on delivery and simulated online payment are the only confirmed version-1 payment methods. The current starter uses single-product checkout. A single-shop cart with multiple items is a suggested expansion; multi-shop basket and order splitting are undecided. Cart and inventory rules, delivery charges, taxes, minimum quantities, cancellation and refund policies are not finalized.
 
@@ -222,7 +233,7 @@ Cash on delivery and simulated online payment are the only confirmed version-1 p
 
 The custom-order feature is a core differentiator. A customer requesting a personalized cake, painting, handmade garment or gift submits a dedicated structured form. In-app messaging alone cannot replace this mandatory form.
 
-Planned form information: description of requested product, quantity, preferred completion/delivery date, additional instructions, and optional reference images. The seller reviews the request and can accept/reject it or propose a quotation with a price and completion date. Buyer and seller can communicate through chat to clarify or adjust details. The buyer explicitly agrees to the proposed details before the request is converted into a confirmed order. A quote cannot produce duplicate orders. Request/quotation states are separate from delivery and payment states. Exact state codes, quote revision and expiry policy remain technical design choices.
+Planned form information: description of requested product, quantity, preferred completion/delivery date, additional instructions, and optional reference images. The artisan reviews the request and can accept/reject it or propose a quotation with a price and completion date. Buyer and artisan can communicate through chat to clarify or adjust details. The buyer explicitly agrees to the proposed details before the request is converted into a confirmed order. A quote cannot produce duplicate orders. Request/quotation states are separate from delivery and payment states. Exact state codes, quote revision and expiry policy remain technical design choices.
 
 ### 5.7 Payment system
 
@@ -234,58 +245,58 @@ Potential future integrations include First Iraqi Bank (FIB) and FastPay, subjec
 
 ### 5.8 Delivery and tracking
 
-Sellers are responsible for arranging delivery rather than a dedicated driver system. They update order status, and customers can view those updates. The Driver role does not change this in version 1.
+Artisans are responsible for arranging delivery rather than a dedicated driver system. They update order status, and customers can view those updates. The Driver role does not change this in version 1.
 
 | Order status code | Display meaning |
 |---|---|
-| `pending` | Order placed, awaiting seller action |
-| `confirmed` | Seller has confirmed the order |
+| `pending` | Order placed, awaiting artisan action |
+| `confirmed` | Artisan has confirmed the order |
 | `preparing` | Product is being prepared |
 | `out_for_delivery` | Product is on its way |
 | `delivered` | Product has been delivered |
 
-This is the agreed core progression. Seller ownership and valid transitions are enforced server-side. The initial proposal does not define cancellation, failed delivery or dispute transitions; these are unresolved design matters. A historical timeline of status events is a suggested data-model improvement. Customer pickup was considered but not selected as a confirmed initial delivery method. Tracking is status-based, not GPS-based.
+This is the agreed core progression. Artisan ownership and valid transitions are enforced server-side. The initial proposal does not define cancellation, failed delivery or dispute transitions; these are unresolved design matters. A historical timeline of status events is a suggested data-model improvement. Customer pickup was considered but not selected as a confirmed initial delivery method. Tracking is status-based, not GPS-based.
 
-### 5.9 Customer–seller communication
+### 5.9 Customer–artisan communication
 
 In-app messaging is available for product inquiries, standard-order questions and custom-order clarification. Conversation participants have access to their own messages; unrelated users do not. The planned interface includes conversation history, timestamps and unread indicators. Real-time delivery via WebSockets versus polling is not decided.
 
-All approved sellers also display their mandatory public contact phone number with prior explicit disclosure and acknowledgement. Customers can call the seller directly (a tap-to-call control is a proposed UI convenience). An external phone call does not replace the mandatory custom-order form.
+All approved artisans also display their mandatory public contact phone number with prior explicit disclosure and acknowledgement. Customers can call the artisan directly (a tap-to-call control is a proposed UI convenience). An external phone call does not replace the mandatory custom-order form.
 
 ### 5.10 Ratings, reviews and reports
 
 Only buyers whose purchased orders have reached `delivered` status are eligible to review the purchased product. Reviews support a one-to-five-star rating and written feedback. The eligibility condition is checked by the backend, not just by the mobile UI. One review per eligible order item is a suggested rule. Product rating aggregates support discovery and filtering. A separate shop-rating aggregation policy is not finalized.
 
-Customers and sellers can report suspicious or inappropriate products, sellers and reviews for administrative evaluation. The proposed report includes target, reason and review state; moderators may remove misleading listings or inappropriate reviews and suspend ordinary accounts when appropriate. Reports are not publicly exposed. Moderation decisions and any account restrictions are separate from review eligibility and fulfillment states.
+Customers and artisans can report suspicious or inappropriate products, artisans and reviews for administrative evaluation. The proposed report includes target, reason and review state; moderators may remove misleading listings or inappropriate reviews and suspend ordinary accounts when appropriate. Reports are not publicly exposed. Moderation decisions and any account restrictions are separate from review eligibility and fulfillment states.
 
 ### 5.11 Notifications
 
-Both in-app notifications and mobile push notifications are confirmed. In-app notification history persists within Dastkar. Push alerts depend on device connectivity and notification permissions. Relevant events include incoming orders, order-status changes, new messages, custom-order requests or quotations, and seller-approval decisions. The provider and exact delivery implementation are undecided.
+Both in-app notifications and mobile push notifications are confirmed. In-app notification history persists within Dastkar. Push alerts depend on device connectivity and notification permissions. Relevant events include incoming orders, order-status changes, new messages, custom-order requests or quotations, and artisan-approval decisions. The provider and exact delivery implementation are undecided.
 
 ### 5.12 Administrative management
 
-Administrative functions include seller application review, category management, evaluation of suggested categories, moderation of products/reviews, handling reports, and ordinary account management. Super Admin adds administrator account/permission management and the proposed audit, statistics and global-settings capabilities.
+Administrative functions include artisan application review, category management, evaluation of suggested categories, moderation of products/reviews, handling reports, and ordinary account management. Super Admin adds administrator account/permission management and the proposed audit, statistics and global-settings capabilities.
 
 The final administrative interface (mobile Flutter, separate web dashboard, Django admin or another arrangement) was explicitly deferred. The starter's browser-based Django admin is a provisional development interface, not a confirmed final design.
 
 ## 6. Localization, user experience and accessibility
 
-Dastkar supports Kurdish (Sorani), Arabic and English. Kurdish and Arabic are right-to-left (RTL); English is left-to-right (LTR). Users select their preferred language. The planned localization covers navigation, buttons, labels, forms, statuses, feedback and validation messages. Seller-written descriptions and messages are not automatically translated unless a separate feature is later specified. The starter does not yet implement the full translation system.
+Dastkar supports Kurdish (Sorani), Arabic and English. Kurdish and Arabic are right-to-left (RTL); English is left-to-right (LTR). Users select their preferred language. The planned localization covers navigation, buttons, labels, forms, statuses, feedback and validation messages. Artisan-written descriptions and messages are not automatically translated unless a separate feature is later specified. The starter does not yet implement the full translation system.
 
-The intended UI is simple and beginner-friendly, especially for home-based sellers with little e-commerce experience. Product photos are a central visual element. Readable typography, Arabic/Sorani glyph coverage, responsive layout, accessible interaction targets, contrast, and meaningful loading/error/empty states are relevant usability considerations. Figma was discussed but is optional; design can be carried out directly in Flutter. No final color palette, design system, logo or visual identity has been approved.
+The intended UI is simple and beginner-friendly, especially for home-based artisans with little e-commerce experience. Product photos are a central visual element. Readable typography, Arabic/Sorani glyph coverage, responsive layout, accessible interaction targets, contrast, and meaningful loading/error/empty states are relevant usability considerations. Figma was discussed but is optional; design can be carried out directly in Flutter. No final color palette, design system, logo or visual identity has been approved.
 
 ### Planned screen inventory (conceptual, not a fixed navigation design)
 
 | Area | Screens/views |
 |---|---|
 | Public | Home/catalog, categories, search/filter/sort results, product details, shop profile, language selection |
-| Account | Login, registration, profile/account settings, seller application and application status |
+| Account | Login, registration, profile/account settings, artisan application and application status |
 | Customer | Favorites, checkout, order history/detail/tracking, custom request form and request/quote detail, chat, notifications, review/report forms |
-| Seller | Seller workspace, shop profile editing, product listing/editor, image/video uploads, incoming order details/status actions, custom requests/quotation screens, category suggestions, chat, notifications |
-| Admin | Seller application queue/detail, category and suggestion management, product/review/account moderation, reports, order inspection |
+| Artisan | Artisan workspace, shop profile editing, product listing/editor, image/video uploads, incoming order details/status actions, custom requests/quotation screens, category suggestions, chat, notifications |
+| Admin | Artisan application queue/detail, category and suggestion management, product/review/account moderation, reports, order inspection |
 | Super Admin | Admin functions plus staff account/permission management, audit history, global settings, system statistics |
 
-The exact screen names, bottom tabs, router, dashboard layout and staff UI platform are not final. A customer who becomes a seller can access the seller workspace without necessarily losing customer features, consistent with the preferred shared-account design.
+The exact screen names, bottom tabs, router, dashboard layout and staff UI platform are not final. A customer who becomes an artisan can access the artisan workspace without necessarily losing customer features, consistent with the preferred shared-account design.
 
 ## 7. Current technology and architecture
 
@@ -305,7 +316,7 @@ The exact screen names, bottom tabs, router, dashboard layout and staff UI platf
 Conceptual architecture:
 
 ```text
-Flutter mobile application (Guest / Customer / Seller)
+Flutter mobile application (Guest / Customer / Artisan)
                   |
                   | HTTP REST API / JSON
                   v
@@ -326,7 +337,7 @@ Earlier specifications suggested modules for accounts/authentication, shops, cat
 
 ### Proposed Flutter domain organization
 
-Earlier specifications suggested feature areas for authentication, catalog, shops, favorites, cart/checkout, orders, custom orders, messaging, reviews/reports, notifications, seller management, optional administration, and shared API/auth/localization components. This is conceptual architecture; a state-management framework, routing package and final folder structure have not been selected.
+Earlier specifications suggested feature areas for authentication, catalog, shops, favorites, cart/checkout, orders, custom orders, messaging, reviews/reports, notifications, artisan management, optional administration, and shared API/auth/localization components. This is conceptual architecture; a state-management framework, routing package and final folder structure have not been selected.
 
 ## 8. Conceptual data model (target, not existing database schema)
 
@@ -335,10 +346,10 @@ The following entities describe the intended business domain. Specific table nam
 | Entity | Main information / relationships |
 |---|---|
 | User | Account identifier, name, password hash, preferred language, active state and permissions |
-| SellerApplication | Applicant, shop details, contact phone, area, public-phone acknowledgement, decision/reviewer |
+| ArtisanApplication | Applicant, shop details, contact phone, area, public-phone acknowledgement, decision/reviewer |
 | Shop | Owner, name, bio, public business contact number, public location, approval/publication state |
 | Category | Name/localized labels, active state |
-| CategorySuggestion | Seller, proposed name, reason, review state, reviewer |
+| CategorySuggestion | Artisan, proposed name, reason, review state, reviewer |
 | Product | Shop, category, title, description, price (IQD), availability, publication state, timestamps |
 | ProductMedia | Product, image/video type, file reference, display order |
 | FavoriteProduct | Customer-to-product association |
@@ -346,7 +357,7 @@ The following entities describe the intended business domain. Specific table nam
 | Order | Customer, shop, delivery address, totals, fulfillment state, payment method/status |
 | OrderItem | Order, product reference, quantity, purchase-time title/price snapshot |
 | OrderStatusEvent | Order, prior/new state, actor, timestamp |
-| CustomRequest | Buyer, seller/shop, description, quantity, requested date, optional instructions/reference images, state |
+| CustomRequest | Buyer, artisan/shop, description, quantity, requested date, optional instructions/reference images, state |
 | Quote | Custom request, proposed price, completion date, terms, state |
 | Conversation | Participating accounts, optional related order/request |
 | Message | Conversation, sender, content, timestamp, read state |
@@ -357,19 +368,19 @@ The following entities describe the intended business domain. Specific table nam
 | AuditLog | Administrative actor, action, target and timestamp |
 | SystemSetting | Global application settings (proposed Super Admin capability) |
 
-Prices are in Iraqi dinars (IQD). Exact integer or decimal money storage is preferred over floating-point values. Ownership relationships, uniqueness of favorites, review eligibility, approved-seller publishing restrictions, and transaction integrity are relevant database/API constraints. Administrative account deletion is a soft delete: the record and its history are kept, access and roles are removed, and the email and phone stay reserved. Personal-data erasure, archival and retention policies have not been finalized.
+Prices are in Iraqi dinars (IQD). Exact integer or decimal money storage is preferred over floating-point values. Ownership relationships, uniqueness of favorites, review eligibility, approved-artisan publishing restrictions, and transaction integrity are relevant database/API constraints. Administrative account deletion is a soft delete: the record and its history are kept, access and roles are removed, and the email and phone stay reserved. Personal-data erasure, archival and retention policies have not been finalized.
 
 ## 9. API and security context
 
 The intended client/server interface is a REST API serving JSON, with authenticated access for private resources. Public catalog endpoints do not require an account. The final API versioning scheme, exact endpoint names, pagination, response/error schema, token lifecycle and transport for real-time messaging remain subject to design. Earlier requirements files proposed `/api/v1/` and token refresh; these are not the current starter contract.
 
-Planned API resource groups include authentication/profile, seller applications, shops, products/categories/media, favorites, orders/statuses, simulated payments, custom requests/quotes, conversations/messages, reviews, reports, notifications/device registration, moderation and Super Admin management.
+Planned API resource groups include authentication/profile, artisan applications, shops, products/categories/media, favorites, orders/statuses, simulated payments, custom requests/quotes, conversations/messages, reviews, reports, notifications/device registration, moderation and Super Admin management.
 
-The security model includes server-enforced role and object-level authorization, password hashing through Django, input validation, protection against unauthorized access and unsafe uploads, private delivery/contact information, and explicit consent for public seller phone visibility. Admin actions are distinct from ordinary marketplace activity. Credentials, database secrets and production configuration are not embedded in the client. HTTPS, secure token handling, upload validation, request throttling and auditability are relevant production requirements; the starter is not a security-audited or production-hardened system.
+The security model includes server-enforced role and object-level authorization, password hashing through Django, input validation, protection against unauthorized access and unsafe uploads, private delivery/contact information, and explicit consent for public artisan phone visibility. Admin actions are distinct from ordinary marketplace activity. Credentials, database secrets and production configuration are not embedded in the client. HTTPS, secure token handling, upload validation, request throttling and auditability are relevant production requirements; the starter is not a security-audited or production-hardened system.
 
 ## 10. Existing VS Code starter snapshot
 
-This section describes the previously generated starter archives, `dastkar_backend.zip` and `dastkar_frontend.zip`, at the time of their creation. It is not a guarantee that a local repository still matches these files. Both starters are partial implementations. Django runtime and Flutter compilation were not verified in the generation environment; Python syntax was checked. No claim of successful end-to-end testing is made.
+This section describes the previously generated starter archives, `dastkar_backend.zip` and `dastkar_frontend.zip`, at the time of their creation, and keeps their original *Seller* wording (`seller/...` routes, the `seller` role code). Those names are historical: the current project uses Artisan. It is not a guarantee that a local repository still matches these files. Both starters are partial implementations. Django runtime and Flutter compilation were not verified in the generation environment; Python syntax was checked. No claim of successful end-to-end testing is made.
 
 ### Backend starter
 
@@ -458,14 +469,14 @@ The original starter uses SQLite for local convenience, whereas PostgreSQL is th
 
 ## 11. Non-functional requirements and testing
 
-- **Usability:** Simple product discovery, checkout, custom requests and seller operations; language choice and RTL/LTR behavior; understandable errors and feedback.
+- **Usability:** Simple product discovery, checkout, custom requests and artisan operations; language choice and RTL/LTR behavior; understandable errors and feedback.
 - **Security/privacy:** Role-based access and ownership checks, safe authentication, protection of private data, explicit public-phone disclosure, appropriate upload and input validation, and restricted staff permissions.
 - **Reliability:** Valid order transitions, consistent data, authoritative totals, prevention of duplicate order creation, error recovery and meaningful status information.
 - **Maintainability:** Modular Flutter and Django code, relational data model, documented API behavior, reproducible environments and version control.
 - **Extensibility:** Support for future geographical expansion, additional categories and possible payment-service integration without treating those integrations as implemented.
 - **Performance/accessibility:** Practical mobile responsiveness, reasonable media handling, accessible controls, readable layouts and pagination where useful. No numeric service-level targets have been confirmed.
 
-Testing covers authentication, guest access restrictions, seller approval and public phone consent, cross-account ownership boundaries, category management, product listing/media, search and filters, standard and custom checkout, quote acceptance, status updates, messaging privacy, favorites, review eligibility, reporting and moderation, staff privilege boundaries, notification behavior and localization. Negative cases include missing custom-order fields, invalid inputs, expired sessions, unauthorized requests, invalid status transitions and unavailable products. Planned evaluation also includes representative customer and seller tasks with potential users in Erbil. The prototype uses simulated payments and test records during evaluation.
+Testing covers authentication, guest access restrictions, artisan approval and public phone consent, cross-account ownership boundaries, category management, product listing/media, search and filters, standard and custom checkout, quote acceptance, status updates, messaging privacy, favorites, review eligibility, reporting and moderation, staff privilege boundaries, notification behavior and localization. Negative cases include missing custom-order fields, invalid inputs, expired sessions, unauthorized requests, invalid status transitions and unavailable products. Planned evaluation also includes representative customer and artisan tasks with potential users in Erbil. The prototype uses simulated payments and test records during evaluation.
 
 Hardware context from the submitted proposal: Intel Core i7 11th-generation development laptop, 16 GB RAM, 512 GB storage; Android device or emulator, and macOS/Xcode plus an iOS device or simulator where available for iOS testing.
 
@@ -474,7 +485,7 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 | Topic | Current status |
 |---|---|
 | Admin/Super Admin interface | Final mobile versus web choice deferred; starter Django admin provisional |
-| Account and staff design | Shared customer/seller account preferred; detailed staff groups and permission policy not finalized |
+| Account and staff design | Shared customer/artisan account preferred; detailed staff groups and permission policy not finalized |
 | Authentication | DRF Token in starter; final token/session lifecycle and recovery/verification design undecided |
 | Media | Images and short videos confirmed; provider, limits, processing and storage policy undecided |
 | Notifications | In-app and push confirmed; push provider not selected |
@@ -489,13 +500,13 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 | Infrastructure | Production hosting, database deployment, media service and API contract details undecided |
 | Future payments | FIB/FastPay possible; real integration explicitly outside initial prototype |
 | Future expansion | Other Kurdistan and Iraqi cities possible; Erbil remains initial scope |
-| Food safety/commercial release | No automatic hygiene verification; actual legal, seller and consumer-protection policies require separate consideration before launch |
+| Food safety/commercial release | No automatic hygiene verification; actual legal, artisan and consumer-protection policies require separate consideration before launch |
 | Academic calendar | Eight-month duration confirmed; exact dates pending university schedule |
 
 ## 13. Source and decision provenance
 
 - Submitted proposal: `1449_Mahmood_Kosrat_Akram_DastKar_54744_1457204442.docx`, especially Objectives (p. 3), Scope (p. 4), Methodology (pp. 5–6), Requirements (pp. 6–7), and Gantt/references (pp. 7–9).
-- Subsequent confirmed decisions: Django instead of Flask; Flutter retained; PostgreSQL retained; Guest and Super Admin added to Customer, Seller and Admin; Driver role (permissions only) added on 28 November 2026; single Super Admin and soft account deletion decided on 28 November 2026.
+- Subsequent confirmed decisions: Django instead of Flask; Flutter retained; PostgreSQL retained; Guest and Super Admin added to Customer, Seller and Admin; Driver role (permissions only) added on 28 November 2026; single Super Admin and soft account deletion decided on 28 November 2026; Seller renamed Artisan throughout the database, API, app and documentation on 4 December 2026 (migration `0006_seller_to_artisan`; audit entries written earlier keep the old names).
 - Prior design specifications: `Dastkar_Backend_Requirements.md` and `Dastkar_Frontend_Requirements.md`. These contributed conceptual models, permissions and workflows, which are proposals where not separately confirmed.
 - Starter implementation snapshot: `dastkar_backend.zip` and `dastkar_frontend.zip` and their README/source files.
 

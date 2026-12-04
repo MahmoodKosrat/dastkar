@@ -1,4 +1,4 @@
-/// Seller and driver roles, and (Super Admin only) admin access.
+/// Artisan and driver roles, and (Super Admin only) admin access.
 library;
 
 import 'dart:async';
@@ -28,21 +28,21 @@ Widget _box(
   onChanged: onChanged == null ? null : (v) => onChanged(v!),
 );
 
-/// Seller and driver; each needs its own permission.
+/// Artisan and driver; each needs its own permission.
 class MarketRoleBoxes extends StatelessWidget {
   const MarketRoleBoxes({
     super.key,
     required this.me,
-    required this.seller,
+    required this.artisan,
     required this.driver,
-    required this.onSeller,
+    required this.onArtisan,
     required this.onDriver,
   });
 
   final Account me;
-  final bool seller;
+  final bool artisan;
   final bool driver;
-  final ValueChanged<bool> onSeller;
+  final ValueChanged<bool> onArtisan;
   final ValueChanged<bool> onDriver;
 
   @override
@@ -58,9 +58,9 @@ class MarketRoleBoxes extends StatelessWidget {
       ),
       _box(
         context,
-        context.tr(T.sellerHelp),
-        seller,
-        me.can(Permission.sellers) ? onSeller : null,
+        context.tr(T.artisanHelp),
+        artisan,
+        me.can(Permission.artisans) ? onArtisan : null,
       ),
       _box(
         context,
@@ -88,7 +88,7 @@ class PermissionBoxes extends StatelessWidget {
     children: [
       for (final (code, label) in [
         (Permission.users, T.manageUsers),
-        (Permission.sellers, T.manageSellers),
+        (Permission.artisans, T.manageArtisans),
         (Permission.drivers, T.manageDrivers),
       ])
         _box(
@@ -168,7 +168,7 @@ class _RoleEditor extends StatefulWidget {
 }
 
 class _RoleEditorState extends State<_RoleEditor> {
-  late bool _seller = widget.account.isSeller;
+  late bool _artisan = widget.account.isArtisan;
   late bool _driver = widget.account.isDriver;
   late Set<String> _permissions = widget.account.isAdmin
       ? {...widget.account.permissions}
@@ -222,10 +222,10 @@ class _RoleEditorState extends State<_RoleEditor> {
     final api = widget.session.api;
     final protection = protectionReason(me, account);
     final changes = <String, Object?>{
-      if (_seller != account.isSeller) 'is_seller': _seller,
+      if (_artisan != account.isArtisan) 'is_artisan': _artisan,
       if (_driver != account.isDriver) 'is_driver': _driver,
     };
-    final marketplaceRoles = account.isSeller || account.isDriver;
+    final marketplaceRoles = account.isArtisan || account.isDriver;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -239,11 +239,11 @@ class _RoleEditorState extends State<_RoleEditor> {
           if (!account.isAdmin) ...[
             MarketRoleBoxes(
               me: me,
-              seller: _seller,
+              artisan: _artisan,
               driver: _driver,
-              onSeller: (v) {
+              onArtisan: (v) {
                 widget.onEditing();
-                setState(() => _seller = v);
+                setState(() => _artisan = v);
               },
               onDriver: (v) {
                 widget.onEditing();

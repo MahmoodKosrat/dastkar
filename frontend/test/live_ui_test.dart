@@ -156,7 +156,7 @@ void main() {
       await until(tester, find.text('UI Renamed'));
 
       await tap(tester, find.text('Manage roles'));
-      await tap(tester, find.text('Seller: approved to sell'));
+      await tap(tester, find.text('Artisan: approved to sell'));
       await tap(tester, button<FilledButton>('Save changes'));
       await until(tester, find.text('Changes saved.'));
       await tap(tester, find.byType(BackButton));

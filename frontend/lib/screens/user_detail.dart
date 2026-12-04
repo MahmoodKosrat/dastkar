@@ -160,7 +160,7 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     final canManage = me.can(Permission.users);
     final canRoles =
         me.isSuperAdmin ||
-        me.can(Permission.sellers) ||
+        me.can(Permission.artisans) ||
         me.can(Permission.drivers);
     final enabled = canManage && !_busy;
 

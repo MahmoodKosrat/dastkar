@@ -50,18 +50,18 @@ class CreateUserTests(AdminTestCase):
         self.assertEqual(entry.changes["email"], [None, "new@example.com"])
 
     def test_roles_can_be_assigned_at_creation(self):
-        response = self.create(is_seller=True, is_driver=True)
+        response = self.create(is_artisan=True, is_driver=True)
         self.assertEqual(response.status_code, 201, response.content)
-        self.assertEqual(response.json()["roles"], ["customer", "seller", "driver"])
+        self.assertEqual(response.json()["roles"], ["customer", "artisan", "driver"])
 
     def test_creation_permissions(self):
         for grants, data, allowed in [
             ([], {}, False),
-            (["manage_sellers", "manage_drivers"], {}, False),
-            (["manage_users"], {"is_seller": True}, False),
+            (["manage_artisans", "manage_drivers"], {}, False),
+            (["manage_users"], {"is_artisan": True}, False),
             (["manage_users"], {"is_driver": True}, False),
-            (["manage_users"], {"is_seller": False}, True),
-            (["manage_users", "manage_sellers"], {"is_seller": True}, True),
+            (["manage_users"], {"is_artisan": False}, True),
+            (["manage_users", "manage_artisans"], {"is_artisan": True}, True),
         ]:
             with self.subTest(grants=grants, data=data):
                 admin = account("admin", grants=grants)
@@ -101,7 +101,7 @@ class CreateUserTests(AdminTestCase):
             ("phone_number", self.root.phone_number),
             ("full_name", " "),
             ("password", "password123"),
-            ("is_seller", "maybe"),
+            ("is_artisan", "maybe"),
         ]:
             with self.subTest(field=field, value=value):
                 response = self.create(**{field: value})
@@ -168,7 +168,7 @@ class EditUserTests(AdminTestCase):
                 self.assertError(response, 400, "validation_error", [field])
 
     def test_editing_needs_manage_users(self):
-        admin = account("admin", grants=["manage_sellers", "manage_drivers"])
+        admin = account("admin", grants=["manage_artisans", "manage_drivers"])
         for changes in [{"full_name": "X"}, {"status": "suspended"}]:
             response = self.patch_user(admin, self.user, **changes)
             self.assertError(response, 403, "permission_denied")
@@ -179,7 +179,7 @@ class EditUserTests(AdminTestCase):
 class StatusTests(AdminTestCase):
     def setUp(self):
         super().setUp()
-        self.user = account("seller")
+        self.user = account("artisan")
 
     def test_status_changes_and_login(self):
         for status, can_log_in in [
@@ -221,7 +221,7 @@ class StatusTests(AdminTestCase):
 class DeleteTests(AdminTestCase):
     def setUp(self):
         super().setUp()
-        self.user = account("seller_driver")
+        self.user = account("artisan_driver")
 
     def test_delete_keeps_the_record_and_removes_access(self):
         tokens = self.log_in_as(self.user).json()
@@ -243,7 +243,7 @@ class DeleteTests(AdminTestCase):
         entry = AuditLog.objects.get()
         self.assertEqual(entry.action, "account_deleted")
         self.assertEqual(entry.changes["status"], ["active", "deleted"])
-        self.assertEqual(entry.changes["is_seller"], [True, False])
+        self.assertEqual(entry.changes["is_artisan"], [True, False])
 
     def test_deleted_accounts_are_final_and_hidden(self):
         self.delete(self.user)
@@ -327,7 +327,7 @@ class ListTests(AdminTestCase):
             full_name="Sara Ahmed",
             phone_number="+9647501234567",
         )
-        self.seller = account("seller")
+        self.artisan = account("artisan")
         self.driver = account("driver")
         self.inactive = account(is_active=False)
         self.suspended = account()
@@ -355,7 +355,7 @@ class ListTests(AdminTestCase):
         self.assertEqual(self.listed(f"?search={self.root.email}"), [])
 
     def test_filter_by_role(self):
-        self.assertEqual(self.listed("?role=seller"), [self.seller.pk])
+        self.assertEqual(self.listed("?role=artisan"), [self.artisan.pk])
         self.assertEqual(self.listed("?role=driver"), [self.driver.pk])
         self.assertEqual(len(self.listed("?role=customer")), 5)
         self.assertEqual(self.listed("?role=admin"), [])
@@ -368,10 +368,10 @@ class ListTests(AdminTestCase):
         self.assertEqual(self.listed("?status=suspended"), [self.suspended.pk])
         self.assertEqual(
             self.listed("?status=active"),
-            [self.sara.pk, self.seller.pk, self.driver.pk],
+            [self.sara.pk, self.artisan.pk, self.driver.pk],
         )
         self.assertEqual(
-            self.listed("?status=active&role=seller&search=seller"), [self.seller.pk]
+            self.listed("?status=active&role=artisan&search=artisan"), [self.artisan.pk]
         )
 
     def test_unknown_filter_values(self):

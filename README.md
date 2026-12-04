@@ -162,7 +162,7 @@ flutter test
 | `password` | Salted PBKDF2 hash | Never plain text |
 | `preferred_language` | App language | `ckb` (Sorani Kurdish), `ar` or `en`; default `en` |
 | `is_active` | Account status | Default `true`; inactive accounts cannot log in |
-| `is_seller` | Seller role | Default `false`; staff cannot be sellers |
+| `is_artisan` | Artisan role | Default `false`; staff cannot be artisans |
 | `is_driver` | Driver role | Default `false`; staff cannot be drivers |
 | `is_staff` | Admin role | Default `false` |
 | `is_superuser` | Super Admin role | Default `false`; one account at most, always staff and active |
@@ -174,9 +174,9 @@ PostgreSQL enforces the uniqueness, format and role rules with constraints.
 
 ### Roles
 
-Guest, Customer, Seller, Driver, Admin and Super Admin. `user.roles` is derived from the account flags, so there is no separate role table. See [roles and permissions](docs/rbac.md) for the permission matrix, the admin API and the audit log.
+Guest, Customer, Artisan, Driver, Admin and Super Admin. `user.roles` is derived from the account flags, so there is no separate role table. See [roles and permissions](docs/rbac.md) for the permission matrix, the admin API and the audit log.
 
-A customer becomes a seller or driver on the same account. `roles` does not check `is_active`; use the classes in `accounts/permissions.py`, which do.
+A customer becomes an artisan or driver on the same account. `roles` does not check `is_active`; use the classes in `accounts/permissions.py`, which do.
 
 The audit log is the `accounts_auditlog` table, linked to the acting and the affected user.
 

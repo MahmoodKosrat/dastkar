@@ -279,10 +279,11 @@ void main() {
       phone(tester);
       var approved = false;
       final session = await serverSession(
-        (r) async => json(account(roles: ['customer', if (approved) 'seller'])),
+        (r) async =>
+            json(account(roles: ['customer', if (approved) 'artisan'])),
       );
       await pumpApp(tester, session);
-      expect(menu(tester, 'Selling'), findsNothing);
+      expect(menu(tester, 'Artisan Studio'), findsNothing);
       approved = true;
       for (final state in [
         AppLifecycleState.inactive,
@@ -295,7 +296,7 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pumpAndSettle();
-      expect(menu(tester, 'Selling'), findsOneWidget);
+      expect(menu(tester, 'Artisan Studio'), findsOneWidget);
     });
 
     testWidgets('a guest is offered no signed-in screens', (tester) async {
@@ -306,7 +307,7 @@ void main() {
       );
       await pumpApp(tester, session);
       await tapText(tester, 'Browse as guest');
-      for (final label in ['Profile', 'Users', 'Dashboard', 'Selling']) {
+      for (final label in ['Profile', 'Users', 'Dashboard', 'Artisan Studio']) {
         expect(find.text(label), findsNothing, reason: label);
       }
     });
@@ -326,7 +327,7 @@ void main() {
                   'actor': {'id': 1, 'email': 'root@example.com'},
                   'target': {'id': 7, 'email': 'omer@example.com'},
                   'changes': {
-                    'is_seller': [false, true],
+                    'is_artisan': [false, true],
                   },
                   'created_at': '2026-11-28T10:00:00+03:00',
                 },
@@ -342,6 +343,42 @@ void main() {
     // Vazirmatn lacks these, so the web app would fetch another font online.
     expect(find.textContaining(RegExp('[←→✓✕]')), findsNothing);
   });
+
+  testWidgets(
+    'audit entries written before the Artisan rename still read well',
+    (tester) async {
+      phone(tester);
+      final session = await fakeSession(
+        (r) async => json(
+          r.url.path == '/api/admin/audit-logs/'
+              ? page([
+                  {
+                    'id': 2,
+                    'action': 'account_updated',
+                    'actor': {'id': 1, 'email': 'root@example.com'},
+                    'target': {'id': 7, 'email': 'omer@example.com'},
+                    'changes': {
+                      'is_seller': [false, true],
+                      'permissions': [
+                        [],
+                        ['manage_sellers'],
+                      ],
+                    },
+                    'created_at': '2026-11-28T10:00:00+03:00',
+                  },
+                ])
+              : page([]),
+        ),
+        user: superAdmin,
+      );
+      await pumpApp(tester, session);
+      await tester.tap(menu(tester, 'Audit log'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Artisan'), findsWidgets);
+      expect(find.textContaining('Manage artisans'), findsWidgets);
+      expect(find.textContaining('Manage drivers'), findsNothing);
+    },
+  );
 
   group('user management journeys', () {
     testWidgets('creating a user sends the form and opens it', (tester) async {
@@ -434,7 +471,7 @@ void main() {
         'PUT',
         '/api/admin/admins/7/',
         {
-          'permissions': ['manage_sellers', 'manage_users'],
+          'permissions': ['manage_artisans', 'manage_users'],
         },
       ]);
     });

@@ -94,14 +94,14 @@ class ProfileView(APIView):
 
 # The permission an admin needs for each field; everything else is manage_users.
 ROLE_PERMISSIONS = {
-    "is_seller": "accounts.manage_sellers",
+    "is_artisan": "accounts.manage_artisans",
     "is_driver": "accounts.manage_drivers",
 }
 MANAGE_USERS = "accounts.manage_users"
 
 ROLE_FILTERS = {
     "customer": Q(is_staff=False),
-    "seller": Q(is_seller=True),
+    "artisan": Q(is_artisan=True),
     "driver": Q(is_driver=True),
     "admin": Q(is_staff=True, is_superuser=False),
     "super_admin": Q(is_superuser=True),

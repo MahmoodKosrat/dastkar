@@ -105,11 +105,11 @@ void main() {
         'phone_number': phone(2),
         'password': _password,
         'preferred_language': 'en',
-        'is_seller': true,
+        'is_artisan': true,
       });
-      expect(created.roles, ['customer', 'seller']);
+      expect(created.roles, ['customer', 'artisan']);
       expect(created.status, 'active');
-      final found = await root.users(search: 'managed$stamp', role: 'seller');
+      final found = await root.users(search: 'managed$stamp', role: 'artisan');
       expect(found.results.single.id, created.id);
 
       final updated = await root.updateUser(created.id, {
@@ -164,7 +164,7 @@ void main() {
         'manage_users',
       ]);
       await expectLater(
-        asAdmin.updateUser(customer.id, {'is_seller': true}),
+        asAdmin.updateUser(customer.id, {'is_artisan': true}),
         apiError('permission_denied'),
       );
       await expectLater(asAdmin.auditLogs(), apiError('permission_denied'));

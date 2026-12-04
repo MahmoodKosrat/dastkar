@@ -22,7 +22,7 @@ AUDITED_FIELDS = [
     "preferred_language",
     "is_staff",
     "is_superuser",
-    "is_seller",
+    "is_artisan",
     "is_driver",
 ]
 SAVED_FIELDS = AUDITED_FIELDS + ["is_active", "suspended_at", "deleted_at", "password"]
@@ -148,6 +148,6 @@ def delete_account(actor, pk):
         actor,
         pk,
         AuditLog.Action.ACCOUNT_DELETED,
-        {"status": "deleted", "is_staff": False, "is_seller": False, "is_driver": False},
+        {"status": "deleted", "is_staff": False, "is_artisan": False, "is_driver": False},
         permissions=[],
     )

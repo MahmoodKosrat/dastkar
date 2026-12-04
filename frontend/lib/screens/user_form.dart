@@ -41,7 +41,7 @@ class _UserFormScreenState extends State<UserFormScreen> {
   final _password = TextEditingController();
   late String _language =
       widget.existing?.language ?? widget.session.language.code;
-  bool _seller = false;
+  bool _artisan = false;
   bool _driver = false;
   Set<String> _permissions = {...Permission.all};
   bool _busy = false;
@@ -97,7 +97,7 @@ class _UserFormScreenState extends State<UserFormScreen> {
               })
             : await api.createUser({
                 ...fields,
-                if (_seller) 'is_seller': true,
+                if (_artisan) 'is_artisan': true,
                 if (_driver) 'is_driver': true,
               });
       }
@@ -191,9 +191,9 @@ class _UserFormScreenState extends State<UserFormScreen> {
                 else
                   MarketRoleBoxes(
                     me: me,
-                    seller: _seller,
+                    artisan: _artisan,
                     driver: _driver,
-                    onSeller: (v) => setState(() => _seller = v),
+                    onArtisan: (v) => setState(() => _artisan = v),
                     onDriver: (v) => setState(() => _driver = v),
                   ),
               ],

@@ -41,7 +41,7 @@ D = Django test, F = Flutter test, L = live test against a running server, S = s
 | Logout removes credentials and revokes the refresh token | D, F, L, B, A | Passed. In the browser and on Android both stored tokens were removed and the server answered `204` |
 | Token expiry and refresh | D (expired token), F, L with a **5-second** test lifetime | Passed. The real 15-minute expiry was not waited out |
 | One refresh token works once, even when sent simultaneously | D, S | Passed after a fix |
-| Role-specific navigation (Guest, Customer, Seller, Driver, Admin, Super Admin) | F; L for Customer and Super Admin | Passed |
+| Role-specific navigation (Guest, Customer, Artisan, Driver, Admin, Super Admin) | F; L for Customer and Super Admin | Passed |
 | Unauthorized API access and guest restrictions | D, F, S | Passed |
 | Privilege escalation attempts | D, L, S | Passed |
 | Create, edit, delete users | D, F, L; B for listing | Passed |
@@ -92,7 +92,7 @@ An earlier attempt stopped for lack of disk space. After space was freed, the bu
 | Log out (customer and Super Admin) | Passed (`204`); only the language preference stayed stored |
 | Flutter errors or crashes in the device log (checked at the end) | None found |
 
-**Not tested on Android:** a physical phone, a release build, guest browsing, Seller, Driver and Admin screens, creating, editing and deleting users, role assignment, duplicate registration, token refresh after expiry, screen rotation and other screen sizes.
+**Not tested on Android:** a physical phone, a release build, guest browsing, Artisan, Driver and Admin screens, creating, editing and deleting users, role assignment, duplicate registration, token refresh after expiry, screen rotation and other screen sizes.
 
 ### Run on the emulator
 
@@ -158,7 +158,7 @@ If the emulator is also running, `flutter run` asks which device to use. For `ad
 - Browser token storage is encrypted but weaker than Android Keystore or iOS Keychain.
 - In Kurdish, Flutter's own labels (such as some tooltips) appear in Arabic.
 - Kurdish and Arabic wording has not been reviewed by a native speaker.
-- No password change or reset for ordinary users, no profile editing beyond language, and no seller application.
+- No password change or reset for ordinary users, no profile editing beyond language, and no artisan application.
 - Admin endpoints have no rate limit.
 - The planned user evaluation (task time, errors, satisfaction) has not been carried out.
 
@@ -252,9 +252,9 @@ This affects only that terminal; close it to return to the normal database. Do n
 | 3 | Switch to Kurdish, then Arabic, then English | Three languages, right-to-left |
 | 4 | Sign in with a wrong password, then correctly; reload the page | Error message; the session persists |
 | 5 | Log out; sign in as Super Admin | Super Admin dashboard and navigation |
-| 6 | **Create admin** with only "Manage users" and "Manage sellers" | Permissions |
-| 7 | Open the customer, **Manage roles**, give Seller and Driver | Role assignment |
-| 8 | Sign in as the customer | Selling and Deliveries tabs, no admin screens |
+| 6 | **Create admin** with only "Manage users" and "Manage artisans" | Permissions |
+| 7 | Open the customer, **Manage roles**, give Artisan and Driver | Role assignment |
+| 8 | Sign in as the customer | Artisan Studio and Deliveries tabs, no admin screens |
 | 9 | Sign in as the limited admin; open the customer's roles | Driver is disabled; admins and the Super Admin are not listed |
 | 10 | Search, filter, create and edit a user | User management |
 | 11 | Suspend the customer, then try to sign in as them | Account blocked |
@@ -273,3 +273,31 @@ Run the automated tests live if asked; the Django suite takes about four minutes
 | "Something went wrong on our side" | Check Docker and the database container |
 | `flutter` is not recognised | Add the folder above to `PATH` |
 | Super Admin password forgotten | `manage.py recover_superadmin` |
+
+## Artisan role migration (4 December 2026)
+
+The Seller role was renamed Artisan in the database, API, Flutter app and documents (migration `0006_seller_to_artisan`). A backup was made first (`dastkar-20261204-163731.dump`, restored into a throwaway container and checked).
+
+| Check | Result |
+|---|---|
+| Rehearsal on a restored copy, with one account made a seller | Account became an artisan; permission row 26 renamed in place with its grant; audit rows identical; reverse to 0005 and forward again both worked |
+| Real database, before and after | Hashes of accounts (3), grants (3), audit rows (3) and the token table (6) identical; column, constraint and permission renamed; 0 sellers existed, so 0 were converted |
+| Django tests | **150 passed** (new: migration test, old Seller names refused) |
+| Flutter tests, `flutter analyze` | **65 passed, 2 skipped**; no issues (new: audit rows written before the rename) |
+| Live API client test and live screen journey, security script | **Passed**; **61 of 61** checks, on a temporary database that was deleted afterwards |
+| Android emulator (debug build, temporary database) | Signed in as Super Admin; dashboard "Artisans" tile, Artisan role filter, Artisan role labels and audit text checked |
+
+**Not tested:** signing in to the real accounts on the emulator (their passwords are not known to the tools), Kurdish and Arabic screens of the new wording on the emulator, a physical phone. The Kurdish and Arabic role names used in that run were drafts; the final names, دەستکار (Kurdish) and أُسْطَة (Arabic), are set in `DastKar.md` and were checked in the next section.
+
+### Final terminology check (4 December 2026)
+
+Role names were then fixed as Artisan (English), دەستکار (Kurdish Sorani), أُسْطَة (Arabic) and `artisan` (backend), and the *Selling* tab was renamed *Artisan Studio* (see `DastKar.md`). No database migration was added for this.
+
+| Check | Result |
+|---|---|
+| `flutter analyze`, `flutter test` | No issues; **65 passed, 2 skipped** |
+| Django role, permission, user-management and migration tests | **70 passed**; `makemigrations --check`: no changes |
+| Android emulator, English, Kurdish and Arabic, temporary database (since deleted) | Passed: Artisan Studio tab, approved-artisan badge, role chips, Artisans dashboard tile, role management and its warning text, and the admin Users list; the Arabic diacritics display correctly |
+| Real Django (port 8000) and real database | App sent a sign-in with a made-up email and got the server's "not correct" answer; Django logged `POST /api/auth/login/ 401`. The real database still holds 3 accounts and 1 Super Admin |
+
+**Not tested:** signing in to the real Super Admin account (left to its owner), notifications (not built yet), a physical phone. The Kurdish دەستکار is also the spelling of the brand name and of "crafts" (دەستکاری), so some labels depend on context.

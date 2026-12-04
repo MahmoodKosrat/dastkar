@@ -157,7 +157,7 @@ class AccountSerializer(ProfileSerializer):
 class AccountCreateSerializer(RegisterSerializer):
     """An ordinary account made by an admin. Admins are made on /admins/."""
 
-    is_seller = serializers.BooleanField(required=False)
+    is_artisan = serializers.BooleanField(required=False)
     is_driver = serializers.BooleanField(required=False)
 
     def create(self, validated_data):
@@ -182,7 +182,7 @@ class AccountUpdateSerializer(StrictSerializer):
     status = serializers.ChoiceField(
         choices=["active", "inactive", "suspended"], required=False
     )
-    is_seller = serializers.BooleanField(required=False)
+    is_artisan = serializers.BooleanField(required=False)
     is_driver = serializers.BooleanField(required=False)
 
     def validate(self, attrs):
@@ -193,7 +193,7 @@ class AccountUpdateSerializer(StrictSerializer):
 
 class AccountFilterSerializer(serializers.Serializer):
     role = serializers.ChoiceField(
-        choices=["customer", "seller", "driver", "admin", "super_admin"],
+        choices=["customer", "artisan", "driver", "admin", "super_admin"],
         required=False,
     )
     status = serializers.ChoiceField(

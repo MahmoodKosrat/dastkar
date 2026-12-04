@@ -26,7 +26,9 @@ const _fields = {
   'phone_number': T.phone,
   'preferred_language': T.preferredLanguage,
   'status': T.status,
-  'is_seller': T.seller,
+  'is_artisan': T.artisan,
+  // Entries written before Seller was renamed to Artisan keep the old key.
+  'is_seller': T.artisan,
   'is_driver': T.driver,
   'is_staff': T.admin,
   'is_superuser': T.superAdmin,
@@ -44,7 +46,8 @@ String _value(BuildContext context, String field, Object? value) {
               .map(
                 (code) => context.tr(switch (code) {
                   Permission.users => T.manageUsers,
-                  Permission.sellers => T.manageSellers,
+                  // 'manage_sellers' is the name in entries written before the rename.
+                  Permission.artisans || 'manage_sellers' => T.manageArtisans,
                   _ => T.manageDrivers,
                 }),
               )

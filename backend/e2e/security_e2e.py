@@ -39,7 +39,7 @@ def person(tag, n, **extra):
 
 
 # Registration cannot grant privileges.
-for field, value in [("is_staff", True), ("is_superuser", True), ("is_seller", True),
+for field, value in [("is_staff", True), ("is_superuser", True), ("is_artisan", True),
                      ("is_driver", True), ("roles", ["admin"]), ("permissions", ["manage_users"])]:
     check(f"register with {field}", call("POST", "auth/register/", person("x", 1, **{field: value}))[0], 400)
 
@@ -58,7 +58,7 @@ def new_admin(tag, n, permissions):
     return a["id"], login["access"]
 
 
-a_id, a_token = new_admin("limited", 3, ["manage_users", "manage_sellers"])
+a_id, a_token = new_admin("limited", 3, ["manage_users", "manage_artisans"])
 other_id, _ = new_admin("other", 4, [])
 
 # Guests and customers.
@@ -82,7 +82,7 @@ for label, path in [("self", a_id), ("another admin", other_id), ("super admin",
     check(f"admin deletes {label}", call("DELETE", f"admin/users/{path}/", None, a_token)[0], 403)
 check("admin views super admin", call("GET", f"admin/users/{r_id}/", None, a_token)[0], 404)
 check("admin grants driver without permission", call("PATCH", f"admin/users/{c_id}/", {"is_driver": True}, a_token)[0], 403)
-check("admin grants seller with permission", call("PATCH", f"admin/users/{c_id}/", {"is_seller": True}, a_token)[0], 200)
+check("admin grants artisan with permission", call("PATCH", f"admin/users/{c_id}/", {"is_artisan": True}, a_token)[0], 200)
 for field in ["is_staff", "is_superuser", "permissions", "password"]:
     check(f"admin sets {field}", call("PATCH", f"admin/users/{c_id}/", {field: True}, a_token)[0], 400)
 check("admin creates admin", call("POST", "admin/admins/", person("evil", 5, permissions=[]), a_token)[0], 403)

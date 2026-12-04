@@ -16,7 +16,7 @@ import 'users.dart';
 
 enum AppSection {
   home,
-  selling,
+  studio,
   deliveries,
   dashboard,
   users,
@@ -33,7 +33,7 @@ List<AppSection> sectionsFor(Account user) => [
     if (user.isSuperAdmin) ...[AppSection.admins, AppSection.audit],
   ] else ...[
     AppSection.home,
-    if (user.isSeller) AppSection.selling,
+    if (user.isArtisan) AppSection.studio,
     if (user.isDriver) AppSection.deliveries,
   ],
   AppSection.profile,
@@ -41,7 +41,7 @@ List<AppSection> sectionsFor(Account user) => [
 
 (IconData, T) _look(AppSection section) => switch (section) {
   AppSection.home => (Icons.home_outlined, T.home),
-  AppSection.selling => (Icons.storefront_outlined, T.selling),
+  AppSection.studio => (Icons.storefront_outlined, T.artisanStudio),
   AppSection.deliveries => (Icons.local_shipping_outlined, T.deliveries),
   AppSection.dashboard => (Icons.grid_view_outlined, T.dashboard),
   AppSection.users => (Icons.group_outlined, T.users),
@@ -90,7 +90,7 @@ class _RoleShellState extends State<RoleShell> {
       session: widget.session,
       onProfile: () => _go(AppSection.profile),
     ),
-    AppSection.selling => SellerHome(onProfile: () => _go(AppSection.profile)),
+    AppSection.studio => ArtisanHome(onProfile: () => _go(AppSection.profile)),
     AppSection.deliveries => DriverHome(
       user: user,
       onProfile: () => _go(AppSection.profile),
