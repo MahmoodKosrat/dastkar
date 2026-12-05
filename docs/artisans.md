@@ -140,6 +140,51 @@ Public (no sign-in, `?lang=en|ckb|ar` for taxonomy and attribute labels; Artisan
 
 Super Admin only (`/api/admin/artisans/`): `GET products/` (`status`, `shop`, `category`, `subcategory`, `search`), `GET products/<id>/`, `GET products/<id>/images/<image>/`, `POST products/<id>/remove/` (`{"reason"}`, required) and `restore/`. Removal hides the product and its pictures at once, writes a `product_removed` audit entry (actor, product, status change, reason) and an in-app notice to the Artisan. Attribute and product moderation are **not** part of `manage_categories` or `manage_artisans` and are not delegated.
 
+## Marketplace and favorites (Phase 5)
+
+Code: `backend/marketplace/` (`discovery.py`, `views.py`, `models.py`), `backend/dastkar/search.py`. Flutter: `frontend/lib/screens/marketplace.dart`, `frontend/lib/favorites.dart`.
+
+**Visibility.** Every discovery query starts from `public_products()`; favorites reuse `public_products()` and `public_profiles()`. Nothing in this phase decides visibility itself. Draft, hidden, archived, removed and ineligible listings, and shops that are restricted or lost their approval, never appear in search, filters, pages, favorites or pictures. Unavailable, out-of-stock, closed-shop and vacation-shop products stay listed with `is_available`, `in_stock` and `shop.state`.
+
+### Product list: `GET /api/products/` (no sign-in)
+
+Paginated (`page`, `page_size` up to 100) with the usual `count`, `next`, `previous`, `results`. Items: `id`, `title`, `subcategory`, the three prices, `production_mode`, `in_stock`, `is_available`, `cover` (public picture URL) and `shop` (`slug`, `business_name`, `city`, `district`, `state`). No owner, stock count or private field.
+
+| Parameter | Meaning |
+|---|---|
+| `search` | Every word (max 6, 100 characters) must appear, case-insensitively, in the title, description, shop name or a category or subcategory name in any language. Arabic vowel marks and tatweel are ignored in the query and in the stored text (`NoMarks` in `dastkar/search.py`); the Arabic-keyboard letters ك and ي also match the Kurdish ک and ی (query and stored text are folded the same way in `fold` and its SQL twin `Folded`; stored and displayed text never change). Other variants (for example ى, ە/ه) are not folded. `%` and `_` are plain text. |
+| `category`, `subcategory` | Public ids; a subcategory outside the category is `400 not_in_category`. A subcategory implies its category. |
+| `min_price`, `max_price` | Whole IQD, compared with the **effective** price (the discount when there is one). Minimum above maximum is `400`. |
+| `city`, `district` | Case-insensitive substring of the shop's public city or district. |
+| `mode` | `ready_made` or `made_to_order`. |
+| `customizable`, `available` | `true` or `false`. `available=true`: the product is marked available and is made to order or in stock. |
+| `sort` | `newest` (default), `price_asc`, `price_desc`. Ties break on id, so a page never repeats or skips a product. |
+| `lang` | `en`, `ckb`, `ar` (names in the response). |
+| `attr` | Repeatable attribute filter, below. |
+
+`GET /api/products/filters/?category=&subcategory=&lang=` returns the filter controls for that scope: `{"attributes": [{id, type, label, unit, min, max, options: [{id, label}]}]}`. Only active, unarchived definitions of types boolean, single, multiple, number and measurement, and only their active options. A category gives that category's definitions; a subcategory also gives its own. Text attributes are not filterable.
+
+**Attribute filters** use exact identities: `attr=<definition id>:<value>`, combined with AND, one per definition (max 8). Choice: option ids joined by commas (any of them). Boolean: `true` or `false`. Number and measurement: `min~max`, either side optional. A filter needs a `category` or `subcategory`; a definition outside that scope (including another category's definition with the same key), a non-filterable type, an option of another definition or an archived option is `400`. Products keep their archived selections; they just cannot be filtered by them (the Phase 4.1 rule is unchanged).
+
+### Favorites: `/api/favorites/` (signed-in marketplace accounts)
+
+Allowed: active, non-staff accounts (Customers, Artisans, Drivers). Guests get `401`; Admins and the Super Admin get `403`.
+
+| Request | Result |
+|---|---|
+| `GET ids/` | Currently public saved `products` (ids) and `shops` (slugs), newest first, at most 2000 each. The app uses it for the hearts. |
+| `GET products/`, `GET shops/` | Paginated, newest first. A public target is the card plus `available: true`, `saved_at`. A target that is not public now is only `{"available": false, "id" or "slug", "saved_at"}`. |
+| `PUT products/<id>/`, `PUT shops/<slug>/` | Save; `{"saved": true}`. Idempotent. A target that is not public now is `404`, including a retained one. |
+| `DELETE products/<id>/`, `DELETE shops/<slug>/` | Remove; always `204`, also for a hidden or unknown target. |
+
+Policy: the owner is always the authenticated account. `FavoriteProduct` and `FavoriteShop` have a unique `(user, target)` constraint; saving uses `INSERT ... ON CONFLICT DO NOTHING`, so concurrent saves leave one row. A bookmark survives its target losing visibility, shows no listing data meanwhile, can be removed, and shows the full card again when `public_products()` or `public_profiles()` includes the target again (nothing is copied or restored by hand). Favorites are not deleted by lifecycle changes.
+
+Migrations: `artisans` 0004 (index `product_discovery_idx` on `status, -published_at, -id`) and `marketplace` 0001 (the two models). Both reversible; no data is touched.
+
+### Limits
+
+Search is substring matching without ranking or stemming (no `pg_trgm`); the price sort has no expression index. Fine for a catalogue of thousands, to revisit before large scale. `city`/`district` are free text because the area list is an open decision. Rating sort, popularity and discounts beyond the real prices do not exist (no reviews yet). The Flutter list pages with a "Load more" button, not endless scrolling.
+
 ## Specialty rules
 
 - At least one **active** subcategory (in an active, non-archived category) is needed to submit, and it is checked again when saving, submitting and approving.

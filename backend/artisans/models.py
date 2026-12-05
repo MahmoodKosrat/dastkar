@@ -399,7 +399,11 @@ class Product(models.Model):
 
     class Meta:
         ordering = ["-updated_at", "-id"]
-        indexes = [models.Index(fields=["profile", "status"]), models.Index(fields=["subcategory", "status"])]
+        indexes = [
+            models.Index(fields=["profile", "status"]),
+            models.Index(fields=["subcategory", "status"]),
+            models.Index(fields=["status", "-published_at", "-id"], name="product_discovery_idx"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=Q(status__in=["draft", "published", "hidden", "archived", "removed"]),

@@ -9,7 +9,7 @@ import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
 import 'artisan_apply.dart';
-import 'shop.dart';
+import 'marketplace.dart';
 
 InfoCard accountCard(BuildContext context, VoidCallback onTap) => InfoCard(
   icon: Icons.person_outline,
@@ -90,24 +90,13 @@ class _CustomerHomeState extends State<CustomerHome> {
             Text(context.tr(T.helloSub), style: styles.bodySmall),
           ],
         ),
-        FeatureCard(
-          title: context.tr(T.marketSoon),
-          text: context.tr(T.marketSoonCustomer),
-          badge: Tag(
-            context.tr(T.comingSoon),
-            tone: Tone.saffron,
-            icon: Icons.schedule,
-          ),
-        ),
+        MarketplaceSection(session: widget.session),
         InfoCard(
-          icon: Icons.storefront_outlined,
-          title: context.tr(T.shopDirectory),
-          text: context.tr(T.shopDirectorySub),
-          onTap: () => Navigator.of(context).push<void>(
-            MaterialPageRoute(builder: (_) => ShopDirectoryScreen(session: widget.session)),
-          ),
+          icon: Icons.favorite_border,
+          title: context.tr(T.favTitle),
+          text: context.tr(T.favEmptyText),
+          onTap: () => openFavorites(context, widget.session),
         ),
-        CategoryGrid(api: widget.session.api),
         if (_me != null && !user.isArtisan)
           ApplyCard(session: widget.session, me: _me!, onChanged: _loadMe),
         accountCard(context, widget.onProfile),

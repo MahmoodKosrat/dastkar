@@ -415,16 +415,20 @@ class InfoCard extends StatelessWidget {
 /// The categories guests can see, from the server. Shows nothing while loading
 /// or when the server cannot be reached, so the screen around it stays usable.
 class CategoryGrid extends StatefulWidget {
-  const CategoryGrid({super.key, required this.api, this.heading})
+  const CategoryGrid({super.key, required this.api, this.heading, this.onTap})
     : compact = false;
 
   /// Four categories in one row, for the welcome screen.
   const CategoryGrid.compact({super.key, required this.api})
     : compact = true,
-      heading = null;
+      heading = null,
+      onTap = null;
 
   final ApiClient api;
   final bool compact;
+
+  /// Makes the tiles tappable (browse that category).
+  final void Function(PublicCategory category)? onTap;
 
   /// Shown above the tiles, only when there are tiles.
   final String? heading;
@@ -478,21 +482,25 @@ class _CategoryGridState extends State<CategoryGrid> {
                   SizedBox(
                     width: width,
                     child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 12,
-                        ),
-                        child: Column(
-                          spacing: 6,
-                          children: [
-                            Icon(iconFor(category.icon), color: Palette.primary),
-                            Text(
-                              category.name,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
-                          ],
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: widget.onTap == null ? null : () => widget.onTap!(category),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 12,
+                          ),
+                          child: Column(
+                            spacing: 6,
+                            children: [
+                              Icon(iconFor(category.icon), color: Palette.primary),
+                              Text(
+                                category.name,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

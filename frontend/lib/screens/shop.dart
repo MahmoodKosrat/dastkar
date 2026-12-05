@@ -10,6 +10,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'marketplace.dart';
 import 'product_public.dart';
 import 'users.dart' show Pager;
 
@@ -157,29 +158,7 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 8,
                       children: [
-                        for (final row in data.results)
-                          Card(
-                            clipBehavior: Clip.antiAlias,
-                            child: ListTile(
-                              onTap: () => Navigator.of(context).push<void>(
-                                MaterialPageRoute(
-                                  builder: (_) => ShopScreen(session: widget.session, slug: row.slug),
-                                ),
-                              ),
-                              leading: PublicImage(row.logo, width: 48, height: 48, icon: Icons.storefront_outlined),
-                              title: Text(row.name),
-                              subtitle: Text(
-                                [
-                                  _where(row.city, row.district),
-                                  row.specialties
-                                      .map((s) => s[language]?.isNotEmpty == true ? s[language]! : s['en']!)
-                                      .join(', '),
-                                ].where((s) => s.isNotEmpty).join('\n'),
-                              ),
-                              isThreeLine: row.specialties.isNotEmpty,
-                              trailing: row.state == 'open' ? null : Tag(context.tr(stateLabel(row.state)), tone: stateTone(row.state)),
-                            ),
-                          ),
+                        for (final row in data.results) ShopTile(session: widget.session, row: row),
                         Pager(
                           page: _page,
                           shown: data.results.length,
@@ -208,7 +187,10 @@ class ShopScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(context.tr(T.shopView))),
+    appBar: AppBar(
+      title: Text(context.tr(T.shopView)),
+      actions: [FavoriteButton(session: session, shopSlug: slug)],
+    ),
     body: SafeArea(
       top: false,
       child: PageBody(

@@ -806,8 +806,15 @@ class ProductRow {
       effective = json['effective_price_iqd'] as int?,
       inStock = json['in_stock'] as bool,
       available = json['is_available'] as bool,
-      cover = json['cover'] as String?;
+      cover = json['cover'] as String?,
+      shopName = (json['shop'] as Map<String, dynamic>?)?['business_name'] as String?,
+      shopCity = (json['shop'] as Map<String, dynamic>?)?['city'] as String?,
+      shopState = (json['shop'] as Map<String, dynamic>?)?['state'] as String?;
 
+  /// Only the marketplace lists carry the shop; a shop's own list does not.
+  final String? shopName;
+  final String? shopCity;
+  final String? shopState;
   final int id;
   final String title;
   final String subcategory;
@@ -950,4 +957,108 @@ class AdminProductRow {
   final String shopName;
   final bool visible;
   final int? price;
+}
+
+
+// --- Marketplace (Phase 5) --------------------------------------------------------------------
+
+/// What the customer chose in the product list. The server validates everything again.
+class ProductFilters {
+  ProductFilters({
+    this.search = '',
+    this.category,
+    this.subcategory,
+    this.minPrice = '',
+    this.maxPrice = '',
+    this.city = '',
+    this.mode,
+    this.customizable = false,
+    this.available = false,
+    this.sort = 'newest',
+    Map<int, String>? attributes,
+  }) : attributes = attributes ?? {};
+
+  String search;
+  int? category;
+  int? subcategory;
+  String minPrice;
+  String maxPrice;
+  String city;
+  String? mode;
+  bool customizable;
+  bool available;
+  String sort;
+
+  /// Filter definition id -> the value text the API expects (`id1,id2`, `true`, `min~max`).
+  Map<int, String> attributes;
+
+  ProductFilters copy() => ProductFilters(
+    search: search, category: category, subcategory: subcategory, minPrice: minPrice, maxPrice: maxPrice,
+    city: city, mode: mode, customizable: customizable, available: available, sort: sort,
+    attributes: Map.of(attributes),
+  );
+
+  /// Chosen filters other than the search words, the category and the sort.
+  int get applied =>
+      (minPrice.isNotEmpty || maxPrice.isNotEmpty ? 1 : 0) + (city.isNotEmpty ? 1 : 0) + (mode != null ? 1 : 0) +
+      (customizable ? 1 : 0) + (available ? 1 : 0) + attributes.length;
+
+  bool get isEmpty => applied == 0 && search.isEmpty && category == null && subcategory == null && sort == 'newest';
+
+  Map<String, Object> query(String language, int page, int pageSize) => {
+    'lang': language,
+    if (page > 1) 'page': '$page',
+    'page_size': '$pageSize',
+    if (search.trim().isNotEmpty) 'search': search.trim(),
+    if (subcategory != null) 'subcategory': '$subcategory' else if (category != null) 'category': '$category',
+    if (minPrice.isNotEmpty) 'min_price': minPrice,
+    if (maxPrice.isNotEmpty) 'max_price': maxPrice,
+    if (city.trim().isNotEmpty) 'city': city.trim(),
+    'mode': ?mode,
+    if (customizable) 'customizable': 'true',
+    if (available) 'available': 'true',
+    if (sort != 'newest') 'sort': sort,
+    if (attributes.isNotEmpty) 'attr': [for (final e in attributes.entries) '${e.key}:${e.value}'],
+  };
+}
+
+/// A category-specific filter control, from the server's schema.
+class FilterDef {
+  FilterDef.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      type = json['type'] as String,
+      label = json['label'] as String,
+      unit = json['unit'] as String? ?? '',
+      options = [
+        for (final o in json['options'] as List<dynamic>) (id: (o as Map<String, dynamic>)['id'] as int, label: o['label'] as String),
+      ];
+
+  final int id;
+  final String type;
+  final String label;
+  final String unit;
+  final List<({int id, String label})> options;
+}
+
+/// A bookmarked product: its card while public, only its id once it is not.
+class SavedProduct {
+  SavedProduct.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      available = json['available'] as bool,
+      row = json['available'] as bool ? ProductRow.fromJson(json) : null;
+
+  final int id;
+  final bool available;
+  final ProductRow? row;
+}
+
+class SavedShop {
+  SavedShop.fromJson(Map<String, dynamic> json)
+    : slug = json['slug'] as String,
+      available = json['available'] as bool,
+      row = json['available'] as bool ? ShopRow.fromJson(json) : null;
+
+  final String slug;
+  final bool available;
+  final ShopRow? row;
 }

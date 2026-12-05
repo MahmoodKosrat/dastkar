@@ -8,6 +8,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'marketplace.dart';
 import 'shop.dart';
 
 /// 15000 -> "15,000 IQD", with Western digits, kept left to right inside RTL text.
@@ -86,39 +87,7 @@ class ProductsSection extends StatelessWidget {
                   spacing: 10,
                   runSpacing: 10,
                   children: [
-                    for (final p in data.results)
-                      SizedBox(
-                        width: 160,
-                        child: Card(
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () => Navigator.of(context).push<void>(
-                              MaterialPageRoute(builder: (_) => PublicProductScreen(session: session, id: p.id)),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                PublicImage(p.cover, height: 120, icon: Icons.image_outlined, round: 0),
-                                Padding(
-                                  padding: const EdgeInsets.all(10),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    spacing: 4,
-                                    children: [
-                                      Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                                      PriceText(price: p.price, effective: p.effective),
-                                      if (!p.available)
-                                        Text(context.tr(T.prodUnavailable), style: Theme.of(context).textTheme.bodySmall)
-                                      else if (!p.inStock)
-                                        Text(context.tr(T.prodOutOfStock), style: Theme.of(context).textTheme.bodySmall),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
+                    for (final p in data.results) SizedBox(width: 160, child: ProductCard(session: session, row: p)),
                   ],
                 ),
         ),
@@ -139,7 +108,10 @@ class PublicProductScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final language = context.appLanguage.code;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr(T.productsTitle))),
+      appBar: AppBar(
+        title: Text(context.tr(T.productsTitle)),
+        actions: [FavoriteButton(session: session, productId: id)],
+      ),
       body: SafeArea(
         top: false,
         child: PageBody(

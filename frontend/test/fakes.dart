@@ -91,6 +91,7 @@ Future<http.Response> guestServer(http.Request request) async {
       ]),
     );
   }
+  if (request.url.path == '/api/products/' || request.url.path == '/api/shops/') return json(page([]));
   throw StateError('unexpected request ${request.url}');
 }
 

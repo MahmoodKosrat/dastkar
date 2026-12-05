@@ -167,7 +167,7 @@ void main() {
       final session = await fakeSession(guestServer);
       await pumpApp(tester, session);
       await tapText(tester, 'Browse as guest');
-      expect(find.text('Coming soon'), findsOneWidget);
+      expect(find.text('The marketplace is getting ready'), findsOneWidget); // no products or shops yet
       // The tiles are whatever the server says guests may see.
       expect(find.text('Homemade Food'), findsOneWidget);
       expect(find.text('Art'), findsOneWidget);
@@ -316,6 +316,7 @@ void main() {
       phone(tester);
       final sent = <String>[];
       final session = await fakeSession((r) async {
+        if (r.url.path == '/api/products/' || r.url.path == '/api/shops/') return json(page([]));
         if (r.url.path.startsWith('/api/catalog/') ||
             r.url.path.startsWith('/api/artisans/')) {
           return json({'results': []});

@@ -12,6 +12,7 @@ from accounts.permissions import IsCustomer
 from accounts.serializers import StrictSerializer
 from accounts.views import Pagination
 from dastkar.images import clean_image, reject
+from dastkar.search import search_q
 
 from . import serializers as s, shop
 from .models import BusinessProfile
@@ -141,8 +142,9 @@ class PublicShopListView(APIView):
     def get(self, request):
         q = request.query_params
         rows = shop.public_profiles()
-        if q.get("search", "").strip():
-            rows = rows.filter(business_name__icontains=q["search"].strip())
+        text = search_q(q.get("search"), ["business_name", "description", "bio"])
+        if text is not None:
+            rows = rows.filter(text)
         if q.get("city", "").strip():
             rows = rows.filter(Q(city__icontains=q["city"].strip()) | Q(district__icontains=q["city"].strip()))
         for param, lookup in (("specialty", "subcategory_id"), ("category", "subcategory__category_id")):

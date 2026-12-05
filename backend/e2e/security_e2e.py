@@ -190,6 +190,23 @@ for action in ("publish", "hide", "archive", "duplicate"):
 check("Artisan edit on a removed product", call("PATCH", f"artisans/products/{pid}/", {"title": "again"}, ap_token)[0], 400)
 check("Artisan still reads the reason", call("GET", f"artisans/products/{pid}/", None, ap_token)[1]["removed_reason"], "E2E removal")
 check("shop products are public", call("GET", "shops/e2e-clay/products/")[0], 200)
+
+# Phase 5: discovery and favorites.
+check("guest product search", call("GET", "products/?search=bowl")[0], 200)
+check("bad price range", call("GET", "products/?min_price=9&max_price=1")[0], 400)
+check("bad sort", call("GET", "products/?sort=rating")[0], 400)
+check("attribute filter without a category", call("GET", "products/?attr=1:true")[0], 400)
+check("removed product is not discoverable", pid in [p["id"] for p in call("GET", "products/")[1]["results"]], False)
+check("guest favorites list", call("GET", "favorites/products/")[0], 401)
+check("guest save", call("PUT", f"favorites/products/{pid}/")[0], 401)
+check("admin save", call("PUT", f"favorites/products/{pid}/", None, a_token)[0], 403)
+check("customer cannot save a removed product", call("PUT", f"favorites/products/{pid}/", None, c_token)[0], 404)
+check("customer cannot save an unknown shop", call("PUT", "favorites/shops/nope/", None, c_token)[0], 404)
+check("customer saves the shop", call("PUT", "favorites/shops/e2e-clay/", None, c_token)[0], 200)
+check("customer saves the shop twice", call("PUT", "favorites/shops/e2e-clay/", None, c_token)[0], 200)
+check("one saved shop", call("GET", "favorites/shops/", None, c_token)[1]["count"], 1)
+check("another account sees none", call("GET", "favorites/shops/", None, r_token)[0], 403)
+check("customer removes the shop", call("DELETE", "favorites/shops/e2e-clay/", None, c_token)[0], 204)
 check("restore twice", call("DELETE", restriction, None, a_token)[0], 400)
 check("Artisan role cannot be added through application data", call("PATCH", "artisans/application/", {"is_artisan": True}, ap_token)[0] in (400, 404), True)
 

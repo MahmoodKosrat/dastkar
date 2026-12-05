@@ -12,7 +12,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'artisan_apply.dart';
-import 'shop.dart';
+import 'marketplace.dart';
 
 void _open(BuildContext context, Widget screen) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -128,27 +128,7 @@ class GuestHomeScreen extends StatelessWidget {
               Text(context.tr(T.guestTitle), style: styles.headlineMedium),
             ],
           ),
-          FeatureCard(
-            title: context.tr(T.marketSoon),
-            text: context.tr(T.marketSoonGuest),
-            badge: Tag(
-              context.tr(T.comingSoon),
-              tone: Tone.saffron,
-              icon: Icons.schedule,
-            ),
-          ),
-          InfoCard(
-            icon: Icons.storefront_outlined,
-            title: context.tr(T.shopDirectory),
-            text: context.tr(T.shopDirectorySub),
-            onTap: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(builder: (_) => ShopDirectoryScreen(session: session)),
-            ),
-          ),
-          CategoryGrid(
-            api: session.api,
-            heading: context.tr(T.categories),
-          ),
+          MarketplaceSection(session: session),
           InfoCard(
             icon: Icons.storefront_outlined,
             tone: Tone.saffron,

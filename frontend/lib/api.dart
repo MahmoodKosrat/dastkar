@@ -373,7 +373,7 @@ class ApiClient {
     String city = '',
     int? specialty,
     int page = 1,
-  }) async => Paged.fromJson(
+  }) async => _paged(
     await _send(
       'GET',
       'shops/',
@@ -455,6 +455,60 @@ class ApiClient {
       throw const ApiError('server_error');
     }
   }
+
+  // --- Marketplace --------------------------------------------------------------
+
+  /// A malformed answer is a server error, like for the other parsed responses.
+  Paged<R> _paged<R>(Map<String, dynamic> json, R Function(Map<String, dynamic>) item) {
+    try {
+      return Paged.fromJson(json, item);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  Future<Paged<ProductRow>> products(ProductFilters filters, String language, {int page = 1, int pageSize = 20}) async =>
+      _paged(
+        await _send('GET', 'products/', auth: false, query: filters.query(language, page, pageSize)),
+        ProductRow.fromJson,
+      );
+
+  Future<List<FilterDef>> productFilters(int? category, int? subcategory, String language) async {
+    final json = await _send(
+      'GET',
+      'products/filters/',
+      auth: false,
+      query: {
+        'lang': language,
+        if (subcategory != null) 'subcategory': '$subcategory' else if (category != null) 'category': '$category',
+      },
+    );
+    return [for (final d in json['attributes'] as List<dynamic>) FilterDef.fromJson(d as Map<String, dynamic>)];
+  }
+
+  Future<({Set<int> products, Set<String> shops})> favoriteIds() async {
+    final json = await _send('GET', 'favorites/ids/');
+    return (
+      products: {for (final id in json['products'] as List<dynamic>) id as int},
+      shops: {for (final slug in json['shops'] as List<dynamic>) slug as String},
+    );
+  }
+
+  Future<Paged<SavedProduct>> savedProducts(String language, {int page = 1}) async => _paged(
+    await _send('GET', 'favorites/products/', query: {'lang': language, if (page > 1) 'page': '$page'}),
+    SavedProduct.fromJson,
+  );
+
+  Future<Paged<SavedShop>> savedShops({int page = 1}) async => _paged(
+    await _send('GET', 'favorites/shops/', query: {if (page > 1) 'page': '$page'}),
+    SavedShop.fromJson,
+  );
+
+  Future<void> setFavoriteProduct(int id, bool saved) =>
+      _send(saved ? 'PUT' : 'DELETE', 'favorites/products/$id/');
+
+  Future<void> setFavoriteShop(String slug, bool saved) =>
+      _send(saved ? 'PUT' : 'DELETE', 'favorites/shops/$slug/');
 
   // --- Super Admin: attributes and products -------------------------------------------
 
@@ -681,7 +735,7 @@ class ApiClient {
     String method,
     String path, {
     Map<String, Object?>? body,
-    Map<String, String>? query,
+    Map<String, Object>? query,
     ({List<int> bytes, String name})? upload,
     Map<String, String>? fields,
     bool auth = true,

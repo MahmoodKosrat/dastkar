@@ -591,7 +591,7 @@ void main() {
       await tapText(tester, 'Browse as guest');
       expect(tester.takeException(), isNull);
       expect(find.text('Categories'), findsNothing); // no dangling heading
-      expect(find.text('Coming soon'), findsOneWidget);
+      expect(find.text('Try again'), findsWidgets); // the market section offers a retry
     });
   });
 
