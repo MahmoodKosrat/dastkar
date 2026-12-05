@@ -1,0 +1,125 @@
+"""Builds a representative temporary marketplace and measures query counts and timings.
+
+Only for a disposable database: `scripts/demo-env.sh probe <suffix>` runs the guard first, and
+this file runs it again when imported. Usage (through the script): python e2e/perf_probe.py [shops] [products_per_shop]
+"""
+
+import os
+import random
+import statistics
+import sys
+import time
+
+sys.path.insert(0, os.getcwd())
+import e2e.require_disposable  # noqa: E402,F401  (exits unless the connected database is dastkar_demo_*)
+
+from django.db import connection  # noqa: E402
+from django.utils import timezone  # noqa: E402
+from rest_framework.test import APIClient  # noqa: E402
+
+from accounts.models import User  # noqa: E402
+from artisans.models import Application, ApprovedSpecialty, BusinessProfile, Product, ProductAttributeValue, ProductImage  # noqa: E402
+from catalog.models import AttributeDefinition, AttributeOption, Category, Subcategory  # noqa: E402
+from marketplace.models import FavoriteProduct, FavoriteShop  # noqa: E402
+
+SHOPS = int(sys.argv[1]) if len(sys.argv) > 1 else 60
+PER_SHOP = int(sys.argv[2]) if len(sys.argv) > 2 else 50
+random.seed(7)
+now = timezone.now()
+boss = User.objects.filter(is_superuser=True).first()
+cats = list(Category.objects.filter(is_active=True, archived_at=None))
+subs = list(Subcategory.objects.filter(is_active=True, archived_at=None, category__in=cats))
+category = cats[0]
+color = AttributeDefinition.objects.create(category=category, key="probe_color", type="single", label_en="Color", label_ckb="a", label_ar="b", is_active=True)
+options = [AttributeOption.objects.create(definition=color, key=k, label_en=k.title(), label_ckb="a", label_ar="b") for k in ("blue", "red", "green", "black")]
+width = AttributeDefinition.objects.create(category=category, key="probe_width", type="measurement", unit="cm", label_en="Width", label_ckb="a", label_ar="b", is_active=True, min_value=1, max_value=200)
+words = ["bowl", "candle", "cake", "scarf", "basket", "vase", "plate", "ring", "rug", "jar", "کاسە", "وعاء"]
+
+started = time.perf_counter()
+users = User.objects.bulk_create([
+    User(email=f"probe{i}@example.test", full_name=f"Probe {i}", phone_number=f"+96475{i + 100:08d}", is_artisan=True, password="!") for i in range(SHOPS)
+])
+apps = Application.objects.bulk_create([Application(user=u, status="approved", business_name=f"Probe shop {i}", slug=f"probe-{i}") for i, u in enumerate(users)])
+profiles = BusinessProfile.objects.bulk_create([
+    BusinessProfile(
+        user=u, application=a, slug=f"probe-{i}", business_name=f"Probe shop {i}", description="d", operates_from="home",
+        city=random.choice(["Erbil", "Duhok", "Sulaymaniyah"]), district="D", public_phone="07501234567",
+        public_phone_consent_version="v", public_phone_consent_at=now, approved_at=now,
+    ) for i, (u, a) in enumerate(zip(users, apps))
+])
+for p in profiles:
+    for sub in random.sample(subs, 3) + [s for s in subs if s.category_id == category.pk][:2]:
+        ApprovedSpecialty.objects.get_or_create(profile=p, subcategory=sub, defaults={"approved_by": boss, "source": "application"})
+specialties = {p.pk: list(ApprovedSpecialty.objects.filter(profile=p).values_list("subcategory_id", flat=True)) for p in profiles}
+rows = []
+for p in profiles:
+    for n in range(PER_SHOP):
+        price = random.randrange(2, 400) * 500
+        rows.append(Product(
+            profile=p, subcategory_id=random.choice(specialties[p.pk]), title=f"{random.choice(words)} {random.choice(words)} {n}", description="Hand made " + random.choice(words),
+            status=random.choices(["published", "hidden", "draft"], [85, 10, 5])[0], price_iqd=price, discount_price_iqd=price // 2 if random.random() < 0.2 else None,
+            stock_quantity=random.randrange(0, 9), published_at=now - timezone.timedelta(minutes=random.randrange(100000)),
+        ))
+Product.objects.bulk_create(rows, batch_size=1000)
+products = list(Product.objects.filter(profile__in=profiles))
+ProductImage.objects.bulk_create([ProductImage(product=p, image=f"probe/{p.pk}.jpg", is_cover=True) for p in products], batch_size=1000)
+in_cat = [p for p in products if p.subcategory.category_id == category.pk]
+values = []
+for p in in_cat:
+    values.append(ProductAttributeValue(product=p, definition=width, number_value=random.randrange(5, 150)))
+ProductAttributeValue.objects.bulk_create(values)
+for p in in_cat:
+    row = ProductAttributeValue.objects.create(product=p, definition=color)
+    row.options.set([random.choice(options)])
+customers = User.objects.bulk_create([User(email=f"pc{i}@example.test", full_name=f"C {i}", phone_number=f"+96477{i:08d}", password="!") for i in range(20)])
+FavoriteProduct.objects.bulk_create([FavoriteProduct(user=random.choice(customers), product=p) for p in random.sample(products, 200)], ignore_conflicts=True)
+FavoriteShop.objects.bulk_create([FavoriteShop(user=random.choice(customers), profile=p) for p in random.sample(profiles, 30)], ignore_conflicts=True)
+built = time.perf_counter() - started
+
+public = Product.objects.filter(status="published").count()
+print(f"dataset: {len(users)} shops, {len(products)} products ({public} published), {len(in_cat)} with attributes in '{category.name_en}', "
+      f"{FavoriteProduct.objects.count()} favorites; built in {built:.1f}s; PostgreSQL server version number {connection.pg_version}")
+
+class Counter:
+    n = 0
+
+    def __call__(self, execute, sql, params, many, context):
+        self.n += 1
+        return execute(sql, params, many, context)
+
+
+anon, admin = APIClient(HTTP_HOST="127.0.0.1"), APIClient(HTTP_HOST="127.0.0.1")
+admin.force_authenticate(boss)
+reviewer = APIClient(HTTP_HOST="127.0.0.1")
+reviewer.force_authenticate(boss)
+opt = options[0].pk
+cases = [
+    ("public list, newest", anon, "/api/products/"),
+    ("public list, page 20 of 20", anon, "/api/products/?page=20&page_size=20"),
+    ("search 'bowl' (Latin)", anon, "/api/products/?search=bowl"),
+    ("search 'کاسە' (Kurdish)", anon, "/api/products/?search=%DA%A9%D8%A7%D8%B3%DB%95"),
+    ("search 2 words", anon, "/api/products/?search=bowl+vase"),
+    ("price sort asc", anon, "/api/products/?sort=price_asc"),
+    ("price range + sort desc", anon, "/api/products/?min_price=20000&max_price=80000&sort=price_desc"),
+    ("category + city + available", anon, f"/api/products/?category={category.pk}&city=erbil&available=true"),
+    ("attribute: option + width range", anon, f"/api/products/?category={category.pk}&attr={color.pk}:{opt}&attr={width.pk}:20~100"),
+    ("filter schema", anon, f"/api/products/filters/?category={category.pk}"),
+    ("shops directory", anon, "/api/shops/"),
+    ("shop products", anon, "/api/shops/probe-3/products/"),
+    ("admin shop list", reviewer, "/api/admin/artisans/profiles/"),
+    ("admin shop list, state=open", reviewer, "/api/admin/artisans/profiles/?state=open&page_size=100"),
+    ("admin product list", admin, "/api/admin/artisans/products/"),
+    ("admin overview", admin, "/api/admin/overview/"),
+    ("audit list", admin, "/api/admin/audit-logs/"),
+]
+print("| request | status | queries | median ms | max ms |\n|---|---|---|---|---|")
+for name, client, url in cases:
+    times, count = [], 0
+    for _ in range(7):
+        counter = Counter()
+        with connection.execute_wrapper(counter):
+            t = time.perf_counter()
+            r = client.get(url)
+            times.append((time.perf_counter() - t) * 1000)
+        count = counter.n
+    print(f"| {name} | {r.status_code} | {count} | {statistics.median(times):.0f} | {max(times):.0f} |")

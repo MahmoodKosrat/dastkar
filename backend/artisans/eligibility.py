@@ -28,10 +28,12 @@ class Eligibility:
     reasons: list = field(default_factory=list)  # codes; empty when eligible
 
 
-def publishing_eligibility(user, subcategory=None):
+def publishing_eligibility(user, subcategory=None, specialties=None):
     """Can `user` publish (in `subcategory`, or anywhere if None)? Checks the active
     account, the Artisan role, an approved business profile, an approved specialty
-    whose subcategory and category are both active, and no selling restriction."""
+    whose subcategory and category are both active, and no selling restriction.
+    `specialties` may pass the profile's already loaded `ApprovedSpecialty` rows (with
+    `subcategory__category` loaded) so a list of shops needs no query per row; the rules are the same."""
     reasons = []
     if not user.is_active:
         reasons.append("inactive_account")
@@ -46,9 +48,12 @@ def publishing_eligibility(user, subcategory=None):
     else:
         if profile.restricted_at:
             reasons.append("selling_restricted")
-        rows = ApprovedSpecialty.objects.filter(profile=profile).select_related(
-            "subcategory__category"
-        )
+        if specialties is not None and subcategory is None:
+            rows = list(specialties)
+        else:
+            rows = ApprovedSpecialty.objects.filter(profile=profile).select_related(
+                "subcategory__category"
+            )
         if subcategory is not None:
             rows = rows.filter(subcategory=subcategory)
             if not rows.exists():

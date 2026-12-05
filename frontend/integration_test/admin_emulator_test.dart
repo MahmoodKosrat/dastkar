@@ -55,6 +55,7 @@ void main() {
     });
     final artisan = (reg as Map<String, dynamic>)['access'] as String;
     final root = await login('root@example.test');
+    await call('PATCH', 'auth/me/', token: root, body: {'preferred_language': 'en'}); // other tests may have changed it
     final (_, cats) = await call('GET', 'catalog/categories/');
     final crafts = ((cats as Map<String, dynamic>)['results'] as List<dynamic>).firstWhere((c) => (c as Map<String, dynamic>)['name'] == 'Handmade Crafts') as Map<String, dynamic>;
     final (_, detail) = await call('GET', 'catalog/categories/${crafts['id']}/');

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -35,6 +35,13 @@ def fail(field, code, message):
 
 
 # --- Who is public --------------------------------------------------------------------
+
+
+def with_specialties(rows):
+    """Loads the approved specialties of every shop in `rows` in one extra query (see `public_list_item`)."""
+    return rows.prefetch_related(
+        Prefetch("specialties", queryset=ApprovedSpecialty.objects.select_related("subcategory__category"), to_attr="loaded_specialties")
+    )
 
 
 def public_profiles():
@@ -92,6 +99,26 @@ def shop_state(profile, now=None):
     }  # fmt: skip
 
 
+def state_q(state, now=None):
+    """The database form of `shop_state(profile)["state"] == state`, so a list can filter and
+    paginate in SQL. A restriction wins; a vacation counts only between its dates (inclusive,
+    an open end means no limit); anything else that is not closed is open."""
+    today = _local(now).date()
+    restricted = Q(restricted_at__isnull=False)
+    vacation = (
+        Q(availability="vacation")
+        & (Q(vacation_start__isnull=True) | Q(vacation_start__lte=today))
+        & (Q(vacation_end__isnull=True) | Q(vacation_end__gte=today))
+    )
+    closed = Q(availability="closed")
+    return {
+        "restricted": restricted,
+        "vacation": ~restricted & vacation,
+        "temporarily_closed": ~restricted & ~vacation & closed,
+        "open": ~restricted & ~vacation & ~closed,
+    }[state]
+
+
 def can_accept_orders(profile, now=None):
     """For the ordering phase: eligible to publish and open (not closed, away or restricted)."""
     return publishing_eligibility(profile.user).eligible and shop_state(profile, now)["accepting_orders"]
@@ -108,11 +135,14 @@ def _names(obj):
     return {"en": obj.name_en, "ckb": obj.name_ckb, "ar": obj.name_ar}
 
 
-def _specialties(profile):
+def _specialties(profile, rows=None):
+    """The available approved specialties; `rows` are the profile's loaded `ApprovedSpecialty`
+    (with `subcategory__category`) when the caller already has them."""
+    rows = profile.specialties.select_related("subcategory__category") if rows is None else rows
     return [
         {"subcategory": r.subcategory_id, "category": r.subcategory.category_id,
          "names": _names(r.subcategory), "category_names": _names(r.subcategory.category)}
-        for r in profile.specialties.select_related("subcategory__category")
+        for r in rows
         if specialty_available(r)
     ]  # fmt: skip
 
@@ -129,7 +159,7 @@ def _images(profile, request, published_only=True):
 
 
 def public_list_item(profile, request):
-    subs = _specialties(profile)
+    subs = _specialties(profile, getattr(profile, "loaded_specialties", None))  # a list prefetches them: no query per shop
     return {
         "slug": profile.slug, "business_name": profile.business_name, "logo": _url(request, profile.logo),
         "city": profile.city, "district": profile.district,

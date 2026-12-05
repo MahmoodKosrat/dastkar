@@ -1,6 +1,6 @@
 """Shop API: the owner's management endpoints, the public shops and the reviewers' view."""
 
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import ErrorDetail
@@ -144,7 +144,7 @@ class PublicShopListView(APIView):
 
     def get(self, request):
         q = request.query_params
-        rows = shop.public_profiles()
+        rows = shop.with_specialties(shop.public_profiles())
         text = search_q(q.get("search"), ["business_name", "description", "bio"])
         if text is not None:
             rows = rows.filter(text)
@@ -185,6 +185,11 @@ class PublicPortfolioView(APIView):
 # --- Reviewers ------------------------------------------------------------------------
 
 
+def _eligibility(profile):
+    profile.user.business_profile = profile  # already loaded: no query for the reverse relation
+    return publishing_eligibility(profile.user, specialties=profile.loaded_specialties)
+
+
 class AdminProfileListView(APIView):
     """Approved shops for reviewers: filters `search`, `restricted`, `public` (true or false),
     `state` (open, temporarily_closed, vacation, restricted) and `category` or `specialty`
@@ -194,7 +199,9 @@ class AdminProfileListView(APIView):
 
     def get(self, request):
         q = request.query_params
-        rows = BusinessProfile.objects.select_related("user").annotate(
+        rows = BusinessProfile.objects.select_related("user").prefetch_related(
+            Prefetch("specialties", queryset=shop.ApprovedSpecialty.objects.select_related("subcategory__category"), to_attr="loaded_specialties")
+        ).annotate(
             product_total=Count("products", distinct=True),
             product_published=Count("products", filter=Q(products__status="published"), distinct=True),
         )
@@ -216,9 +223,9 @@ class AdminProfileListView(APIView):
         if state and state not in ("open", "temporarily_closed", "vacation", "restricted"):
             raise serializers.ValidationError({"state": [ErrorDetail("Unknown state.", code="invalid")]})
         paginator = Pagination()
+        if state:
+            rows = rows.filter(shop.state_q(state))  # SQL, so counts and pages are exact
         ordered = rows.distinct().order_by("business_name", "id")
-        if state:  # the state is computed (vacation dates), so it is filtered on the ids of the matching shops
-            ordered = ordered.filter(pk__in=[p.pk for p in rows.distinct() if shop.shop_state(p)["state"] == state])
         page = paginator.paginate_queryset(ordered, request, view=self)
         public = set(shop.public_profiles().filter(pk__in=[p.pk for p in page]).values_list("pk", flat=True))
         visible_products = dict(
@@ -231,8 +238,8 @@ class AdminProfileListView(APIView):
                  "approved_at": p.approved_at, "city": p.city, "district": p.district,
                  "state": shop.shop_state(p)["state"], "publicly_visible": p.pk in public,
                  "restricted": bool(p.restricted_at),
-                 "eligible_to_publish": (e := publishing_eligibility(p.user)).eligible, "ineligible_reasons": e.reasons,
-                 "specialties": [r["names"]["en"] for r in shop._specialties(p)],
+                 "eligible_to_publish": (e := _eligibility(p)).eligible, "ineligible_reasons": e.reasons,
+                 "specialties": [r["names"]["en"] for r in shop._specialties(p, p.loaded_specialties)],
                  "products": {"total": p.product_total, "published": p.product_published, "publicly_visible": visible_products.get(p.pk, 0)}}
                 for p in page
             ]

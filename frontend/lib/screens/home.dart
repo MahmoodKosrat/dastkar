@@ -64,7 +64,9 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   @override
   void dispose() {
-    widget.session.notice = null; // the welcome message is shown once
+    // The welcome message is shown once. A notice set because the session ended (status already
+    // signed out) belongs to the next screen and must stay.
+    if (widget.session.status == SessionStatus.signedIn) widget.session.notice = null;
     super.dispose();
   }
 

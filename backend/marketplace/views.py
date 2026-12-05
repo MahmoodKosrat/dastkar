@@ -11,7 +11,7 @@ from accounts.views import Pagination
 from artisans.models import Product
 from artisans.product_views import PublicView
 from artisans.products import public_products
-from artisans.shop import public_list_item as shop_item, public_profiles
+from artisans.shop import public_list_item as shop_item, public_profiles, with_specialties
 
 from . import discovery
 from .models import FavoriteProduct, FavoriteShop
@@ -91,7 +91,7 @@ class FavoriteProductView(FavoritesView):
 class FavoriteShopsView(FavoritesView):
     def get(self, request):
         paginator, page = _page(request, self, FavoriteShop.objects.filter(user=request.user).order_by("-created_at", "-id"))
-        live = {p.pk: p for p in public_profiles().filter(pk__in=[f.profile_id for f in page])}
+        live = {p.pk: p for p in with_specialties(public_profiles().filter(pk__in=[f.profile_id for f in page]))}
         slugs = dict(FavoriteShop.objects.filter(pk__in=[f.pk for f in page]).values_list("pk", "profile__slug"))
         return paginator.get_paginated_response([
             {"available": True, "saved_at": f.created_at, **shop_item(live[f.profile_id], request)}

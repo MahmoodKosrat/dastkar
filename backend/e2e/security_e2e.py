@@ -210,6 +210,16 @@ check("customer removes the shop", call("DELETE", "favorites/shops/e2e-clay/", N
 check("restore twice", call("DELETE", restriction, None, a_token)[0], 400)
 check("Artisan role cannot be added through application data", call("PATCH", "artisans/application/", {"is_artisan": True}, ap_token)[0] in (400, 404), True)
 
+# Phase 7: review additions.
+check("garbage token", call("GET", "auth/me/", None, "garbage")[0], 401)
+check("page size is capped", len(call("GET", "products/?page_size=100000")[1]["results"]) <= 100, True)
+check("forged shop slug", call("PATCH", "artisans/shop/", {"slug": "stolen"}, ap_token)[0], 400)
+check("forged restriction on the shop", call("PATCH", "artisans/shop/", {"restricted_at": None}, ap_token)[0], 400)
+status, audit = call("GET", "admin/audit-logs/?page_size=100", None, r_token)
+check("audit shows no picture paths", all(isinstance(v, bool) for e in audit["results"] for v in e["changes"].get("image", [])), True)
+check("audit shows no secret keys", any(k for e in audit["results"] for k in e["changes"] if k in ("password", "token", "refresh", "access")), False)
+check("audit scrub keeps moderation reasons", any(e["changes"].get("reason") == "E2E removal" for e in audit["results"]), True)
+
 # Phase 6: the control center.
 check("overview for a guest", call("GET", "admin/overview/")[0], 401)
 check("overview for a customer", call("GET", "admin/overview/", None, c_token)[0], 403)

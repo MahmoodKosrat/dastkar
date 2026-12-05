@@ -486,3 +486,79 @@ Backend tests cover: overview permissions (guest 401; Customer, Artisan, Driver,
 **Not tested:** Kurdish and Arabic on the emulator, a physical phone, iOS, large data volumes (the overview does a handful of aggregates and the shops list runs the eligibility check per page row, 25 rows; not measured), the shops list filter `state` on large tables (it evaluates the computed state in Python), the catalog and attribute screens beyond their existing tests.
 
 **Cleanup:** the disposable database `dastkar_demo_p6` was dropped through `scripts/demo-env.sh down`; the guard checked the connected database before every step; the real database was not touched (attribute option hash unchanged, 0 products, 3 accounts).
+
+## Phase 7: Marketplace integration and security review (5 December 2026)
+
+Environment: Windows 11, Intel i7-11800H, 15.7 GB RAM, PostgreSQL 17 in Docker on the same machine, Django development server code path (in-process test client), Python 3.14, Flutter 3.50.1, Android emulator `Medium_Phone_API_37.0`. Measurements are from a single machine and are indications, not capacity figures.
+
+### Final results (final code)
+
+| Run | Result |
+|---|---|
+| Django `manage.py test` (full) | **394 passed** in 542 s (baseline 371; 23 new: `marketplace/test_security.py`) |
+| `manage.py check`, `makemigrations --check` | No issues, no changes (**no migration** in this phase) |
+| Flutter `analyze`, `test` | No issues; **211 passed, 2 skipped** (baseline 210; 1 new) |
+| `e2e/security_e2e.py` (disposable `dastkar_demo_p7b`) | **194 of 194** (baseline 187; 7 new) |
+| `e2e/integrity.sql` | 9 PASS, 0 FAIL |
+| Live API and live UI suites | Passed |
+| Emulator `crossrole_i18n_test.dart` | **Passed** twice (before and after a test-order edit): Kurdish and Arabic guest browsing, right-to-left direction, search with the translated empty state, filter sheet with a price ceiling and clear-all, guest prompt, refused sign-in with the translated error, Customer sign-in, session ended by suspension with its translated notice, the Super Admin overview and shops list in the same language |
+| Emulator `admin_emulator_test.dart` | **Passed** (rerun because the audit and shops code changed) |
+
+Not rerun on this code: the Phase 5 emulator test `marketplace_emulator_test.dart` (nothing it exercises changed except the public shop directory query, covered by the unit tests below).
+
+### Findings and corrections
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 1 | Low to medium | The audit API passed `changes` through a key-name deny list. Category and subcategory entries carry `image: [old, new]` with the **storage name** of the picture, and any new key would have been shown by default. Only the Super Admin could read it. | **Fixed.** `accounts/audit_safe.py` builds the output from an explicit allowlist of the structures the application writes: pictures become `[is set, is set]`, `permissions` keep only `manage_*` codes, nested objects and unknown keys are dropped, text that looks like a path is hidden (moderation reasons are kept), lengths are capped. Historical rows are untouched; unknown keys in them are simply not shown |
+| 2 | Low | When a session ended (suspended account) while a Customer was on the home screen, the "your session ended" notice never appeared: `CustomerHome` cleared the one-time notice when it was disposed, after the sign-out had set the new one. Found on the emulator. | **Fixed** (clears only while signed in). Widget test added |
+| 3 | Low (performance) | The public shop directory and the saved-shops list ran one query per shop (27 queries for 25 shops). | **Fixed**: 3 queries; regression test |
+| 4 | Low (performance) | The administrative shop list ran the eligibility check and specialty queries per row, and the `state` filter evaluated every matching shop in Python. | **Fixed**: 5 queries regardless of page size (`publishing_eligibility` accepts the already loaded specialties, same rules); `state` is now an exact SQL filter (`shop.state_q`) verified against `shop_state` on every vacation boundary, with restriction precedence, and by multi-page tests |
+| 5 | None | Attack cases found **no vulnerability**: expired, garbage and wrongly signed tokens; a rival Artisan reaching another's product, pictures or actions; forged ownership and role fields on shop and account writes; unapproved specialties at creation and by editing; known picture URLs after hide, archive, restriction, category deactivation and removal; an Admin escalating or touching the Super Admin; hostile page sizes. Existing coverage already protects private application pictures, favorites isolation, archived attribute options and the lock order | Verified |
+
+### Integrated workflow (one test through the API only)
+
+Registration, application with two specialties, partial approval, specialty request and expansion, shop set-up, dynamic product with a required choice attribute, picture and publish, guest discovery, exact-option filtering, discounted-price filter, Customer favorites, closed shop and unavailable product (still visible, flagged), restriction (everything hidden, favorites become placeholders, creation refused), restoration (favorites return), category deactivation and restoration, a new required attribute and an archived attribute after publication (no unpublishing, archived value hidden), removal, restore-as-hidden, republish blocked until the new required value exists, audit entries once each with reasons, notifications, and the overview statistics at each step.
+
+### Concurrency (separate PostgreSQL connections)
+
+New: publish against a selling restriction (3 rounds; never public while restricted), removal against an edit (3 rounds; always ends removed, one audit entry), cover selection against deleting that picture (exactly one cover remains), suspension against a role change (both applied, both audited). Already covered earlier and not repeated: schema change against publish, picture limit, simultaneous favorites, concurrent approvals.
+
+### Performance (temporary data, `scripts/demo-env.sh probe`)
+
+Dataset 2: 150 shops, 15,000 products (12,734 published), 7,230 with a choice and a measurement attribute, 200 saved products. Seven runs each, in-process, medians; dataset 1 (60 shops, 3,000 products) in brackets.
+
+| Request | Queries | Median ms (small set) |
+|---|---|---|
+| Public list, newest | 3 | 131 (36) |
+| Public list, page 20 | 3 | 135 (35) |
+| Search, one word (Latin) | 3 | 329 (77) |
+| Search, Kurdish word | 3 | 340 (78) |
+| Search, two words | 3 | 337 (80) |
+| Effective-price sort | 3 | 141 (33) |
+| Price range and sort | 3 | 56 (23) |
+| Category, city, available | 4 | 36 (21) |
+| Attribute filter (option and range) | 6 | 71 (32) |
+| Filter schema | 3 | 4 |
+| Public shop directory | 3 (was 27) | 16 (was 53) |
+| One shop's products | 4 | 19 |
+| Admin shop list / with `state` | 5 / 5 | 61 / 114 (31 / 45) |
+| Admin product list | 3 | 38 |
+| Overview aggregation | 13 | 66 (27) |
+| Audit list | 2 | 4 |
+
+Search time grows with the table (substring scan, no index). No change was made beyond the fixes above.
+
+### Unresolved risks and untested areas
+
+| Severity | Item |
+|---|---|
+| Medium | Search is a substring scan: about 0.33 s at 15,000 products, linear growth. Before tens of thousands of products add `pg_trgm` GIN indexes (title, description, shop name) or PostgreSQL full-text search |
+| Low | Login and registration rate-limit counters are per process; `DEBUG` is on, no HTTPS, the app connects as the PostgreSQL bootstrap user (all known, Phase 13) |
+| Low | The overview does 13 aggregates per call; fine now, cache or materialise only if it becomes slow |
+| Low | Favorites ids are capped at 2000 per kind; the audit allowlist hides keys of future entries until they are listed in `audit_safe.py` (intended) |
+| Untested | Network loss and a restarting server on the emulator (covered only by widget tests), a physical phone, iOS, many concurrent users, multi-process deployment, backup restore of media, Kurdish and Arabic on forms outside the marketplace and admin paths exercised above |
+
+This review does not show that the system is ready for production or for the graduation evaluation; ordering, payments, delivery, reviews and deployment hardening do not exist yet.
+
+**Cleanup:** all disposable databases (`dastkar_demo_p7`, `p7b`) were dropped through the guarded script; temporary media stayed in scratch folders; the real database was not touched (attribute option hash unchanged, 0 products, 3 accounts, 42 migrations).

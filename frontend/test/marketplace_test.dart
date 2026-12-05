@@ -422,6 +422,19 @@ void main() {
     });
   });
 
+  group('session end', () {
+    testWidgets('a session that ends while a Customer is browsing leaves the explanation on the welcome screen', (tester) async {
+      phone(tester);
+      final session = await customer(Market(products: (r) => json(page([item(1, 'Blue bowl')]))));
+      await pumpApp(tester, session);
+      expect(find.text('Blue bowl'), findsOneWidget);
+      session.api.onSessionEnded!(); // what the client does when the server refuses the sign-in for good
+      await tester.pumpAndSettle();
+      expect(session.status, SessionStatus.signedOut);
+      expect(find.text(T.sessionEnded.en), findsOneWidget);
+    });
+  });
+
   group('languages', () {
     for (final language in ['ckb', 'ar']) {
       testWidgets('the marketplace draws right to left in $language', (tester) async {

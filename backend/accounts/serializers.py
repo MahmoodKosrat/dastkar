@@ -17,6 +17,7 @@ from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.state import token_backend
 
 from . import services
+from .audit_safe import safe_changes
 from .models import ADMIN_PERMISSIONS, AuditLog, User
 
 # Bounds the work one request can ask of the password hasher and validators.
@@ -226,9 +227,6 @@ class AdminCreateSerializer(RegisterSerializer):
             )
 
 
-_PRIVATE_KEY = re.compile(r"password|token|secret|credential_value|path|hash|file", re.I)
-
-
 class AuditAccountSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
@@ -254,10 +252,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        # Defence in depth: whatever a future entry stores, secrets and file paths are never shown.
-        data["changes"] = {
-            k: v for k, v in (data["changes"] or {}).items() if not _PRIVATE_KEY.search(k)
-        }
+        data["changes"] = safe_changes(data["changes"])  # explicit allowlist, see audit_safe.py
         return data
 
 

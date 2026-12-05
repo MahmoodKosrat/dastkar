@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete and owner-approved (5 December 2026).** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete and owner-approved (5 December 2026).** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -18,6 +18,17 @@
 | Operations | Verified backup script, restore and recovery guide, security review, GitHub guide | [docs/database-backup.md](docs/database-backup.md), [docs/database-security.md](docs/database-security.md), [docs/github.md](docs/github.md) |
 
 Not built at that point (later phases built some of these, see the sections below): shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+
+## Phase 7: Marketplace integration and security review (completed)
+
+Full report: [docs/testing-report.md](docs/testing-report.md#phase-7-marketplace-integration-and-security-review-5-december-2026). Approved by the owner on 5 December 2026. No migration, real database untouched.
+
+- **Corrections:** audit output is now an explicit allowlist (`accounts/audit_safe.py`; it showed picture storage names before); the lost "session ended" notice on the Customer home; N+1 queries in the public shop directory, saved shops and the administrative shop list; the shop `state` filter is exact SQL (`shop.state_q`).
+- **Added:** `marketplace/test_security.py` (attack cases, the whole lifecycle through the API, four race tests, query-count tests), `e2e/perf_probe.py` and `scripts/demo-env.sh probe`, emulator `crossrole_i18n_test.dart`, 7 security E2E checks.
+- **Results:** Django 394, Flutter 211 (2 skipped), security E2E 194, integrity 9 PASS, live suites and both emulator workflows passed.
+- **Performance (15,000 temporary products, one machine, in-process):** public list 131 ms, one-word search 329 ms, price sort 141 ms, attribute filter 71 ms, public shop directory 16 ms (27 queries before, 3 now), admin shop list 61 ms, overview 66 ms. Full table in the testing report.
+- **Production deployment requirements (not done, required before any real deployment):** `DEBUG` off; HTTPS with secure cookies and headers; least-privilege PostgreSQL roles instead of the bootstrap superuser (written and tested in [docs/database-security.md](docs/database-security.md), not applied); a shared rate-limit cache (the counters are per process) before running more than one server process. Also from Phase 13: media served by a web server, `private_media/` never served, backups of the database and both media folders.
+- **Open risks:** search is a substring scan (about 0.33 s at 15,000 products; add `pg_trgm` before much larger catalogues); network-loss behaviour was not exercised on the emulator; no physical device, iOS or multi-user load testing.
 
 ## Phase 6: Super Admin control center (completed)
 
