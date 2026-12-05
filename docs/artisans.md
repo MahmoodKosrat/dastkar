@@ -45,6 +45,61 @@ A reviewer with `manage_artisans` (or the Super Admin) can stop an approved Arti
 - Every change writes an audit entry (`selling_restricted` with the reason, `selling_restored`) and an in-app notice to the Artisan (`selling_restricted` with the reason, `selling_restored`); Artisan Studio shows the restriction and its reason. Nobody can restrict their own account.
 - App: the review screen of an approved application has a **Selling status** section (eligible or not and why, Restrict, Restore, history). Restricting asks for the reason in a dialog that says what will happen; restoring asks for confirmation.
 
+## The shop (Phase 3)
+
+A shop is the approved `BusinessProfile` plus its public pictures: no second model. Code: `artisans/shop.py` (rules, output, changes) and `shop_views.py`. Migration `artisans` 0002 only adds columns with defaults and the `ShopImage` table; existing rows are untouched.
+
+**Added to `BusinessProfile`:** `bio`, `logo`, `cover` (public, `MEDIA_ROOT/shops/`), `address_public` and `address_public_at`, `availability` (`open`, `closed`, `vacation`), `vacation_start`, `vacation_end`, `availability_message`, `working_hours`, `by_arrangement`, `service_areas`, `delivery_info`, `pickup_instructions`, `preparation_info`, `policies`. **`ShopImage`**: a public portfolio picture (`image`, `caption`, `position`, `is_published`). The slug is set at approval and never changes.
+
+### Owner API (`/api/artisans/shop/`, approved Artisans only)
+
+Requires an active, non-staff account with the Artisan role **and** an approved profile; a manually granted role without a profile gets 403 and keeps the onboarding path. A restricted Artisan may still edit (nothing becomes public, see below).
+
+| Method | Path | Does |
+|---|---|---|
+| GET, PATCH | `shop/` | the shop as its owner sees it (private address, consent record, completeness, counts, eligibility, which application pictures could be published); change any subset of the editable fields |
+| PUT, DELETE | `shop/logo/`, `shop/cover/` | multipart `image`; replacing or removing deletes the old file after commit |
+| POST | `shop/portfolio/` | multipart `image` and optional `caption`; at most `SHOP_PORTFOLIO_MAX_IMAGES` (default 12) |
+| PATCH, DELETE | `shop/portfolio/<id>/` | `caption`, `is_published` (hide or show); remove |
+| POST | `shop/portfolio/order/` | `{"ids": [...]}` every picture exactly once |
+| POST | `shop/publish-application-picture/` | `{"kind": "logo"\|"cover"\|"portfolio", "id", "confirm": true}`: an independent, re-encoded public copy of the Artisan's own application picture; without `confirm` it is refused; the private original and its application are untouched |
+
+Editable fields: `business_name`, `description`, `bio`, `years_experience`, `social_links`, `operates_from`, `city`, `district`, `address_detail`, `address_public` (+ `confirm_address_public`), `public_phone` (+ `accept_public_phone`), `offers_delivery`, `offers_pickup`, `accepts_custom_orders`, `service_areas`, `delivery_info`, `pickup_instructions`, `preparation_info`, `policies` (`preparation`, `custom`, `cancellation`, `returns`, `delivery`), `availability`, `vacation_start`, `vacation_end`, `availability_message`, `working_hours`, `by_arrangement`. Anything else (`slug`, `restricted_at`, `is_artisan`, `specialties`, status, approval dates) is refused with 400. Specialties change only through the specialty request workflow.
+
+Rules enforced by the server: changing the public phone needs `accept_public_phone` (error `consent_required`) and stores the consent version and time again; making the exact address public needs `confirm_address_public` and a non-empty address (`confirmation_required`, `required`); vacation end not before start (`end_before_start`) and not in the past (`date_in_past`); working hours as below. Every change runs in a transaction on the row-locked profile; image uploads are cleaned first, so a refused upload stores nothing, and a failed row save removes its file.
+
+### Public API (no sign-in; `/api/shops/`)
+
+| Path | Does |
+|---|---|
+| `GET /api/shops/` | paginated list: `slug`, `business_name`, `logo`, `city`, `district`, `state`, a few specialties. `search` (name), `city` (city or neighborhood), `specialty` (subcategory id), `category` |
+| `GET /api/shops/<slug>/` | the storefront |
+| `GET /api/shops/<slug>/portfolio/` | published pictures in order |
+
+**Who is public.** An active, non-staff account that still has the Artisan role, a profile with **no selling restriction**, and at least one approved specialty that is available now (subcategory and category active, not archived). Temporarily closed and vacation shops stay visible with their message. Restricted, suspended, deleted and role-less accounts, and shops whose specialties are all unavailable, return 404 everywhere (list, detail, portfolio); the owner and reviewers still see them with the reason. Filters count only available specialties.
+
+**What is public.** Names, logo and cover, description, bio, years, city and neighborhood, the public business phone (consented), social links, available specialties (three languages), published portfolio, working hours, availability, delivery and pickup options, service areas, delivery information, preparation time, policies, `path` (`/shops/<slug>`; no deep link is configured). **Never public:** the account email or personal phone, application records, notes, restriction reason, private pictures or their paths. The exact address and the pickup instructions appear only while `address_public` is on, because instructions can reveal a home address.
+
+### Availability
+
+`shop_state(profile, now)` returns `state` (`restricted`, `vacation`, `temporarily_closed`, `open`), the Artisan's `message`, `within_hours` and `accepting_orders` (true only when the state is `open`). A restriction always wins: the Artisan's setting is stored but cannot reopen the shop. Vacation is active between `vacation_start` and `vacation_end` (calendar days in `Asia/Baghdad`, both ends inclusive; open ended if blank); a future start shows as open with `vacation_scheduled`. Scheduled working hours never change the state: they only drive `within_hours`. **For the ordering phase:** call `shop.can_accept_orders(profile)` (eligible to publish **and** open), never the Artisan's setting.
+
+### Working hours
+
+`{"mon": [["09:00", "13:00"], ["16:00", "20:00"]], ...}` with keys `mon`..`sun`, `HH:MM`, at most three intervals a day, opening before closing within the day (no overnight), sorted and non-overlapping; a missing day is closed. `by_arrangement` replaces the schedule for appointment-only shops. No booking system exists.
+
+### Reviewers
+
+`GET /api/admin/artisans/profiles/` (paginated; `search`, `restricted=true|false`) and `GET /api/admin/artisans/profiles/<id>/` (private fields, eligibility, restriction history and the public preview, `null` when not public) for the Super Admin or an Admin with `manage_artisans`. Restriction and restoration stay in `profiles/<id>/restriction/`, which now also returns `availability` and `publicly_visible`; the app shows them in the "Selling status" section with a link to the public shop. The shop owner's own edits are not audited (only restrictions and decisions are).
+
+### Future product publishing (Phase 4)
+
+A product must call `publishing_eligibility(user, subcategory)` to publish and `can_accept_orders(profile)` to take an order. The storefront already has a products section with an empty state; nothing fabricated is shown.
+
+### Pictures
+
+Private application pictures stay in `private_media/` (API only). Public shop pictures are separate files in `media/shops/`, always re-encoded by `dastkar/images.py` (no EXIF, content and size checks); publishing an application picture creates a new file, and removing a public picture never touches the application. Under `DEBUG` Django serves `/media/`; in production the web server must, and must not serve `private_media/`.
+
 ## Specialty rules
 
 - At least one **active** subcategory (in an active, non-archived category) is needed to submit, and it is checked again when saving, submitting and approving.

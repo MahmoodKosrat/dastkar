@@ -24,7 +24,7 @@ Dastkar is a multilingual marketplace for handmade and homemade products (gradua
   The Arabic word is a deliberate branding decision. Do not replace it with حرفي, فنان or مبدع.
 - **Exactly one Super Admin.** The database enforces it. Do not weaken the constraint or the triggers. Keep the **Driver** role (assigned by an Admin; permissions only for now).
 - **Never reset or delete data.** No `docker compose down -v`, no dropping the `dastkar` database, no deleting accounts. Run `scripts/backup-db.ps1` before every migration. Rehearse risky migrations on a restored copy.
-- **Migrations:** only add new ones. Never edit applied migrations (`accounts` 0001 to 0008, `catalog` 0001, `artisans` 0001). Keep them reversible and non-destructive. Do not add a migration for wording changes. Rename in place when rows must survive (see 0006).
+- **Migrations:** only add new ones. Never edit applied migrations (`accounts` 0001 to 0008, `catalog` 0001, `artisans` 0001 and 0002). Keep them reversible and non-destructive. Do not add a migration for wording changes. Rename in place when rows must survive (see 0006).
 - **Audit history is not edited.** Entries written before the rename keep `is_seller` and `manage_sellers`; the Flutter audit screen maps them.
 - **Secrets:** never commit `.env`, passwords, tokens, keys or database dumps. Never print the real Super Admin's password or ask for it; the owner signs in themselves. Check with `git ls-files "*.env*" "*.dump" "*.sql" "*.pem" "*.key"`: only `backend/.env.example` and `backend/e2e/integrity.sql` may appear.
 - **Git:** commit only when asked; push only when asked. The remote is a private repository, branch `main`. Commit messages carry no attribution trailer, and tracked files do not mention the tools used. The repository's local Git config already holds the owner's noreply address.
@@ -41,6 +41,7 @@ Dastkar is a multilingual marketplace for handmade and homemade products (gradua
 - Registration cannot grant privileges. Unknown fields are refused (400).
 - Each area has a test module; add tests beside the change.
 - Artisan applications, profiles and specialties live in `backend/artisans/` ([docs/artisans.md](docs/artisans.md)). The `is_artisan` flag is only the role: product code must call `artisans.eligibility.publishing_eligibility`. Applicants' pictures are private (`PRIVATE_MEDIA_ROOT`, served only by the API); every upload goes through `dastkar/images.py`.
+- Shops (Phase 3): the approved `BusinessProfile` is the shop; do not add a second shop model. Public visibility comes only from `artisans/shop.py` (`public_profiles`); ordering must call `shop.can_accept_orders`, publishing `publishing_eligibility`. Public shop pictures (`media/shops/`) are separate re-encoded copies; application pictures stay private and become public only through the confirmed publish endpoint. The exact address, the account email and personal phone are never in public responses ([docs/artisans.md](docs/artisans.md#the-shop-phase-3)).
 - Categories live in `backend/catalog/` ([docs/catalog.md](docs/catalog.md)); the category administration screens hardcode no taxonomy data (the old `CategoryGrid` tiles do, until the public catalog phase). Gradle may crash with little free memory (see PROGRESS.md, Lessons from Phase 1).
 
 **Flutter** (`frontend/lib/`, layout in [frontend/README.md](frontend/README.md))

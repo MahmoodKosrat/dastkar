@@ -9,6 +9,7 @@ import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
 import 'artisan_apply.dart';
+import 'shop.dart';
 
 InfoCard accountCard(BuildContext context, VoidCallback onTap) => InfoCard(
   icon: Icons.person_outline,
@@ -96,6 +97,14 @@ class _CustomerHomeState extends State<CustomerHome> {
             context.tr(T.comingSoon),
             tone: Tone.saffron,
             icon: Icons.schedule,
+          ),
+        ),
+        InfoCard(
+          icon: Icons.storefront_outlined,
+          title: context.tr(T.shopDirectory),
+          text: context.tr(T.shopDirectorySub),
+          onTap: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => ShopDirectoryScreen(session: widget.session)),
           ),
         ),
         CategoryGrid(api: widget.session.api),

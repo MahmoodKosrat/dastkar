@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed (see the Git section); Phase 4 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -18,6 +18,16 @@
 | Operations | Verified backup script, restore and recovery guide, security review, GitHub guide | [docs/database-backup.md](docs/database-backup.md), [docs/database-security.md](docs/database-security.md), [docs/github.md](docs/github.md) |
 
 Not built: shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+
+## Phase 3: Artisan shops and Artisan Studio (completed)
+
+Full reference: [docs/artisans.md](docs/artisans.md#the-shop-phase-3). Approved by the owner on 5 December 2026. Remaining for final integration and security testing: the real photo picker for shop pictures, Kurdish and Arabic on a device, `media/` served outside `DEBUG`, two live connections racing the profile lock, a physical phone and iOS.
+
+- **Backend:** the approved `BusinessProfile` is the shop (no second model). Migration `artisans` 0002 adds shop columns and `ShopImage`. `artisans/shop.py` (rules, output, changes, `shop_state`, `can_accept_orders`), `shop_views.py`. Owner API `/api/artisans/shop/...`, public API `/api/shops/` (list with search, city and specialty filters, detail, portfolio), reviewer API `/api/admin/artisans/profiles/`.
+- **Migration:** backup `dastkar-20261205-013639.dump` verified, rehearsed on a restored copy (hashes of accounts, grants, audit rows, categories and subcategories identical, reversible), then applied to the real database; hashes identical afterwards.
+- **Flutter:** Artisan Studio dashboard (logo, name, approval, availability, visibility, specialty and picture counts, completeness, entries for every management screen); screens `shop_studio.dart` (profile, contact and location, working hours, delivery and pickup, policies, availability, portfolio) and `shop.dart` (public directory and storefront, reachable from the guest and Customer homes). Reviewers see availability and visibility in the Selling status section.
+- **Decisions:** restricted, suspended, deleted and role-less accounts and shops without an available specialty are not public (404); closed and vacation shops stay visible with their message; a restriction always wins over the Artisan's setting; the exact address and pickup instructions are public only after an explicit confirmation; changing the public phone needs a new acknowledgement; application pictures become public only as an explicitly confirmed, re-encoded copy; working hours are one or more same-day intervals in `Asia/Baghdad`; products, orders, favorites and ratings were not built.
+- **Tests:** Django 281 passed (23 new in `artisans/test_shop.py`); Flutter 152 passed, 2 skipped (23 new in `test/shop_test.dart`), analyze clean; `security_e2e.py` 124 of 124; live suites passed; emulator `shop_emulator_test.dart` passed. Details in [docs/testing-report.md](docs/testing-report.md).
 
 ## Phase 2: Artisan applications and specialties (completed)
 

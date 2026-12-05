@@ -11,9 +11,11 @@ import '../session.dart';
 import '../widgets.dart';
 import 'artisan_apply.dart';
 import 'home.dart';
+import 'shop.dart';
+import 'shop_studio.dart';
 import 'specialties.dart';
 
-typedef _Studio = ({ArtisanMe me, List<SpecialtyRequestRow> requests});
+typedef _Studio = ({ArtisanMe me, List<SpecialtyRequestRow> requests, Shop? shop});
 
 class ArtisanStudio extends StatefulWidget {
   const ArtisanStudio({
@@ -39,7 +41,27 @@ class _ArtisanStudioState extends State<ArtisanStudio> {
     final requests = me.profile == null
         ? <SpecialtyRequestRow>[]
         : await api.specialtyRequestHistory();
-    return (me: me, requests: requests);
+    Shop? shop;
+    if (me.profile != null) {
+      try {
+        shop = await api.myShop();
+      } on ApiError {
+        shop = null; // the rest of the studio still works
+      }
+    }
+    return (me: me, requests: requests, shop: shop);
+  }
+
+  Future<void> _manage(Widget page) async {
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => page));
+    if (saved == true && mounted) {
+      setState(() {
+        _notice = T.saved;
+        _version++;
+      });
+    } else if (mounted) {
+      setState(() => _version++); // pictures upload as they happen
+    }
   }
 
   Future<void> _request(ArtisanProfile profile, List<SpecialtyRequestRow> requests) async {
@@ -75,6 +97,65 @@ class _ArtisanStudioState extends State<ArtisanStudio> {
     ],
   );
 
+  List<Widget> _shopPanel(BuildContext context, Shop shop) {
+    final styles = Theme.of(context).textTheme;
+    final session = widget.session;
+    Widget action(IconData icon, T label, Widget? page, {VoidCallback? onTap}) => ListTile(
+      leading: Icon(icon),
+      title: Text(context.tr(label)),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: onTap ?? () => _manage(page!),
+    );
+    return [
+      Section(
+        children: [
+          Row(
+            spacing: 12,
+            children: [
+              PublicImage(shop.logo, width: 64, height: 64, icon: Icons.storefront_outlined),
+              Expanded(child: Text(shop.name, style: styles.titleLarge)),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              Tag(context.tr(T.statusApproved), tone: Tone.success, icon: Icons.check),
+              Tag(context.tr(stateLabel(shop.state)), tone: stateTone(shop.state)),
+              Tag(context.tr(shop.visible ? T.shopPublicVisible : T.shopPublicHidden), tone: shop.visible ? Tone.success : Tone.neutral),
+            ],
+          ),
+          Text(context.tr(shop.visible ? T.shopVisibleNow : T.shopHiddenNow), style: styles.bodySmall),
+          Text('${context.tr(T.mySpecialties)}: ${ltr('${shop.specialtyCount}')} · '
+              '${context.tr(T.portfolio)}: ${ltr('${shop.publishedImages}')}'),
+          if (shop.percent != null) ...[
+            Text('${context.tr(T.completenessLabel)}: ${ltr('${shop.percent}%')}', style: styles.bodySmall),
+            LinearProgressIndicator(value: shop.percent! / 100),
+          ],
+        ],
+      ),
+      Card(
+        child: Column(
+          children: [
+            action(Icons.visibility_outlined, T.shopView, null,
+                onTap: shop.visible
+                    ? () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(builder: (_) => ShopScreen(session: session, slug: shop.slug)),
+                      )
+                    : null),
+            action(Icons.edit_outlined, T.shopEditProfile, EditShopScreen(session: session, shop: shop)),
+            action(Icons.photo_library_outlined, T.shopManagePortfolio, PortfolioScreen(session: session)),
+            action(Icons.place_outlined, T.shopContact, ContactScreen(session: session, shop: shop)),
+            action(Icons.schedule_outlined, T.shopHours, HoursScreen(session: session, shop: shop)),
+            action(Icons.local_shipping_outlined, T.shopDelivery, DeliveryScreen(session: session, shop: shop)),
+            action(Icons.policy_outlined, T.shopPolicies, PoliciesScreen(session: session, shop: shop)),
+            action(Icons.beach_access_outlined, T.shopAvailability, AvailabilityScreen(session: session, shop: shop)),
+          ],
+        ),
+      ),
+    ];
+  }
+
   Widget _body(BuildContext context, _Studio data) {
     final me = data.me;
     final profile = me.profile;
@@ -96,11 +177,14 @@ class _ArtisanStudioState extends State<ArtisanStudio> {
             onChanged: () => setState(() => _version++),
           ),
         ] else ...[
-          FeatureCard(
-            badge: Tag(context.tr(T.statusApproved), tone: Tone.success, icon: Icons.check),
-            title: profile.businessName,
-            text: context.tr(T.businessApproved),
-          ),
+          if (data.shop == null)
+            FeatureCard(
+              badge: Tag(context.tr(T.statusApproved), tone: Tone.success, icon: Icons.check),
+              title: profile.businessName,
+              text: context.tr(T.businessApproved),
+            )
+          else
+            ..._shopPanel(context, data.shop!),
           if (me.unread > 0)
             ApplyCard(
               session: widget.session,

@@ -319,6 +319,78 @@ class ApiClient {
     body: {'subcategories': subcategories},
   );
 
+  // --- The shop ---------------------------------------------------------------
+
+  Shop _shop(Map<String, dynamic> json) {
+    try {
+      return Shop.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error'); // not the API's answer
+    }
+  }
+
+  Future<Shop> myShop() async => _shop(await _send('GET', 'artisans/shop/'));
+
+  Future<Shop> saveShop(Map<String, Object?> fields) async =>
+      _shop(await _send('PATCH', 'artisans/shop/', body: fields));
+
+  /// [kind] is `logo` or `cover`.
+  Future<Shop> uploadShopPicture(String kind, List<int> bytes, String name) async =>
+      _shop(await _send('PUT', 'artisans/shop/$kind/', upload: (bytes: bytes, name: name)));
+
+  Future<Shop> removeShopPicture(String kind) async =>
+      _shop(await _send('DELETE', 'artisans/shop/$kind/'));
+
+  Future<Shop> addShopImage(List<int> bytes, String name, String caption) async => _shop(
+    await _send(
+      'POST',
+      'artisans/shop/portfolio/',
+      upload: (bytes: bytes, name: name),
+      fields: {if (caption.trim().isNotEmpty) 'caption': caption.trim()},
+    ),
+  );
+
+  Future<Shop> editShopImage(int id, Map<String, Object?> fields) async =>
+      _shop(await _send('PATCH', 'artisans/shop/portfolio/$id/', body: fields));
+
+  Future<Shop> deleteShopImage(int id) async =>
+      _shop(await _send('DELETE', 'artisans/shop/portfolio/$id/'));
+
+  Future<Shop> reorderShopImages(List<int> ids) async =>
+      _shop(await _send('POST', 'artisans/shop/portfolio/order/', body: {'ids': ids}));
+
+  /// Copies one of the Artisan's own application pictures into the public shop.
+  Future<Shop> publishApplicationPicture(String kind, {int? id}) async => _shop(
+    await _send(
+      'POST',
+      'artisans/shop/publish-application-picture/',
+      body: {'kind': kind, 'id': ?id, 'confirm': true},
+    ),
+  );
+
+  Future<Paged<ShopRow>> shops({
+    String search = '',
+    String city = '',
+    int? specialty,
+    int page = 1,
+  }) async => Paged.fromJson(
+    await _send(
+      'GET',
+      'shops/',
+      auth: false,
+      query: {
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        if (city.trim().isNotEmpty) 'city': city.trim(),
+        if (specialty != null) 'specialty': '$specialty',
+        if (page > 1) 'page': '$page',
+      },
+    ),
+    ShopRow.fromJson,
+  );
+
+  Future<Shop> shop(String slug) async =>
+      _shop(await _send('GET', 'shops/$slug/', auth: false));
+
   Future<void> markNotificationsRead() =>
       _send('POST', 'artisans/notifications/');
 
@@ -492,6 +564,7 @@ class ApiClient {
     Map<String, Object?>? body,
     Map<String, String>? query,
     ({List<int> bytes, String name})? upload,
+    Map<String, String>? fields,
     bool auth = true,
     bool retried = false,
   }) async {
@@ -506,6 +579,7 @@ class ApiClient {
     final http.BaseRequest request;
     if (upload != null) {
       request = http.MultipartRequest(method, uri)
+        ..fields.addAll(fields ?? const {})
         ..files.add(
           http.MultipartFile.fromBytes(
             'image',
@@ -552,6 +626,7 @@ class ApiClient {
           body: body,
           query: query,
           upload: upload,
+          fields: fields,
           retried: true,
         );
       }

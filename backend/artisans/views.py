@@ -398,7 +398,14 @@ class AdminRestrictionView(APIView):
     permission_classes = [CanReviewArtisans]
 
     def _profile(self, pk):
-        return s.restriction_data(get_object_or_404(BusinessProfile.objects.select_related("user"), pk=pk))
+        from . import shop  # late: shop imports this module's serializers
+
+        profile = get_object_or_404(BusinessProfile.objects.select_related("user"), pk=pk)
+        return {
+            **s.restriction_data(profile),
+            "availability": shop.shop_state(profile),
+            "publicly_visible": shop.public_profiles().filter(pk=pk).exists(),
+        }
 
     def get(self, request, pk):
         return Response(self._profile(pk))

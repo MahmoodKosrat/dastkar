@@ -776,6 +776,8 @@ void main() {
           // Customer: entry point, wizard steps, status.
           await openApp(tester, language: language.code, size: size, current: appJson(name: 'X', specialties: [specialty(11, 'Cakes')]));
           expect(tester.takeException(), isNull);
+          await tester.ensureVisible(find.text(T.resumeApplication.text(language)).last); // below the directory card
+          await tester.pumpAndSettle();
           await tester.tap(find.text(T.resumeApplication.text(language)).last);
           await tester.pumpAndSettle();
           for (var step = 0; step < 4; step++) {

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views as v
+from . import shop_views as sv, views as v
 from .urls import act
 
 urlpatterns = [
@@ -14,5 +14,7 @@ urlpatterns = [
     path("specialty-requests/", v.AdminRequestListView.as_view()),
     path("specialty-requests/<int:pk>/approve/", act(v.AdminRequestActionView, approve=True)),
     path("specialty-requests/<int:pk>/reject/", act(v.AdminRequestActionView, approve=False)),
+    path("profiles/", sv.AdminProfileListView.as_view()),
+    path("profiles/<int:pk>/", sv.AdminProfileView.as_view()),
     path("profiles/<int:pk>/restriction/", v.AdminRestrictionView.as_view()),
 ]

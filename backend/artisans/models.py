@@ -49,6 +49,25 @@ def _path(folder, filename):
     return f"artisans/{folder}/{uuid.uuid4().hex}{Path(filename).suffix}"
 
 
+def shop_path(folder, filename):
+    import uuid
+    from pathlib import Path
+
+    return f"shops/{folder}/{uuid.uuid4().hex}{Path(filename).suffix}"
+
+
+def shop_logo_path(instance, filename):
+    return shop_path("logo", filename)
+
+
+def shop_cover_path(instance, filename):
+    return shop_path("cover", filename)
+
+
+def shop_image_path(instance, filename):
+    return shop_path("portfolio", filename)
+
+
 def logo_path(instance, filename):
     return _path("logo", filename)
 
@@ -222,11 +241,45 @@ class BusinessProfile(models.Model):
     offers_pickup = models.BooleanField(default=False)
     accepts_custom_orders = models.BooleanField(default=False)
     approved_at = models.DateTimeField()
+    # --- The shop (Phase 3). Public pictures live in MEDIA_ROOT, apart from the private
+    # application pictures; the slug above never changes.
+    bio = models.TextField(max_length=1500, blank=True)
+    logo = models.ImageField(upload_to=shop_logo_path, blank=True)
+    cover = models.ImageField(upload_to=shop_cover_path, blank=True)
+    # address_detail is shown only when the Artisan chose so, with the warning.
+    address_public = models.BooleanField(default=False)
+    address_public_at = models.DateTimeField(null=True, blank=True)
+    availability = models.CharField(max_length=10, default="open")  # open, closed or vacation
+    vacation_start = models.DateField(null=True, blank=True)  # Asia/Baghdad calendar days
+    vacation_end = models.DateField(null=True, blank=True)
+    availability_message = models.CharField(max_length=300, blank=True)
+    working_hours = models.JSONField(default=dict, blank=True)  # {"mon": [["09:00", "17:00"]], ...}
+    by_arrangement = models.BooleanField(default=False)
+    service_areas = models.JSONField(default=list, blank=True)
+    delivery_info = models.CharField(max_length=500, blank=True)
+    pickup_instructions = models.CharField(max_length=500, blank=True)  # public only with the address
+    preparation_info = models.CharField(max_length=300, blank=True)
+    policies = models.JSONField(default=dict, blank=True)  # the Artisan's own, not platform terms
     # A selling restriction: set by an administrator, ends eligibility, keeps the rest.
     restricted_at = models.DateTimeField(null=True, blank=True)
     restriction_reason = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class ShopImage(models.Model):
+    """A public portfolio picture of a shop: an independent copy, never the private
+    application picture it may have been made from."""
+
+    profile = models.ForeignKey(BusinessProfile, models.CASCADE, related_name="shop_images")
+    image = models.ImageField(upload_to=shop_image_path)
+    caption = models.CharField(max_length=150, blank=True)
+    position = models.PositiveIntegerField(default=0)
+    is_published = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "id"]
 
 
 class ApprovedSpecialty(models.Model):

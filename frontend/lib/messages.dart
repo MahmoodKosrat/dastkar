@@ -42,6 +42,20 @@ String errorText(BuildContext context, ApiError error) {
     'validation_error' when _anyField(error, 'unavailable_specialty') => context.tr(
       T.specialtyUnavailable,
     ),
+    'validation_error' when _anyField(error, 'consent_required') => context.tr(
+      T.errConsent,
+    ),
+    'validation_error' when _anyField(error, 'confirmation_required') => context.tr(
+      T.errConfirm,
+    ),
+    'validation_error' when const {
+      'invalid_interval',
+      'overlapping_intervals',
+      'too_many_intervals',
+      'invalid_time',
+    }.any((c) => _anyField(error, c)) => context.tr(T.errHours),
+    'validation_error' when _anyField(error, 'end_before_start') ||
+        _anyField(error, 'date_in_past') => context.tr(T.errDates),
     'validation_error' when _anyField(error, 'too_many_images') => context.tr(
       T.portfolioFull,
     ),

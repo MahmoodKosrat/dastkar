@@ -344,6 +344,9 @@ class SellingStatus {
       restricted = json['restricted'] as bool,
       reason = json['restriction_reason'] as String? ?? '',
       eligible = json['eligible_to_publish'] as bool,
+      state = (json['availability'] as Map<String, dynamic>?)?['state'] as String?,
+      visible = json['publicly_visible'] as bool?,
+      slug = json['slug'] as String?,
       reasons = [for (final r in json['ineligible_reasons'] as List<dynamic>) r as String],
       history = [
         for (final h in json['history'] as List<dynamic>)
@@ -360,9 +363,169 @@ class SellingStatus {
   final String reason;
   final bool eligible;
 
+  /// The shop's availability state and whether guests can see it (null from old servers).
+  final String? state;
+  final bool? visible;
+  final String? slug;
+
   /// Codes such as `inactive_account` or `no_available_specialty`.
   final List<String> reasons;
   final List<({bool restricted, String reason, String? actor, DateTime at})> history;
+}
+
+/// One public portfolio picture of a shop.
+class ShopPicture {
+  ShopPicture.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      url = json['url'] as String?,
+      caption = json['caption'] as String? ?? '',
+      published = json['is_published'] as bool? ?? true;
+
+  final int id;
+  final String? url;
+  final String caption;
+  final bool published;
+}
+
+/// A shop as the owner, a reviewer or the public sees it. The owner-only fields are
+/// null or empty in a public answer.
+class Shop {
+  Shop.fromJson(Map<String, dynamic> json)
+    : slug = json['slug'] as String,
+      name = json['business_name'] as String,
+      description = json['description'] as String? ?? '',
+      bio = json['bio'] as String? ?? '',
+      years = json['years_experience'] as int?,
+      logo = json['logo'] as String?,
+      cover = json['cover'] as String?,
+      city = json['city'] as String? ?? '',
+      district = json['district'] as String? ?? '',
+      address = json['address'] as String? ?? '',
+      operatesFrom = json['operates_from'] as String? ?? '',
+      phone = json['public_phone'] as String? ?? '',
+      social = {
+        for (final e in (json['social_links'] as Map<String, dynamic>? ?? const {}).entries)
+          e.key: e.value as String,
+      },
+      specialties = [
+        for (final s in json['specialties'] as List<dynamic>? ?? const [])
+          Specialty.fromJson(s as Map<String, dynamic>),
+      ],
+      portfolio = [
+        for (final p in json['portfolio'] as List<dynamic>? ?? const [])
+          ShopPicture.fromJson(p as Map<String, dynamic>),
+      ],
+      hours = {
+        for (final e in (json['working_hours'] as Map<String, dynamic>? ?? const {}).entries)
+          e.key: [
+            for (final i in e.value as List<dynamic>)
+              [for (final t in i as List<dynamic>) t as String],
+          ],
+      },
+      byArrangement = json['by_arrangement'] as bool? ?? false,
+      state = (json['availability'] as Map<String, dynamic>)['state'] as String,
+      stateMessage = (json['availability'] as Map<String, dynamic>)['message'] as String? ?? '',
+      withinHours = (json['availability'] as Map<String, dynamic>)['within_hours'] as bool?,
+      delivery = json['offers_delivery'] as bool? ?? false,
+      pickup = json['offers_pickup'] as bool? ?? false,
+      custom = json['accepts_custom_orders'] as bool? ?? false,
+      serviceAreas = [for (final a in json['service_areas'] as List<dynamic>? ?? const []) a as String],
+      deliveryInfo = json['delivery_info'] as String? ?? '',
+      pickupInstructions = json['pickup_instructions'] as String? ?? '',
+      preparationInfo = json['preparation_info'] as String? ?? '',
+      policies = {
+        for (final e in (json['policies'] as Map<String, dynamic>? ?? const {}).entries)
+          e.key: e.value as String,
+      },
+      addressDetail = json['address_detail'] as String? ?? '',
+      addressPublic = json['address_public'] as bool? ?? false,
+      setting = json['availability_setting'] as String? ?? 'open',
+      vacationStart = json['vacation_start'] as String?,
+      vacationEnd = json['vacation_end'] as String?,
+      restricted = json['restricted'] as bool? ?? false,
+      restrictionReason = json['restriction_reason'] as String? ?? '',
+      visible = json['publicly_visible'] as bool? ?? true,
+      specialtyCount = json['specialty_count'] as int? ?? 0,
+      publishedImages = json['published_images'] as int? ?? 0,
+      percent = (json['completeness'] as Map<String, dynamic>?)?['percent'] as int?,
+      portfolioLimit = json['portfolio_limit'] as int? ?? 12,
+      privateLogo = (json['application_pictures'] as Map<String, dynamic>?)?['logo'] as bool? ?? false,
+      privateCover = (json['application_pictures'] as Map<String, dynamic>?)?['cover'] as bool? ?? false,
+      privatePortfolio = [
+        for (final i in (json['application_pictures'] as Map<String, dynamic>?)?['portfolio'] as List<dynamic>? ?? const [])
+          i as int,
+      ];
+
+  final String slug;
+  final String name;
+  final String description;
+  final String bio;
+  final int? years;
+  final String? logo;
+  final String? cover;
+  final String city;
+  final String district;
+  final String address;
+  final String operatesFrom;
+  final String phone;
+  final Map<String, String> social;
+  final List<Specialty> specialties;
+  final List<ShopPicture> portfolio;
+  final Map<String, List<List<String>>> hours;
+  final bool byArrangement;
+
+  /// `open`, `temporarily_closed`, `vacation` or `restricted`.
+  final String state;
+  final String stateMessage;
+  final bool? withinHours;
+  final bool delivery;
+  final bool pickup;
+  final bool custom;
+  final List<String> serviceAreas;
+  final String deliveryInfo;
+  final String pickupInstructions;
+  final String preparationInfo;
+  final Map<String, String> policies;
+
+  // Owner only.
+  final String addressDetail;
+  final bool addressPublic;
+  final String setting;
+  final String? vacationStart;
+  final String? vacationEnd;
+  final bool restricted;
+  final String restrictionReason;
+  final bool visible;
+  final int specialtyCount;
+  final int publishedImages;
+  final int? percent;
+  final int portfolioLimit;
+  final bool privateLogo;
+  final bool privateCover;
+  final List<int> privatePortfolio;
+}
+
+/// A row of the public shop directory.
+class ShopRow {
+  ShopRow.fromJson(Map<String, dynamic> json)
+    : slug = json['slug'] as String,
+      name = json['business_name'] as String,
+      logo = json['logo'] as String?,
+      city = json['city'] as String,
+      district = json['district'] as String,
+      state = json['state'] as String,
+      specialties = [
+        for (final s in json['specialties'] as List<dynamic>)
+          ((s as Map<String, dynamic>)['names'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+      ];
+
+  final String slug;
+  final String name;
+  final String? logo;
+  final String city;
+  final String district;
+  final String state;
+  final List<Map<String, String>> specialties;
 }
 
 /// A row of the applicant's own application history.

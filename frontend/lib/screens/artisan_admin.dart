@@ -12,6 +12,7 @@ import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
 import 'artisan_apply.dart';
+import 'shop.dart';
 import 'users.dart' show Pager;
 
 typedef _Data = ({
@@ -764,6 +765,28 @@ class _SellingSectionState extends State<SellingSection> {
               tone: status.eligible ? Tone.success : Tone.danger,
             ),
           ),
+          if (status.state != null)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Tag(context.tr(stateLabel(status.state!)), tone: stateTone(status.state!)),
+                if (status.visible != null)
+                  Tag(context.tr(status.visible! ? T.shopPublicVisible : T.shopPublicHidden),
+                      tone: status.visible! ? Tone.success : Tone.neutral),
+              ],
+            ),
+          if (status.visible == true && status.slug != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => ShopScreen(session: widget.session, slug: status.slug!)),
+                ),
+                icon: const Icon(Icons.storefront_outlined),
+                label: Text(context.tr(T.shopView)),
+              ),
+            ),
           for (final code in status.reasons) Text('• ${context.tr(_why(code))}'),
           if (status.restricted && status.reason.isNotEmpty)
             Text(status.reason, style: styles.bodySmall),
