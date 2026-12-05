@@ -122,6 +122,7 @@ MEDIA_URL = "/media/"
 PRIVATE_MEDIA_ROOT = Path(os.getenv("DJANGO_PRIVATE_MEDIA_ROOT") or BASE_DIR / "private_media")
 ARTISAN_PORTFOLIO_MAX_IMAGES = int(os.getenv("ARTISAN_PORTFOLIO_MAX_IMAGES", "8"))
 SHOP_PORTFOLIO_MAX_IMAGES = int(os.getenv("SHOP_PORTFOLIO_MAX_IMAGES", "12"))  # public pictures
+PRODUCT_MAX_IMAGES = int(os.getenv("PRODUCT_MAX_IMAGES", "10"))  # per product, in private storage
 # Limits for every uploaded picture (see dastkar/images.py).
 IMAGE_MAX_BYTES = int(os.getenv("IMAGE_MAX_BYTES", 2 * 1024 * 1024))
 IMAGE_MIN_SIDE = int(os.getenv("IMAGE_MIN_SIDE", "64"))

@@ -10,6 +10,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'product_public.dart';
 import 'users.dart' show Pager;
 
 const dayKeys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -216,7 +217,7 @@ class ShopScreen extends StatelessWidget {
           Loader<Shop>(
             session: session,
             load: () => session.api.shop(slug),
-            builder: (context, shop, _) => ShopView(shop: shop),
+            builder: (context, shop, _) => ShopView(shop: shop, session: session),
           ),
         ],
       ),
@@ -225,9 +226,10 @@ class ShopScreen extends StatelessWidget {
 }
 
 class ShopView extends StatelessWidget {
-  const ShopView({super.key, required this.shop});
+  const ShopView({super.key, required this.shop, required this.session});
 
   final Shop shop;
+  final Session session;
 
   @override
   Widget build(BuildContext context) {
@@ -393,10 +395,7 @@ class ShopView extends StatelessWidget {
               ),
           ],
         ),
-        Section(
-          title: context.tr(T.productsTitle),
-          children: [MessageState(icon: Icons.inventory_2_outlined, title: context.tr(T.productsEmpty))],
-        ),
+        ProductsSection(session: session, slug: shop.slug),
         Section(
           title: context.tr(T.shopLink),
           children: [SelectableText('/shops/${shop.slug}', textDirection: TextDirection.ltr)],

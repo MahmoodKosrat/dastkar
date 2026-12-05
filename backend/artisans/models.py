@@ -17,7 +17,7 @@ from django.db import models
 from django.db.models import Q
 
 from accounts.models import User
-from catalog.models import Subcategory
+from catalog.models import AttributeDefinition, AttributeOption, Subcategory
 
 # Versions of the texts the applicant accepts. Drafts, not legally reviewed.
 TERMS_VERSION = "artisan-terms-2026-12-draft-1"
@@ -66,6 +66,10 @@ def shop_cover_path(instance, filename):
 
 def shop_image_path(instance, filename):
     return shop_path("portfolio", filename)
+
+
+def product_image_path(instance, filename):
+    return _path("products", filename)  # private storage: never a public URL
 
 
 def logo_path(instance, filename):
@@ -340,3 +344,127 @@ class Notification(models.Model):
 
     class Meta:
         ordering = ["-id"]
+
+
+# --- Products (Phase 4) --------------------------------------------------------------------
+
+
+class Product(models.Model):
+    """A listing of an approved Artisan. It belongs to the shop (BusinessProfile) and to one
+    subcategory (the category follows from it). Never deleted: orders will point at it."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft"
+        PUBLISHED = "published"
+        HIDDEN = "hidden"
+        ARCHIVED = "archived"
+        REMOVED = "removed"  # by an administrator
+
+    class Mode(models.TextChoices):
+        READY_MADE = "ready_made"
+        MADE_TO_ORDER = "made_to_order"
+
+    class Unit(models.TextChoices):
+        HOURS = "hours"
+        DAYS = "days"
+
+    # What the Artisan may do. Anything not listed is refused.
+    TRANSITIONS = {
+        "draft": {"published", "archived"},
+        "published": {"hidden", "archived"},
+        "hidden": {"published", "archived"},
+        "archived": set(),
+        "removed": set(),
+    }
+
+    profile = models.ForeignKey(BusinessProfile, models.PROTECT, related_name="products")
+    subcategory = models.ForeignKey(Subcategory, models.PROTECT, related_name="+")
+    title = models.CharField(max_length=150, blank=True)
+    description = models.TextField(max_length=2000, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default="draft")
+    price_iqd = models.PositiveIntegerField(null=True, blank=True)  # whole dinars, never floats
+    discount_price_iqd = models.PositiveIntegerField(null=True, blank=True)
+    production_mode = models.CharField(max_length=14, choices=Mode.choices, default="ready_made")
+    stock_quantity = models.PositiveIntegerField(null=True, blank=True)  # ready-made only
+    prep_time_value = models.PositiveSmallIntegerField(null=True, blank=True)  # made-to-order only
+    prep_time_unit = models.CharField(max_length=5, choices=Unit.choices, blank=True)
+    is_customizable = models.BooleanField(default=False)
+    is_available = models.BooleanField(default=True)  # temporarily unavailable when false
+    published_at = models.DateTimeField(null=True, blank=True)
+    removed_reason = models.CharField(max_length=500, blank=True)  # administrators and the owner only
+    removed_at = models.DateTimeField(null=True, blank=True)
+    removed_by = models.ForeignKey(User, models.PROTECT, null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-id"]
+        indexes = [models.Index(fields=["profile", "status"]), models.Index(fields=["subcategory", "status"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status__in=["draft", "published", "hidden", "archived", "removed"]),
+                name="product_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(price_iqd__isnull=True) | (Q(price_iqd__gt=0) & Q(price_iqd__lte=100_000_000)),
+                name="product_price_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(discount_price_iqd__isnull=True)
+                | (Q(price_iqd__isnull=False) & Q(discount_price_iqd__gt=0) & Q(discount_price_iqd__lt=models.F("price_iqd"))),
+                name="product_discount_valid",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status="published") | (Q(price_iqd__isnull=False) & ~Q(title="") & ~Q(description="")),
+                name="product_published_is_complete",
+            ),
+            models.CheckConstraint(condition=~Q(status="removed") | ~Q(removed_reason=""), name="product_removed_has_reason"),
+            models.CheckConstraint(
+                condition=Q(production_mode__in=["ready_made", "made_to_order"]), name="product_mode_valid"
+            ),
+            models.CheckConstraint(
+                condition=Q(prep_time_value__isnull=True) | (Q(prep_time_value__gt=0) & Q(prep_time_unit__in=["hours", "days"])),
+                name="product_prep_time_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.title or f"product {self.pk}"
+
+    @property
+    def effective_price_iqd(self):
+        """What a customer pays: the discount when there is one. Computed here, never sent."""
+        return self.discount_price_iqd if self.discount_price_iqd else self.price_iqd
+
+
+class ProductImage(models.Model):
+    """A product picture in protected storage, served only by the API."""
+
+    product = models.ForeignKey(Product, models.CASCADE, related_name="images")
+    image = models.ImageField(storage=private, upload_to=product_image_path)
+    position = models.PositiveIntegerField(default=0)
+    is_cover = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["product"], condition=Q(is_cover=True), name="product_one_cover")
+        ]
+
+
+class ProductAttributeValue(models.Model):
+    """One typed value of one definition. Values of definitions that no longer apply (the
+    subcategory changed, the definition was archived) stay stored but are not shown."""
+
+    product = models.ForeignKey(Product, models.CASCADE, related_name="values")
+    definition = models.ForeignKey(AttributeDefinition, models.PROTECT, related_name="product_values")
+    text_value = models.TextField(blank=True)
+    number_value = models.DecimalField(max_digits=15, decimal_places=3, null=True, blank=True)
+    bool_value = models.BooleanField(null=True, blank=True)
+    options = models.ManyToManyField(AttributeOption, blank=True, related_name="product_values")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["product", "definition"], name="product_attribute_value_unique")
+        ]

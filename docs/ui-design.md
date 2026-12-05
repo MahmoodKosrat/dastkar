@@ -178,7 +178,7 @@ Text contrast of at least 4.5:1, status shown with a symbol and word as well as 
 | Change own name, email or phone | No endpoint; only the language can be saved (`PATCH auth/me/`) |
 | Forgot or change password | No endpoint |
 | Apply to become an artisan | No endpoint; an admin sets the role |
-| Shop, product and delivery content | Not built; dashboards show empty states |
+| Shop and product content | Built in Phases 3 and 4 (shop profile, My Products, public storefront and product pages); delivery content is not built |
 
 ## Review checklist
 

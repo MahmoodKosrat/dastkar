@@ -100,6 +100,46 @@ A product must call `publishing_eligibility(user, subcategory)` to publish and `
 
 Private application pictures stay in `private_media/` (API only). Public shop pictures are separate files in `media/shops/`, always re-encoded by `dastkar/images.py` (no EXIF, content and size checks); publishing an application picture creates a new file, and removing a public picture never touches the application. Under `DEBUG` Django serves `/media/`; in production the web server must, and must not serve `private_media/`.
 
+## Products (Phase 4)
+
+A product belongs to the shop (`BusinessProfile`) and to one `Subcategory` (the category follows from it). Models `Product`, `ProductImage`, `ProductAttributeValue` in `artisans/models.py` (migration `artisans` 0003; attribute definitions are in `catalog`, see [catalog.md](catalog.md#product-attributes-phase-4)). They live in `artisans`, not `catalog`, because `artisans` already imports `catalog`; the other direction would be circular. Code: `artisans/products.py` (rules and services), `product_views.py` (API).
+
+**Money and stock.** Prices are whole IQD integers (`price_iqd` 1 to 100,000,000, optional `discount_price_iqd` strictly below it); `effective_price_iqd` is computed by the server and cannot be sent. Booleans, fractions and strings are refused. Database checks repeat the rules. `production_mode` is `ready_made` (stock quantity, zero or more) or `made_to_order` (preparation time in hours or days); `is_customizable` is independent of both; `is_available=false` marks it temporarily unavailable without hiding it. Switching mode clears the other mode's field. No reservation or deduction exists.
+
+**Lifecycle** (`Product.TRANSITIONS`, one validated action per change, no generic status field, no delete endpoint):
+
+| From | Artisan action | To |
+|---|---|---|
+| draft | publish | published (needs a valid, complete listing) |
+| published | hide | hidden |
+| hidden | publish ("publish again") | published (validated again) |
+| draft, published, hidden | archive | archived (final for the Artisan) |
+| any but removed | duplicate | a new draft |
+| any but removed | (Super Admin) remove, with a reason | removed |
+| removed | (Super Admin) restore | hidden, never straight to published |
+
+An administratively removed product cannot be edited, published, hidden, archived or duplicated by its Artisan, who can still read it and the reason. **Duplicate** copies the fields and attribute values into a new draft and does **not** copy pictures (no shared files); the Artisan adds them again. There is no individual approval queue: publishing is direct after validation.
+
+**Eligibility** is `publishing_eligibility(user, subcategory)`, reused as is and checked inside the transaction, for create, any content edit, a subcategory change, picture changes, duplicate, publish and republish (`not_eligible` reasons come back as codes such as `specialty_not_approved`, `specialty_unavailable`, `selling_restricted`). Approving one subcategory approves neither its siblings nor the category. A manually granted role without a profile gets 403. Drafts and listings stay stored when eligibility is lost; an Artisan with a profile can still read them and **hide or archive** them, but cannot edit, add pictures, duplicate or publish. Owner, shop and status come from the account and the endpoint, never from the request (unknown fields are refused).
+
+**Listing validation** (`listing_errors`): title, description, price, stock (ready-made) or preparation time (made to order), at least one picture with a cover, and every required attribute of the effective schema. A **published** product is validated after every edit and the edit is refused if it would leave the listing invalid, except that the schema may have grown: see the attribute policy. Changing the subcategory validates the new schema; values of attributes that do not apply there stay stored, hidden, and return if the subcategory is changed back.
+
+**Availability is not visibility.** `is_available`, stock and the shop's closed or vacation state never enter the visibility query: such a product stays public, its pictures stay served, and the app says "Temporarily unavailable", "Out of stock" or the shop state (unavailable takes precedence over the stock tag). Only publication status, eligibility and the catalog hide a product.
+
+**Locking.** Every Artisan change takes locks in one order, each naming only its own row (`of=("self",)`): the shop (so a selling restriction cannot slip in between check and write), then the product, then the category (`products._lock_schema`, before the eligibility check). Schema changes in `catalog/attributes.py` take only the category row, so a publish and a schema change are serialised: the publish validates the schema wholly before or wholly after the change. If the change comes first the publish is refused with `attributes.<key>: required`; if the publish comes first the product stays published (a new required attribute never unpublishes) and is flagged `issues`. Administrative removal locks only the product. Visibility itself is evaluated on every read, so a concurrent category deactivation, restriction or suspension can never expose a product, it can only hide one.
+
+**Public visibility** is one query, `products.public_products()`: status `published`, shop in `shop.public_profiles()` (active non-staff Artisan, no restriction, an available specialty), the **exact** subcategory approved for that shop, and subcategory and category active and not archived. Lists, details and pictures all use it, so restriction, suspension, role removal, a lost approval, a deactivated category or an administrative removal hide a product at once, and restoring the cause shows it again (a product the Artisan hid, archived or that was removed never returns by itself). Closed and vacation shops keep their products visible with the shop state; out-of-stock and unavailable products stay visible with that indication; none of these implies that ordering exists.
+
+**Pictures** use `dastkar/images.py` and are stored in **protected storage** (`private_media/artisans/products/`, no URL, no `MEDIA_ROOT`). Up to `PRODUCT_MAX_IMAGES` (10); the first picture is the cover; a cover is exactly one (database constraint); order, replace, remove and cover changes run on the row-locked product; a refused upload stores nothing, a failed save removes its file, replaced and removed files go after the commit; the last picture of a published product cannot be removed (hide it first). Private application pictures are never reused. Served only by the API with `Cache-Control: private, no-store`: the owner's file endpoint (any status), the Super Admin's, and the public one that applies the visibility query on every request, so a known URL stops working when the product is hidden. Already downloaded copies cannot be revoked. **Product videos are deferred** (policy, duration and processing not decided), not removed from the project.
+
+### Product API
+
+Artisan (`/api/artisans/`, IsCustomer + an approved profile): `GET products/schema/` (eligible subcategories, each with its effective attribute schema and the image limit; no admin access needed), `GET, POST products/` (`status` filter, paginated), `GET, PATCH products/<id>/` (the detail includes `preview`, exactly the public view, `issues`, `schema`, `attributes`), `POST products/<id>/publish|hide|archive|duplicate/`, `POST products/<id>/images/`, `PUT, DELETE products/<id>/images/<image>/`, `POST products/<id>/images/<image>/cover/`, `POST products/<id>/images/order/` (every id exactly once), `GET products/<id>/images/<image>/file/`.
+
+Public (no sign-in, `?lang=en|ckb|ar` for taxonomy and attribute labels; Artisan-written text is not translated): `GET /api/products/<id>/`, `GET /api/products/<id>/images/<image>/`, `GET /api/shops/<slug>/products/` (paginated). Responses are allowlisted: no owner, account contact, address, notes, restriction or file paths.
+
+Super Admin only (`/api/admin/artisans/`): `GET products/` (`status`, `shop`, `category`, `subcategory`, `search`), `GET products/<id>/`, `GET products/<id>/images/<image>/`, `POST products/<id>/remove/` (`{"reason"}`, required) and `restore/`. Removal hides the product and its pictures at once, writes a `product_removed` audit entry (actor, product, status change, reason) and an in-app notice to the Artisan. Attribute and product moderation are **not** part of `manage_categories` or `manage_artisans` and are not delegated.
+
 ## Specialty rules
 
 - At least one **active** subcategory (in an active, non-archived category) is needed to submit, and it is checked again when saving, submitting and approving.

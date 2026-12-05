@@ -127,3 +127,96 @@ class Subcategory(Node):
                 fields=["category", "slug"], name="subcategory_slug_unique"
             )
         ]
+
+
+# --- Product attribute definitions (managed by the Super Admin) --------------------------
+
+
+class AttributeDefinition(models.Model):
+    """A field the product editor shows for a category or one subcategory. The key is the
+    stable machine name (never changes); labels and order may. Definitions are archived,
+    never deleted, so stored product values keep their meaning."""
+
+    class Type(models.TextChoices):
+        SHORT_TEXT = "short_text"
+        LONG_TEXT = "long_text"
+        NUMBER = "number"
+        MEASUREMENT = "measurement"  # a number with a fixed `unit`
+        BOOLEAN = "boolean"
+        SINGLE = "single"
+        MULTIPLE = "multiple"
+
+    # Exactly one of these is set: a category applies to all of its subcategories.
+    category = models.ForeignKey(Category, models.PROTECT, null=True, blank=True, related_name="attributes")
+    subcategory = models.ForeignKey(Subcategory, models.PROTECT, null=True, blank=True, related_name="attributes")
+    key = models.CharField(
+        max_length=40,
+        validators=[RegexValidator(r"^[a-z][a-z0-9_]*\Z", "Use a-z, 0-9, _.")],
+        editable=False,
+    )
+    type = models.CharField(max_length=12, choices=Type.choices)
+    label_en = models.CharField(max_length=100)
+    label_ckb = models.CharField(max_length=100, blank=True)
+    label_ar = models.CharField(max_length=100, blank=True)
+    help_en = models.CharField(max_length=300, blank=True)
+    help_ckb = models.CharField(max_length=300, blank=True)
+    help_ar = models.CharField(max_length=300, blank=True)
+    is_required = models.BooleanField(default=False)
+    unit = models.CharField(max_length=20, blank=True)  # measurement only, e.g. "cm"
+    min_value = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    max_value = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    max_length = models.PositiveSmallIntegerField(null=True, blank=True)  # text only
+    display_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["display_order", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(category__isnull=False) & Q(subcategory__isnull=True))
+                | (Q(category__isnull=True) & Q(subcategory__isnull=False)),
+                name="attribute_exactly_one_scope",
+            ),
+            models.UniqueConstraint(
+                fields=["category", "key"], condition=Q(category__isnull=False), name="attribute_category_key_unique"
+            ),
+            models.UniqueConstraint(
+                fields=["subcategory", "key"], condition=Q(subcategory__isnull=False), name="attribute_subcategory_key_unique"
+            ),
+            models.CheckConstraint(
+                condition=Q(is_active=False) | (~Q(label_ckb="") & ~Q(label_ar="")),
+                name="attribute_active_has_all_labels",
+            ),
+            models.CheckConstraint(condition=~Q(label_en=""), name="attribute_label_en_set"),
+        ]
+
+    def __str__(self):
+        return self.key
+
+    @property
+    def is_archived(self):
+        return self.archived_at is not None
+
+
+class AttributeOption(models.Model):
+    """A choice of a single or multiple selection. Archived options stay on products that
+    already chose them but cannot be chosen again."""
+
+    definition = models.ForeignKey(AttributeDefinition, models.PROTECT, related_name="options")
+    key = models.CharField(max_length=40, editable=False)
+    label_en = models.CharField(max_length=100)
+    label_ckb = models.CharField(max_length=100, blank=True)
+    label_ar = models.CharField(max_length=100, blank=True)
+    display_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["display_order", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["definition", "key"], name="attribute_option_key_unique"),
+            models.CheckConstraint(condition=~Q(label_en=""), name="attribute_option_label_en_set"),
+        ]

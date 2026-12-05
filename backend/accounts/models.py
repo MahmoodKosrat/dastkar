@@ -258,6 +258,12 @@ class AuditLog(models.Model):
         SPECIALTY_REQUEST_REJECTED = "specialty_request_rejected"
         SELLING_RESTRICTED = "selling_restricted"
         SELLING_RESTORED = "selling_restored"
+        ATTRIBUTE_CREATED = "attribute_created"
+        ATTRIBUTE_UPDATED = "attribute_updated"
+        ATTRIBUTE_ARCHIVED = "attribute_archived"
+        ATTRIBUTE_RESTORED = "attribute_restored"
+        PRODUCT_REMOVED = "product_removed"
+        PRODUCT_RESTORED = "product_restored"
 
     # PROTECT: an account with history is deactivated, not deleted.
     actor = models.ForeignKey(

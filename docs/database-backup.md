@@ -32,12 +32,13 @@ The dump holds only database rows. Pictures are files, in two folders that must 
 | Folder | Holds | Default | Setting | Public? |
 |---|---|---|---|---|
 | `backend\media\` | category and subcategory pictures | `backend\media` | `DJANGO_MEDIA_ROOT` | Yes, served at `/media/` |
-| `backend\private_media\` | applicants' logos, covers and portfolio pictures | `backend\private_media` | `DJANGO_PRIVATE_MEDIA_ROOT` | **No.** Only the API streams them, to the owner and to reviewers with `manage_artisans` |
+| `backend\private_media\` | applicants' logos, covers and portfolio pictures, **and product pictures (`artisans\products\`)** | `backend\private_media` | `DJANGO_PRIVATE_MEDIA_ROOT` | **No.** Only the API streams them, to the owner and to reviewers with `manage_artisans` |
 
 - Copy both after `backup-db.ps1` (for example `Copy-Item backend\media, backend\private_media -Destination $HOME\DastkarBackups\files-YYYYMMDD -Recurse`). Neither folder exists until the first upload; skip a missing one.
 - `private_media` holds personal photographs: keep its copy as private as the dump, unencrypted copies included. Never put it, or a copy of it, under `media` or in a web-served or synced folder, and never commit either folder (both are git-ignored).
 - Never delete either folder to "clean up". To restore, put the files back at the same relative paths before starting Django.
 - Not tested: restoring the dump and the folders together on another machine.
+- Product rows point at the files in `private_media\artisans\products\`: a dump restored without that folder shows products whose pictures answer 404, and a folder without its dump holds orphaned files. Copy the two together, before every migration that touches products.
 
 ## Recover
 

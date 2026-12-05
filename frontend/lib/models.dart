@@ -633,3 +633,321 @@ class CategoryTree {
   final String icon;
   final List<({int id, String name})> children;
 }
+
+
+// --- Products and attributes ---------------------------------------------------------------
+
+Map<String, String> _labels(Object? json) => {
+  for (final e in (json as Map<String, dynamic>? ?? const {}).entries) e.key: e.value as String,
+};
+
+String _pickLabel(Map<String, String> labels, String code) =>
+    labels[code]?.isNotEmpty == true ? labels[code]! : labels['en'] ?? '';
+
+/// One field of the effective schema, rendered by the product editor.
+class AttrField {
+  AttrField.fromJson(Map<String, dynamic> json)
+    : key = json['key'] as String,
+      type = json['type'] as String,
+      required = json['required'] as bool,
+      unit = json['unit'] as String? ?? '',
+      min = json['min'] as num?,
+      max = json['max'] as num?,
+      maxLength = json['max_length'] as int?,
+      labels = _labels(json['labels']),
+      help = _labels(json['help']),
+      options = [
+        for (final o in json['options'] as List<dynamic>)
+          (key: (o as Map<String, dynamic>)['key'] as String, labels: _labels(o['labels'])),
+      ];
+
+  final String key;
+
+  /// `short_text`, `long_text`, `number`, `measurement`, `boolean`, `single` or `multiple`.
+  final String type;
+  final bool required;
+  final String unit;
+  final num? min;
+  final num? max;
+  final int? maxLength;
+  final Map<String, String> labels;
+  final Map<String, String> help;
+  final List<({String key, Map<String, String> labels})> options;
+
+  String label(String code) => _pickLabel(labels, code);
+  String helpText(String code) => _pickLabel(help, code);
+  String optionLabel(String optionKey, String code) {
+    for (final o in options) {
+      if (o.key == optionKey) return _pickLabel(o.labels, code);
+    }
+    return optionKey;
+  }
+}
+
+/// A subcategory the Artisan may sell in now, with its effective attribute schema.
+class SellableSpecialty {
+  SellableSpecialty.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      names = _labels(json['names']),
+      categoryNames = _labels(json['category_names']),
+      schema = [for (final f in json['schema'] as List<dynamic>) AttrField.fromJson(f as Map<String, dynamic>)];
+
+  final int id;
+  final Map<String, String> names;
+  final Map<String, String> categoryNames;
+  final List<AttrField> schema;
+
+  String label(String code) => '${_pickLabel(categoryNames, code)} · ${_pickLabel(names, code)}';
+}
+
+class ProductSetup {
+  ProductSetup.fromJson(Map<String, dynamic> json)
+    : eligible = json['eligible'] as bool,
+      reasons = [for (final r in json['reasons'] as List<dynamic>) r as String],
+      specialties = [
+        for (final s in json['subcategories'] as List<dynamic>) SellableSpecialty.fromJson(s as Map<String, dynamic>),
+      ],
+      maxImages = json['max_images'] as int;
+
+  final bool eligible;
+  final List<String> reasons;
+  final List<SellableSpecialty> specialties;
+  final int maxImages;
+}
+
+class ProductImageRef {
+  ProductImageRef.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      url = json['url'] as String,
+      isCover = json['is_cover'] as bool? ?? false;
+
+  final int id;
+  final String url;
+  final bool isCover;
+}
+
+/// A product as its owner (or the Super Admin) sees it.
+class Product {
+  Product.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      status = json['status'] as String,
+      title = json['title'] as String,
+      description = json['description'] as String? ?? '',
+      subcategoryId = (json['subcategory'] as Map<String, dynamic>)['id'] as int,
+      subcategoryNames = _labels((json['subcategory'] as Map<String, dynamic>)['names']),
+      categoryNames = _labels((json['subcategory'] as Map<String, dynamic>)['category_names']),
+      price = json['price_iqd'] as int?,
+      discount = json['discount_price_iqd'] as int?,
+      effective = json['effective_price_iqd'] as int?,
+      mode = json['production_mode'] as String,
+      stock = json['stock_quantity'] as int?,
+      prepValue = (json['prep_time'] as Map<String, dynamic>?)?['value'] as int?,
+      prepUnit = (json['prep_time'] as Map<String, dynamic>?)?['unit'] as String? ?? '',
+      customizable = json['is_customizable'] as bool,
+      available = json['is_available'] as bool,
+      cover = json['cover'] as String?,
+      visible = json['publicly_visible'] as bool? ?? false,
+      issues = {
+        for (final e in (json['issues'] as Map<String, dynamic>? ?? const {}).entries) e.key: e.value as String,
+      },
+      removedReason = json['removed_reason'] as String? ?? '',
+      images = [
+        for (final i in json['images'] as List<dynamic>? ?? const []) ProductImageRef.fromJson(i as Map<String, dynamic>),
+      ],
+      attributes = Map<String, Object?>.from(json['attributes'] as Map<String, dynamic>? ?? const {}),
+      schema = [
+        for (final f in json['schema'] as List<dynamic>? ?? const []) AttrField.fromJson(f as Map<String, dynamic>),
+      ],
+      preview = json['preview'] == null ? null : PublicProduct.fromJson(json['preview'] as Map<String, dynamic>),
+      shopName = (json['shop'] as Map<String, dynamic>?)?['business_name'] as String?;
+
+  final int id;
+
+  /// `draft`, `published`, `hidden`, `archived` or `removed`.
+  final String status;
+  final String title;
+  final String description;
+  final int subcategoryId;
+  final Map<String, String> subcategoryNames;
+  final Map<String, String> categoryNames;
+  final int? price;
+  final int? discount;
+  final int? effective;
+
+  /// `ready_made` or `made_to_order`.
+  final String mode;
+  final int? stock;
+  final int? prepValue;
+  final String prepUnit;
+  final bool customizable;
+  final bool available;
+  final String? cover;
+  final bool visible;
+
+  /// What stops it from being public, `{field: code}`.
+  final Map<String, String> issues;
+  final String removedReason;
+  final List<ProductImageRef> images;
+  final Map<String, Object?> attributes;
+  final List<AttrField> schema;
+  final PublicProduct? preview;
+  final String? shopName;
+
+  String specialty(String code) => '${_pickLabel(categoryNames, code)} · ${_pickLabel(subcategoryNames, code)}';
+}
+
+/// A product row of a public shop.
+class ProductRow {
+  ProductRow.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      title = json['title'] as String,
+      subcategory = json['subcategory'] as String,
+      price = json['price_iqd'] as int?,
+      effective = json['effective_price_iqd'] as int?,
+      inStock = json['in_stock'] as bool,
+      available = json['is_available'] as bool,
+      cover = json['cover'] as String?;
+
+  final int id;
+  final String title;
+  final String subcategory;
+  final int? price;
+  final int? effective;
+  final bool inStock;
+  final bool available;
+  final String? cover;
+}
+
+/// A product as customers see it: allowlisted fields only.
+class PublicProduct {
+  PublicProduct.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      title = json['title'] as String,
+      description = json['description'] as String,
+      subcategory = (json['subcategory'] as Map<String, dynamic>)['name'] as String,
+      category = (json['subcategory'] as Map<String, dynamic>)['category'] as String,
+      price = json['price_iqd'] as int?,
+      discount = json['discount_price_iqd'] as int?,
+      effective = json['effective_price_iqd'] as int?,
+      mode = json['production_mode'] as String,
+      stock = json['stock_quantity'] as int?,
+      inStock = json['in_stock'] as bool,
+      prepValue = (json['prep_time'] as Map<String, dynamic>?)?['value'] as int?,
+      prepUnit = (json['prep_time'] as Map<String, dynamic>?)?['unit'] as String? ?? '',
+      customizable = json['is_customizable'] as bool,
+      available = json['is_available'] as bool,
+      images = [for (final i in json['images'] as List<dynamic>) ProductImageRef.fromJson(i as Map<String, dynamic>)],
+      attributes = [
+        for (final a in json['attributes'] as List<dynamic>)
+          (
+            label: (a as Map<String, dynamic>)['label'] as String,
+            unit: a['unit'] as String? ?? '',
+            value: a['value'],
+          ),
+      ],
+      shopSlug = (json['shop'] as Map<String, dynamic>)['slug'] as String,
+      shopName = (json['shop'] as Map<String, dynamic>)['business_name'] as String,
+      city = (json['shop'] as Map<String, dynamic>)['city'] as String,
+      district = (json['shop'] as Map<String, dynamic>)['district'] as String,
+      delivery = (json['shop'] as Map<String, dynamic>)['offers_delivery'] as bool,
+      pickup = (json['shop'] as Map<String, dynamic>)['offers_pickup'] as bool,
+      shopState = ((json['shop'] as Map<String, dynamic>)['availability'] as Map<String, dynamic>)['state'] as String,
+      shopMessage = ((json['shop'] as Map<String, dynamic>)['availability'] as Map<String, dynamic>)['message'] as String? ?? '';
+
+  final int id;
+  final String title;
+  final String description;
+  final String subcategory;
+  final String category;
+  final int? price;
+  final int? discount;
+  final int? effective;
+  final String mode;
+  final int? stock;
+  final bool inStock;
+  final int? prepValue;
+  final String prepUnit;
+  final bool customizable;
+  final bool available;
+  final List<ProductImageRef> images;
+  final List<({String label, String unit, Object? value})> attributes;
+  final String shopSlug;
+  final String shopName;
+  final String city;
+  final String district;
+  final bool delivery;
+  final bool pickup;
+  final String shopState;
+  final String shopMessage;
+}
+
+/// An attribute definition as the Super Admin manages it.
+class AttrDefinition {
+  AttrDefinition.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      key = json['key'] as String,
+      type = json['type'] as String,
+      category = json['category'] as int?,
+      subcategory = json['subcategory'] as int?,
+      labelEn = json['label_en'] as String,
+      labelCkb = json['label_ckb'] as String,
+      labelAr = json['label_ar'] as String,
+      required = json['is_required'] as bool,
+      unit = json['unit'] as String,
+      minValue = json['min_value'] as num?,
+      maxValue = json['max_value'] as num?,
+      maxLength = json['max_length'] as int?,
+      order = json['display_order'] as int,
+      active = json['is_active'] as bool,
+      archived = json['archived'] as bool,
+      inUse = json['in_use'] as bool,
+      options = [
+        for (final o in json['options'] as List<dynamic>)
+          (
+            id: (o as Map<String, dynamic>)['id'] as int,
+            key: o['key'] as String,
+            labelEn: o['label_en'] as String,
+            labelCkb: o['label_ckb'] as String,
+            labelAr: o['label_ar'] as String,
+            active: o['is_active'] as bool,
+            archived: o['archived'] as bool,
+          ),
+      ];
+
+  final int id;
+  final String key;
+  final String type;
+  final int? category;
+  final int? subcategory;
+  final String labelEn;
+  final String labelCkb;
+  final String labelAr;
+  final bool required;
+  final String unit;
+  final num? minValue;
+  final num? maxValue;
+  final int? maxLength;
+  final int order;
+  final bool active;
+  final bool archived;
+  final bool inUse;
+  final List<({int id, String key, String labelEn, String labelCkb, String labelAr, bool active, bool archived})> options;
+}
+
+/// A row of the Super Admin's product list.
+class AdminProductRow {
+  AdminProductRow.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      status = json['status'] as String,
+      title = json['title'] as String,
+      shopName = (json['shop'] as Map<String, dynamic>)['business_name'] as String,
+      visible = json['publicly_visible'] as bool,
+      price = json['effective_price_iqd'] as int?;
+
+  final int id;
+  final String status;
+  final String title;
+  final String shopName;
+  final bool visible;
+  final int? price;
+}

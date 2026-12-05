@@ -156,6 +156,40 @@ check("guest lists the shop", [r["slug"] for r in call("GET", "shops/?search=E2E
 check("customer reads public shops", call("GET", "shops/", None, c_token)[0], 200)
 check("shop portfolio is public", call("GET", "shops/e2e-clay/portfolio/")[0], 200)
 check("unknown shop", call("GET", "shops/nobody-here/")[0], 404)
+# Products: eligibility, ownership, visibility and moderation.
+status, setup = call("GET", "artisans/products/schema/", None, ap_token)
+check("editor schema for the Artisan", (status, [x["id"] for x in setup["subcategories"]]), (200, [sub_id]))
+check("guest products list", call("GET", "artisans/products/")[0], 401)
+check("customer products list", call("GET", "artisans/products/", None, c_token)[0], 403)
+check("admin products list", call("GET", "artisans/products/", None, a_token)[0], 403)
+status, product = call("POST", "artisans/products/", {"subcategory": sub_id, "title": "E2E bowl", "description": "A bowl", "price_iqd": 9000, "stock_quantity": 2}, ap_token)
+check("Artisan creates a draft", status, 201)
+pid = product["id"]
+other_sub = [s["id"] for s in call("GET", f"catalog/categories/{tree}/")[1]["subcategories"] if s["id"] != sub_id][0]
+check("unapproved subcategory refused", call("POST", "artisans/products/", {"subcategory": other_sub, "title": "x"}, ap_token)[0], 400)
+check("customer creates a product", call("POST", "artisans/products/", {"subcategory": sub_id}, c_token)[0], 403)
+for field in ("status", "profile", "effective_price_iqd", "published_at", "removed_reason"):
+    check(f"product with {field}", call("PATCH", f"artisans/products/{pid}/", {field: 1}, ap_token)[0], 400)
+for bad in (0, -1, 1.5, "x", 10**9):
+    check(f"price {bad!r}", call("PATCH", f"artisans/products/{pid}/", {"price_iqd": bad}, ap_token)[0], 400)
+check("discount not lower", call("PATCH", f"artisans/products/{pid}/", {"discount_price_iqd": 9000}, ap_token)[0], 400)
+check("publish without a picture", call("POST", f"artisans/products/{pid}/publish/", {}, ap_token)[0], 400)
+check("draft is not public", call("GET", f"products/{pid}/")[0], 404)
+check("another account cannot read it", call("GET", f"artisans/products/{pid}/", None, c_token)[0], 403)
+check("no hard delete", call("DELETE", f"artisans/products/{pid}/", None, ap_token)[0], 405)
+check("attribute admin refused to an Admin", call("GET", "admin/catalog/attributes/", None, a_token)[0], 403)
+check("attribute admin refused to a customer", call("GET", "admin/catalog/attributes/", None, c_token)[0], 403)
+check("product moderation refused to an Admin", call("POST", f"admin/artisans/products/{pid}/remove/", {"reason": "x"}, a_token)[0], 403)
+check("product moderation refused to the Artisan", call("POST", f"admin/artisans/products/{pid}/remove/", {"reason": "x"}, ap_token)[0], 403)
+check("attribute admin works for the Super Admin", call("GET", "admin/catalog/attributes/", None, r_token)[0], 200)
+check("removal needs a reason", call("POST", f"admin/artisans/products/{pid}/remove/", {"reason": " "}, r_token)[0], 400)
+status, removed = call("POST", f"admin/artisans/products/{pid}/remove/", {"reason": "E2E removal"}, r_token)
+check("Super Admin removes the product", (status, removed["status"]), (200, "removed"))
+for action in ("publish", "hide", "archive", "duplicate"):
+    check(f"Artisan {action} on a removed product", call("POST", f"artisans/products/{pid}/{action}/", {}, ap_token)[0], 400)
+check("Artisan edit on a removed product", call("PATCH", f"artisans/products/{pid}/", {"title": "again"}, ap_token)[0], 400)
+check("Artisan still reads the reason", call("GET", f"artisans/products/{pid}/", None, ap_token)[1]["removed_reason"], "E2E removal")
+check("shop products are public", call("GET", "shops/e2e-clay/products/")[0], 200)
 check("restore twice", call("DELETE", restriction, None, a_token)[0], 400)
 check("Artisan role cannot be added through application data", call("PATCH", "artisans/application/", {"is_artisan": True}, ap_token)[0] in (400, 404), True)
 

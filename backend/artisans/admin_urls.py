@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import shop_views as sv, views as v
+from . import product_views as pv, shop_views as sv, views as v
 from .urls import act
 
 urlpatterns = [
@@ -17,4 +17,9 @@ urlpatterns = [
     path("profiles/", sv.AdminProfileListView.as_view()),
     path("profiles/<int:pk>/", sv.AdminProfileView.as_view()),
     path("profiles/<int:pk>/restriction/", v.AdminRestrictionView.as_view()),
+    path("products/", pv.AdminProductListView.as_view()),
+    path("products/<int:pk>/", pv.AdminProductView.as_view()),
+    path("products/<int:pk>/images/<int:image_id>/", pv.AdminProductImageView.as_view()),
+    path("products/<int:pk>/remove/", pv.AdminRemoveView.as_view()),
+    path("products/<int:pk>/restore/", pv.AdminRestoreView.as_view()),
 ]

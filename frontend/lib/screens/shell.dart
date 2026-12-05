@@ -14,6 +14,7 @@ import 'artisan_studio.dart';
 import 'audit.dart';
 import 'categories.dart';
 import 'home.dart';
+import 'product_admin.dart';
 import 'profile.dart';
 import 'users.dart';
 
@@ -25,6 +26,8 @@ enum AppSection {
   users,
   categories,
   applications,
+  attributes,
+  productsAdmin,
   admins,
   audit,
   profile,
@@ -37,7 +40,7 @@ List<AppSection> sectionsFor(Account user) => [
     AppSection.users,
     if (user.can(Permission.categories)) AppSection.categories,
     if (user.can(Permission.artisans)) AppSection.applications,
-    if (user.isSuperAdmin) ...[AppSection.admins, AppSection.audit],
+    if (user.isSuperAdmin) ...[AppSection.attributes, AppSection.productsAdmin, AppSection.admins, AppSection.audit],
   ] else ...[
     AppSection.home,
     if (user.isArtisan) AppSection.studio,
@@ -54,6 +57,8 @@ List<AppSection> sectionsFor(Account user) => [
   AppSection.users => (Icons.group_outlined, T.users),
   AppSection.categories => (Icons.category_outlined, T.categories),
   AppSection.applications => (Icons.assignment_ind_outlined, T.manageApplications),
+  AppSection.attributes => (Icons.tune, T.attrTitle),
+  AppSection.productsAdmin => (Icons.inventory_2_outlined, T.adminProducts),
   AppSection.admins => (Icons.shield_outlined, T.admins),
   AppSection.audit => (Icons.list_alt, T.auditLog),
   AppSection.profile => (Icons.person_outline, T.profile),
@@ -127,6 +132,8 @@ class _RoleShellState extends State<RoleShell> {
       key: ValueKey('applications $_visit'),
       session: widget.session,
     ),
+    AppSection.attributes => AttributesView(session: widget.session),
+    AppSection.productsAdmin => ProductsAdminView(session: widget.session),
     AppSection.admins => UsersView(
       key: ValueKey('admins $_visit'),
       session: widget.session,

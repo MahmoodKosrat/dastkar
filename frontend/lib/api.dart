@@ -391,6 +391,125 @@ class ApiClient {
   Future<Shop> shop(String slug) async =>
       _shop(await _send('GET', 'shops/$slug/', auth: false));
 
+  // --- Products (Artisan) -------------------------------------------------------
+
+  Product _product(Map<String, dynamic> json) {
+    try {
+      return Product.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  Future<ProductSetup> productSetup() async =>
+      ProductSetup.fromJson(await _send('GET', 'artisans/products/schema/'));
+
+  Future<Paged<Product>> myProducts({String? status, int page = 1}) async => Paged.fromJson(
+    await _send('GET', 'artisans/products/', query: {'status': ?status, if (page > 1) 'page': '$page'}),
+    _product,
+  );
+
+  Future<Product> product(int id) async => _product(await _send('GET', 'artisans/products/$id/'));
+
+  Future<Product> createProduct(Map<String, Object?> fields) async =>
+      _product(await _send('POST', 'artisans/products/', body: fields));
+
+  Future<Product> saveProduct(int id, Map<String, Object?> fields) async =>
+      _product(await _send('PATCH', 'artisans/products/$id/', body: fields));
+
+  /// [action] is `publish`, `hide`, `archive` or `duplicate`.
+  Future<Product> productAction(int id, String action) async =>
+      _product(await _send('POST', 'artisans/products/$id/$action/'));
+
+  Future<Product> addProductImage(int id, List<int> bytes, String name) async => _product(
+    await _send('POST', 'artisans/products/$id/images/', upload: (bytes: bytes, name: name)),
+  );
+
+  Future<Product> deleteProductImage(int id, int imageId) async =>
+      _product(await _send('DELETE', 'artisans/products/$id/images/$imageId/'));
+
+  Future<Product> setProductCover(int id, int imageId) async =>
+      _product(await _send('POST', 'artisans/products/$id/images/$imageId/cover/'));
+
+  Future<Product> reorderProductImages(int id, List<int> ids) async =>
+      _product(await _send('POST', 'artisans/products/$id/images/order/', body: {'ids': ids}));
+
+  // --- Products (public) ----------------------------------------------------------
+
+  Future<Paged<ProductRow>> shopProducts(String slug, String language, {int page = 1}) async =>
+      Paged.fromJson(
+        await _send(
+          'GET',
+          'shops/$slug/products/',
+          auth: false,
+          query: {'lang': language, if (page > 1) 'page': '$page'},
+        ),
+        ProductRow.fromJson,
+      );
+
+  Future<PublicProduct> publicProduct(int id, String language) async {
+    final json = await _send('GET', 'products/$id/', auth: false, query: {'lang': language});
+    try {
+      return PublicProduct.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  // --- Super Admin: attributes and products -------------------------------------------
+
+  AttrDefinition _definition(Map<String, dynamic> json) => AttrDefinition.fromJson(json);
+
+  Future<Paged<AttrDefinition>> attributes({String? status, int? category, int page = 1}) async =>
+      Paged.fromJson(
+        await _send(
+          'GET',
+          'admin/catalog/attributes/',
+          query: {'status': ?status, if (category != null) 'category': '$category', if (page > 1) 'page': '$page'},
+        ),
+        _definition,
+      );
+
+  Future<AttrDefinition> createAttribute(Map<String, Object?> fields) async =>
+      _definition(await _send('POST', 'admin/catalog/attributes/', body: fields));
+
+  Future<AttrDefinition> updateAttribute(int id, Map<String, Object?> fields) async =>
+      _definition(await _send('PATCH', 'admin/catalog/attributes/$id/', body: fields));
+
+  Future<AttrDefinition> setAttributeArchived(int id, bool archived) async => _definition(
+    await _send('POST', 'admin/catalog/attributes/$id/${archived ? 'archive' : 'restore'}/'),
+  );
+
+  Future<AttrDefinition> addAttributeOption(int id, Map<String, Object?> fields) async =>
+      _definition(await _send('POST', 'admin/catalog/attributes/$id/options/', body: fields));
+
+  Future<AttrDefinition> setOptionArchived(int optionId, bool archived) async => _definition(
+    await _send('POST', 'admin/catalog/attribute-options/$optionId/${archived ? 'archive' : 'restore'}/'),
+  );
+
+  Future<Paged<AdminProductRow>> adminProducts({String? status, String search = '', int page = 1}) async =>
+      Paged.fromJson(
+        await _send(
+          'GET',
+          'admin/artisans/products/',
+          query: {
+            'status': ?status,
+            if (search.trim().isNotEmpty) 'search': search.trim(),
+            if (page > 1) 'page': '$page',
+          },
+        ),
+        AdminProductRow.fromJson,
+      );
+
+  Future<Product> adminProduct(int id) async =>
+      _product(await _send('GET', 'admin/artisans/products/$id/'));
+
+  Future<Product> removeProduct(int id, String reason) async =>
+      _product(await _send('POST', 'admin/artisans/products/$id/remove/', body: {'reason': reason}));
+
+  Future<Product> restoreProduct(int id) async =>
+      _product(await _send('POST', 'admin/artisans/products/$id/restore/'));
+
   Future<void> markNotificationsRead() =>
       _send('POST', 'artisans/notifications/');
 

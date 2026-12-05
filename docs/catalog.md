@@ -112,3 +112,39 @@ Run on the real development database on 4 December 2026 after a verified backup:
 ```powershell
 .venv\Scripts\python manage.py test catalog
 ```
+
+## Product attributes (Phase 4)
+
+The product editor shows the fields the Super Admin defines here, per category or per subcategory; no screen or form knows a category name, slug or id. Code: `catalog/attributes.py` (rules), `catalog/attribute_views.py` (API), models `AttributeDefinition` and `AttributeOption` (migration `catalog` 0002).
+
+**A definition** has a stable `key` (never changes), a type, English, Kurdish and Arabic labels and help, `is_required`, a `unit` (measurements), numeric limits, a text length limit, a display order, `is_active` and `archived_at`. Types: `short_text`, `long_text`, `number`, `measurement` (a number in a fixed unit), `boolean`, `single`, `multiple`. Options have their own stable `key`, three labels, an order, and the same active and archived flags.
+
+**Scope and inheritance.** Exactly one of `category` or `subcategory` is set (database check). The effective schema of a subcategory is its category's active definitions, then its own, each by display order. A key must be unique along that chain (`duplicate_key`): a category key cannot clash with a subcategory key beneath it, and nothing silently overrides anything. Restoring an archived definition re-checks the key.
+
+**Changing definitions that products use.**
+- Labels, help, order, required, active and numeric or length limits can change at any time; stored values are untouched.
+- The key and the scope never change. The **type and unit cannot change once values exist** (`in_use`): archive the old definition and create a new one.
+- Nothing is deleted (no delete endpoint). Archived definitions and options stay stored and linked to the products that hold them (foreign keys are `PROTECT`).
+- An archived definition is no longer asked for or shown to customers. An archived option cannot be chosen again, but a product that already holds it keeps it, and may resend it unchanged.
+- Adding a required attribute does **not** unpublish anything. Products that no longer satisfy the schema stay public, are flagged `issues` for their owner, and must satisfy current requirements the next time their selling content is edited, published or republished.
+- Schema changes lock the category row; publishing locks it after the product, so a publish and a schema change cannot interleave.
+
+**Values** (`ProductAttributeValue`, in `artisans`) are typed columns (text, decimal, boolean, options through a many-to-many), unique per product and definition. Validation: type, option membership and activity, numeric bounds (default 0 to 1,000,000,000, three decimals), text length, no duplicates, no keys outside the effective schema (so another category's attributes are refused). Values of a definition that stopped applying (another subcategory, archived) stay stored and are not shown.
+
+**API (Super Admin only, `/api/admin/catalog/`).** `GET, POST attributes/` (filters `status` active, inactive or archived, `category`, `subcategory` (its effective set), `search`), `GET, PATCH attributes/<id>/`, `POST attributes/<id>/archive/`, `restore/`, `POST attributes/<id>/options/`, `PATCH attribute-options/<id>/`, `POST attribute-options/<id>/archive/`, `restore/`. `manage_categories` does not include this: it is not delegated. Every change writes an `attribute_*` audit entry.
+
+**Seed.** `manage.py seed_attributes` (after `seed_catalog`) adds the missing initial definitions, found by category slug and key, creating them active with three-language labels. It never edits, reactivates or restores an existing definition. The Kurdish and Arabic labels are drafts for native-speaker review. The definitions are examples to review and change, not fixed forms; the food fields are information, not a food-safety certification:
+
+| Category | Required | Optional |
+|---|---|---|
+| Homemade Food | ingredients | allergens (gluten, tree nuts, peanuts, dairy, eggs, sesame), serving size, shelf life, storage instructions, how it is prepared |
+| Art and Paintings | art medium (oil, acrylic, watercolor, pencil or charcoal, digital, mixed), original or print, width, height (cm) | framing |
+| Handmade Crafts | materials | width, height (cm), weight (g), care instructions |
+| Accessories and Jewelry | material or metal | gemstone, length or size (cm), color, care instructions |
+| Clothing and Embroidery | fabric, size | measurements, color, washing instructions |
+| Personalized Gifts | materials | what can be personalized, packaging, occasion |
+| Other Handmade Products | none | materials, width, height (cm), care or additional information |
+
+Preparation time and customization are not attributes: they are fields of the product itself. Measurements carry sensible limits (for example width and height 0.1 to 1000 cm, weight 1 to 100,000 g), not zero to a billion. If a missing definition's key would clash with one that already applies to the same products (for example an administrator's subcategory attribute `materials`), the command stops and changes nothing, naming the clash.
+
+The seed was run on the real development database on 5 December 2026 after a verified backup (`dastkar-20261205-131527.dump`): 34 definitions (34 active, 0 inactive, 0 archived) and 28 options; a second run created 0. It writes no audit entries. Accounts, grants, audit rows, categories and subcategories are unchanged.

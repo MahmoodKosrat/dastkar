@@ -42,6 +42,12 @@ String errorText(BuildContext context, ApiError error) {
     'validation_error' when _anyField(error, 'unavailable_specialty') => context.tr(
       T.specialtyUnavailable,
     ),
+    'validation_error' when _anyField(error, 'specialty_not_approved') ||
+        _anyField(error, 'specialty_unavailable') => context.tr(T.errNotApproved),
+    'validation_error' when _anyField(error, 'last_image') => context.tr(T.errLastImage),
+    'validation_error' when _anyField(error, 'discount_not_lower') => context.tr(T.errDiscount),
+    'validation_error' when error.fieldCodes.keys.any((k) => k.startsWith('attributes.')) ||
+        error.fieldCodes.containsKey('images') => context.tr(T.errProductInvalid),
     'validation_error' when _anyField(error, 'consent_required') => context.tr(
       T.errConsent,
     ),

@@ -297,6 +297,11 @@ void main() {
           {'slug': 'away', 'business_name': 'Away Bakes', 'logo': null, 'city': 'Duhok', 'district': 'Center', 'state': 'vacation', 'specialties': []},
         ]));
       }
+      if (path == '/api/shops/saras-clay/products/') {
+        return json(page([
+          {'id': 9, 'title': 'Blue bowl', 'subcategory': 'Pottery', 'price_iqd': 15000, 'discount_price_iqd': 12000, 'effective_price_iqd': 12000, 'production_mode': 'ready_made', 'in_stock': true, 'is_available': true, 'cover': null},
+        ]));
+      }
       if (path == '/api/shops/saras-clay/') return json(shop ?? shopJson(owner: false, hours: {'sat': [['10:00', '14:00']]}, portfolio: [picture(1, caption: 'A bowl')]));
       if (path.startsWith('/api/catalog/categories/')) {
         if (path == '/api/catalog/categories/') {
@@ -346,8 +351,9 @@ void main() {
       expect(textLike('10:00 - 14:00'), findsOneWidget);
       expect(find.text('Saturday'), findsOneWidget);
       expect(find.text('Set by the Artisan, not by Dastkar.'), findsOneWidget);
-      await tester.ensureVisible(find.text('No products yet. Products will appear here soon.'));
-      expect(find.text('No products yet. Products will appear here soon.'), findsOneWidget);
+      await tester.ensureVisible(find.text('Blue bowl'));
+      expect(find.text('Blue bowl'), findsOneWidget); // a real product, no demonstration listing
+      expect(textLike('12,000'), findsOneWidget);
       expect(find.text('/shops/saras-clay'), findsOneWidget);
       // nothing private
       expect(find.textContaining('House 12'), findsNothing);

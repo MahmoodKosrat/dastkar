@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views as v
+from . import attribute_views as av, views as v
 from .models import Category, Subcategory
 
 
@@ -31,4 +31,12 @@ urlpatterns = [
         view(v.ArchiveView, model=Subcategory, archived=False),
     ),
     path("subcategories/<int:pk>/image/", view(v.ImageView, model=Subcategory)),
+    path("attributes/", av.DefinitionListView.as_view()),
+    path("attributes/<int:pk>/", av.DefinitionView.as_view()),
+    path("attributes/<int:pk>/archive/", view(av.DefinitionArchiveView)),
+    path("attributes/<int:pk>/restore/", view(av.DefinitionArchiveView, archived=False)),
+    path("attributes/<int:pk>/options/", av.OptionListView.as_view()),
+    path("attribute-options/<int:pk>/", av.OptionView.as_view()),
+    path("attribute-options/<int:pk>/archive/", view(av.OptionArchiveView)),
+    path("attribute-options/<int:pk>/restore/", view(av.OptionArchiveView, archived=False)),
 ]
