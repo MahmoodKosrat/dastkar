@@ -293,6 +293,57 @@ class AttributeTests(ProductCase):
         new = self.call("patch", f"{PRODUCTS}{other}/", self.artisan, {"attributes": {"finish": ["glossy"]}})
         self.assertEqual(new.json()["error"]["codes"]["attributes.finish"], ["invalid_option"])
 
+    def archive_option(self, definition, key):
+        option = next(o for o in definition["options"] if o["key"] == key)
+        self.assertEqual(self.call("post", f"/api/admin/catalog/attribute-options/{option['id']}/archive/", self.boss).status_code, 200)
+
+    def test_archived_options_follow_the_same_rules_for_single_and_multiple_choices(self):
+        for kind in ("single", "multiple"):
+            wrap = (lambda k: [k]) if kind == "multiple" else (lambda k: k)
+            d = self.choice(f"finish_{kind}", kind, "glossy", "matte")
+            mine, other = self.newdraft(attributes={d["key"]: wrap("glossy")}), self.newdraft()
+            self.archive_option(d, "glossy")
+            put = lambda pid, v: self.call("patch", f"{PRODUCTS}{pid}/", self.artisan, {"attributes": {d["key"]: v}})
+            self.assertEqual(put(mine, wrap("glossy")).status_code, 200, kind)  # a held selection may stay
+            self.assertEqual(put(other, wrap("glossy")).json()["error"]["codes"][f"attributes.{d['key']}"], ["invalid_option"], kind)  # not newly
+            self.assertEqual(put(mine, wrap("matte")).status_code, 200, kind)  # active options work, replacing it
+            self.assertEqual(put(mine, wrap("glossy")).status_code, 400, kind)  # removed: it cannot come back
+            self.assertEqual(self.call("get", f"{PRODUCTS}{mine}/", self.artisan).json()["attributes"][d["key"]], wrap("matte"))
+
+    def test_option_eligibility_does_not_transfer_between_definitions_that_share_a_key(self):
+        # 1. archive a category-wide definition, then create a subcategory one with the same key
+        old = self.choice("finish", "multiple", "glossy")
+        pid = self.newdraft(attributes={"finish": ["glossy"]})
+        self.assertEqual(self.call("post", f"{ATTR}{old['id']}/archive/", self.boss).status_code, 200)
+        new = self.choice("finish", "multiple", "glossy", "matte", subcategory=self.pottery.pk, category=None)
+        self.archive_option(new, "glossy")
+        r = self.call("patch", f"{PRODUCTS}{pid}/", self.artisan, {"attributes": {"finish": ["glossy"]}})
+        self.assertEqual(r.json()["error"]["codes"]["attributes.finish"], ["invalid_option"])
+        self.assertEqual(self.call("patch", f"{PRODUCTS}{pid}/", self.artisan, {"attributes": {"finish": ["matte"]}}).status_code, 200)
+        self.assertEqual(Product.objects.get(pk=pid).values.filter(definition_id=old["id"]).count(), 1)  # the history is kept
+        # 2. a product moves to another subcategory whose own definition reuses the key
+        a = self.choice("shine", "single", "glossy", "matte", subcategory=self.candles.pk, category=None)
+        self.archive_option(a, "glossy")
+        self.choice("shine", "single", "glossy", subcategory=self.pottery.pk, category=None)
+        moved = self.newdraft(attributes={"shine": "glossy"})  # held under the pottery definition
+        r = self.call("patch", f"{PRODUCTS}{moved}/", self.artisan, {"subcategory": self.candles.pk, "attributes": {"shine": "glossy"}})
+        self.assertEqual(r.json()["error"]["codes"]["attributes.shine"], ["invalid_option"])  # the candles definition archived it
+
+    def test_apply_values_itself_refuses_options_of_another_definition(self):
+        from catalog import attributes
+        from rest_framework.exceptions import ValidationError
+
+        a = self.choice("one", "single", "x")
+        b = self.choice("two", "single", "x")
+        pid = self.newdraft()
+        product = Product.objects.get(pk=pid)
+        from django.db import transaction
+
+        with self.assertRaises(ValidationError), transaction.atomic():  # as in production, the row is rolled back
+            attributes.apply_values(product, {AttributeDefinition.objects.get(pk=a["id"]): ["nope"]})
+        attributes.apply_values(product, {AttributeDefinition.objects.get(pk=b["id"]): ["x"]})
+        self.assertEqual([o.definition_id for o in product.values.get().options.all()], [b["id"]])
+
     def test_changing_the_subcategory_hides_incompatible_values_without_deleting_them(self):
         sub = self.call("post", ATTR, self.boss, {"key": "glaze", "type": "short_text", "label_en": "Glaze", "label_ckb": "ک", "label_ar": "م", "subcategory": self.pottery.pk, "is_active": True})
         self.assertEqual(sub.status_code, 201)

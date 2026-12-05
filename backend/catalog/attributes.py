@@ -120,8 +120,10 @@ def _clean(d, value, kept):
 
 def validate_values(subcategory, supplied, held=None):
     """Cleans a dict {key: value} for `subcategory`. Unknown keys, wrong types, unusable
-    options and out-of-range numbers are refused, drafts included. `held` maps a key to
-    the option keys the product already holds. Returns {definition: cleaned or None}."""
+    options and out-of-range numbers are refused, drafts included. `held` maps a definition
+    **id** to the option keys the product holds for exactly that definition (see
+    `held_options`): a selection held under another or an archived definition authorises
+    nothing here. Returns {definition: cleaned or None}."""
     definitions = {d.key: d for d in effective_definitions(subcategory)}
     cleaned, errors = {}, {}
     for key, value in supplied.items():
@@ -130,7 +132,7 @@ def validate_values(subcategory, supplied, held=None):
             errors[f"attributes.{key}"] = [ErrorDetail("Not an attribute of this subcategory.", "unknown_attribute")]
             continue
         try:
-            cleaned[d] = _clean(d, value, (held or {}).get(key, ()))
+            cleaned[d] = _clean(d, value, (held or {}).get(d.pk, ()))
         except ValueError as e:
             errors[f"attributes.{key}"] = [ErrorDetail("Invalid value.", str(e))]
     if errors:
@@ -162,10 +164,12 @@ def _read(d, v):
 
 
 def held_options(product):
-    """{definition key: option keys} the product holds, archived ones included."""
+    """{definition id: option keys} the product holds, archived ones included. Keyed by the
+    definition's id, not its reusable key: a key can be reused after archiving, and
+    historical eligibility must not move to the new definition."""
     out = {}
-    for v in product.values.select_related("definition").prefetch_related("options"):
-        out[v.definition.key] = [o.key for o in v.options.all()]
+    for v in product.values.prefetch_related("options"):
+        out[v.definition_id] = [o.key for o in v.options.all()]
     return out
 
 
@@ -191,8 +195,15 @@ def apply_values(product, cleaned):
         row.bool_value = value if d.type == T.BOOLEAN else None
         row.save()
         if d.type in CHOICE:
-            # keep archived choices the product already holds; replace the rest
-            row.options.set(O.objects.filter(definition=d, key__in=value))
+            # Only options of this exact definition, and only usable ones, or ones this row already
+            # holds (a historical selection may stay; once removed it cannot come back).
+            held = row.options.values_list("pk", flat=True)
+            chosen = O.objects.filter(definition=d, key__in=value).filter(
+                Q(is_active=True, archived_at=None) | Q(pk__in=list(held))
+            )
+            if chosen.count() != len(value):
+                fail(f"attributes.{d.key}", "invalid_option", "An option is not available.")
+            row.options.set(chosen)
 
 
 def public_attributes(product, lang):
