@@ -225,7 +225,9 @@ def _admin_item(p, request, visible):
         "id": p.pk, "status": p.status, "title": p.title, "updated_at": p.updated_at,
         "shop": {"id": p.profile_id, "slug": p.profile.slug, "business_name": p.profile.business_name},
         "subcategory": svc._sub(p.subcategory), "effective_price_iqd": p.effective_price_iqd,
-        "publicly_visible": p.pk in visible,
+        "publicly_visible": p.pk in visible, "is_available": p.is_available,
+        "in_stock": p.production_mode == "made_to_order" or bool(p.stock_quantity),
+        "removed_reason": p.removed_reason, "removed_at": p.removed_at,
     }  # fmt: skip
 
 
@@ -241,6 +243,11 @@ class AdminProductListView(AdminView):
         if q.get("search", "").strip():
             term = q["search"].strip()
             rows = rows.filter(Q(title__icontains=term) | Q(profile__business_name__icontains=term))
+        if q.get("visible", "") not in ("", "true", "false"):
+            raise ValidationError({"visible": ["Use true or false."]})
+        if q.get("visible") in ("true", "false"):
+            live = svc.public_products().values("pk")
+            rows = rows.filter(pk__in=live) if q["visible"] == "true" else rows.exclude(pk__in=live)
         paginator = Pagination()
         page = paginator.paginate_queryset(rows.order_by("-updated_at", "-id"), request, view=self)
         visible = set(svc.public_products().filter(pk__in=[p.pk for p in page]).values_list("pk", flat=True))
@@ -256,6 +263,18 @@ class AdminProductView(AdminView):
         data["cover"] = data["images"][0]["url"] if data["images"] else None
         data["shop"] = {"id": p.profile_id, "slug": p.profile.slug, "business_name": p.profile.business_name}
         data["removed_at"] = p.removed_at
+        lang = request.query_params.get("lang", "en")
+        data["attribute_view"] = attrs.public_attributes(p, lang if lang in LANGUAGES else "en")  # what customers see, labelled
+        data["is_available"], data["in_stock"] = p.is_available, p.production_mode == "made_to_order" or bool(p.stock_quantity)
+        # Moderation history: who removed or restored it and why, from the audit log (never edited).
+        from accounts.models import AuditLog
+
+        entries = AuditLog.objects.filter(object_type="product", object_id=p.pk, action__in=["product_removed", "product_restored"]).select_related("actor")
+        data["moderation_history"] = [
+            {"id": e.pk, "action": e.action, "reason": (e.changes or {}).get("reason", ""),
+             "actor": e.actor.email if e.actor else None, "created_at": e.created_at}
+            for e in entries
+        ]  # fmt: skip
         return Response(data)
 
 

@@ -1,8 +1,9 @@
 """Shop API: the owner's management endpoints, the public shops and the reviewers' view."""
 
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
+from rest_framework.exceptions import ErrorDetail
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -15,6 +16,8 @@ from dastkar.images import clean_image, reject
 from dastkar.search import search_q
 
 from . import serializers as s, shop
+from .eligibility import publishing_eligibility
+from .products import public_products
 from .models import BusinessProfile
 from .views import CanReviewArtisans
 
@@ -183,25 +186,54 @@ class PublicPortfolioView(APIView):
 
 
 class AdminProfileListView(APIView):
+    """Approved shops for reviewers: filters `search`, `restricted`, `public` (true or false),
+    `state` (open, temporarily_closed, vacation, restricted) and `category` or `specialty`
+    (an approved, currently usable one). Counts come from one annotated query."""
+
     permission_classes = [CanReviewArtisans]
 
     def get(self, request):
         q = request.query_params
-        rows = BusinessProfile.objects.select_related("user")
+        rows = BusinessProfile.objects.select_related("user").annotate(
+            product_total=Count("products", distinct=True),
+            product_published=Count("products", filter=Q(products__status="published"), distinct=True),
+        )
         if q.get("search", "").strip():
             term = q["search"].strip()
             rows = rows.filter(Q(business_name__icontains=term) | Q(user__full_name__icontains=term) | Q(user__email__icontains=term))
+        for param in ("restricted", "public"):
+            if q.get(param, "") not in ("", "true", "false"):
+                raise serializers.ValidationError({param: [ErrorDetail("Use true or false.", code="invalid")]})
         if q.get("restricted") in ("true", "false"):
             rows = rows.filter(restricted_at__isnull=q["restricted"] == "false")
+        if q.get("public") in ("true", "false"):
+            visible = shop.public_profiles().values("pk")
+            rows = rows.filter(pk__in=visible) if q["public"] == "true" else rows.exclude(pk__in=visible)
+        for param, lookup in (("specialty", "subcategory_id"), ("category", "subcategory__category_id")):
+            if q.get(param, "").isdigit():
+                rows = rows.filter(specialties__in=shop.ApprovedSpecialty.objects.filter(**{lookup: int(q[param])}))
+        state = q.get("state", "")
+        if state and state not in ("open", "temporarily_closed", "vacation", "restricted"):
+            raise serializers.ValidationError({"state": [ErrorDetail("Unknown state.", code="invalid")]})
         paginator = Pagination()
-        page = paginator.paginate_queryset(rows.order_by("business_name", "id"), request, view=self)
-        public = set(shop.public_profiles().values_list("pk", flat=True))
+        ordered = rows.distinct().order_by("business_name", "id")
+        if state:  # the state is computed (vacation dates), so it is filtered on the ids of the matching shops
+            ordered = ordered.filter(pk__in=[p.pk for p in rows.distinct() if shop.shop_state(p)["state"] == state])
+        page = paginator.paginate_queryset(ordered, request, view=self)
+        public = set(shop.public_profiles().filter(pk__in=[p.pk for p in page]).values_list("pk", flat=True))
+        visible_products = dict(
+            public_products().filter(profile_id__in=[p.pk for p in page]).values_list("profile_id").annotate(n=Count("id"))
+        )
         return paginator.get_paginated_response(
             [
-                {"id": p.pk, "slug": p.slug, "business_name": p.business_name,
-                 "applicant": {"full_name": p.user.full_name, "email": p.user.email},
+                {"id": p.pk, "slug": p.slug, "business_name": p.business_name, "application_id": p.application_id,
+                 "applicant": {"id": p.user_id, "full_name": p.user.full_name, "email": p.user.email},
+                 "approved_at": p.approved_at, "city": p.city, "district": p.district,
                  "state": shop.shop_state(p)["state"], "publicly_visible": p.pk in public,
-                 "restricted": bool(p.restricted_at)}
+                 "restricted": bool(p.restricted_at),
+                 "eligible_to_publish": (e := publishing_eligibility(p.user)).eligible, "ineligible_reasons": e.reasons,
+                 "specialties": [r["names"]["en"] for r in shop._specialties(p)],
+                 "products": {"total": p.product_total, "published": p.product_published, "publicly_visible": visible_products.get(p.pk, 0)}}
                 for p in page
             ]
         )  # fmt: skip

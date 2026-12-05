@@ -308,7 +308,7 @@ void main() {
       );
       await pumpApp(tester, session);
       await tapText(tester, 'Browse as guest');
-      for (final label in ['Profile', 'Users', 'Dashboard', 'Artisan Studio']) {
+      for (final label in ['Profile', 'Users', 'Overview', 'Artisan Studio']) {
         expect(find.text(label), findsNothing, reason: label);
       }
     });

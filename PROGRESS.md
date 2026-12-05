@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete and owner-approved (5 December 2026).** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete and owner-approved (5 December 2026).** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -18,6 +18,17 @@
 | Operations | Verified backup script, restore and recovery guide, security review, GitHub guide | [docs/database-backup.md](docs/database-backup.md), [docs/database-security.md](docs/database-security.md), [docs/github.md](docs/github.md) |
 
 Not built at that point (later phases built some of these, see the sections below): shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+
+## Phase 6: Super Admin control center (completed)
+
+Full reference: [docs/user-management.md](docs/user-management.md#super-admin-control-center-phase-6). Approved by the owner on 5 December 2026. No migration, no change to the real database.
+
+- **Backend:** `GET /api/admin/overview/` (Super Admin; exact aggregates, overlapping roles as subsets, attention list, recent activity); audit log filters (action, actor, target, object type, dates, search) with a secrets and path scrub; the shops list for reviewers (state, eligibility, specialties, product counts, filters); product oversight (`visible` filter, availability, moderation history, labelled attributes).
+- **Flutter:** Overview (replaces the Super Admin counts; cards open the matching filtered screen; attention list; refresh, loading, error and empty states), new Artisan shops section with a detail screen that reuses the existing selling restriction and application review, audit filters and reasons, product filters (visibility, one shop), moderation history and attributes in the product detail. The Dashboard label is now Overview.
+- **Decisions:** the overview and the existing Super Admin only sections stay Super Admin only (no implicit widening); regular Admins keep their dashboard; no global settings (deferred, see the doc); categories and attributes screens were reviewed and kept (they already have search, status filters, reordering, lifecycle actions and confirmations), only linked from the overview.
+- **Tests:** full Django 371 passed (first full run since the Phase 5 corrections); Flutter 210 passed, 2 skipped, analyze clean; `security_e2e.py` 187 of 187; `integrity.sql` 9 PASS; live suites and the emulator workflow passed. Details: [docs/testing-report.md](docs/testing-report.md#phase-6-super-admin-control-center-5-december-2026).
+- **Accepted limitations:** no Kurdish or Arabic emulator run, no physical phone or iOS, no volume measurements.
+- **Phase 7 review items:** (1) shop-query performance: the shops list runs the eligibility check per page row and was not measured; (2) the shops `state` filter evaluates the computed state in Python over all matching shops, so pagination of that filter does not scale; (3) audit sanitization is a key-name deny list (`password`, `token`, `secret`, `path`, `hash`, `file`), so review what future audit entries store instead of relying on it.
 
 ## Phase 5: Customer marketplace and discovery (completed)
 

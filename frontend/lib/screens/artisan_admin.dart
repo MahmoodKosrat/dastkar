@@ -31,9 +31,10 @@ const _statuses = [
 ];
 
 class ArtisanAdminView extends StatefulWidget {
-  const ArtisanAdminView({super.key, required this.session});
+  const ArtisanAdminView({super.key, required this.session, this.initialStatus});
 
   final Session session;
+  final String? initialStatus;
 
   @override
   State<ArtisanAdminView> createState() => _ArtisanAdminViewState();
@@ -43,7 +44,7 @@ class _ArtisanAdminViewState extends State<ArtisanAdminView> {
   final _search = TextEditingController();
   Timer? _debounce;
   String _query = '';
-  String? _status;
+  late String? _status = widget.initialStatus;
   bool _oldest = false;
   String? _specialty; // 'c<id>' for a category, 's<id>' for a subcategory
   int _page = 1;

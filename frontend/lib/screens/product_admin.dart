@@ -444,9 +444,12 @@ class _AttributeFormState extends State<AttributeForm> {
 // --- Product moderation -------------------------------------------------------------------------------
 
 class ProductsAdminView extends StatefulWidget {
-  const ProductsAdminView({super.key, required this.session});
+  const ProductsAdminView({super.key, required this.session, this.initialStatus, this.initialVisible, this.initialShop});
 
   final Session session;
+  final String? initialStatus;
+  final String? initialVisible; // 'true' or 'false'
+  final int? initialShop;
 
   @override
   State<ProductsAdminView> createState() => _ProductsAdminViewState();
@@ -456,7 +459,9 @@ class _ProductsAdminViewState extends State<ProductsAdminView> {
   final _search = TextEditingController();
   Timer? _debounce;
   String _query = '';
-  String? _status;
+  late String? _status = widget.initialStatus;
+  late String? _visible = widget.initialVisible;
+  late int? _shop = widget.initialShop;
   int _page = 1;
   int _version = 0;
 
@@ -515,10 +520,33 @@ class _ProductsAdminViewState extends State<ProductsAdminView> {
               ),
           ],
         ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (code, label) in [(null, T.all), ('true', T.prodVisible), ('false', T.prodNotVisible)])
+              ChoiceChip(
+                label: Text(context.tr(label)),
+                selected: _visible == code,
+                onSelected: (_) => setState(() {
+                  _visible = code;
+                  _page = 1;
+                }),
+              ),
+            if (_shop != null)
+              InputChip(
+                label: Text(context.tr(T.shopFilterOn)),
+                onDeleted: () => setState(() {
+                  _shop = null;
+                  _page = 1;
+                }),
+              ),
+          ],
+        ),
         Loader<Paged<AdminProductRow>>(
-          key: ValueKey('$_query|$_status|$_page|$_version'),
+          key: ValueKey('$_query|$_status|$_visible|$_shop|$_page|$_version'),
           session: session,
-          load: () => session.api.adminProducts(status: _status, search: _query, page: _page),
+          load: () => session.api.adminProducts(status: _status, search: _query, shop: _shop, visible: _visible, page: _page),
           builder: (context, data, _) => data.results.isEmpty
               ? MessageState(icon: Icons.inventory_2_outlined, title: context.tr(T.adminProductsEmpty))
               : Column(
@@ -541,6 +569,8 @@ class _ProductsAdminViewState extends State<ProductsAdminView> {
                                 children: [
                                   Tag(context.tr(statusTag(p.status)), tone: statusTone2(p.status)),
                                   if (p.visible) Tag(context.tr(T.prodVisible), tone: Tone.success),
+                                  if (!p.available) Tag(context.tr(T.prodUnavailable), tone: Tone.saffron)
+                                  else if (!p.inStock) Tag(context.tr(T.prodOutOfStock), tone: Tone.saffron),
                                 ],
                               ),
                             ],
@@ -660,6 +690,7 @@ class _AdminProductScreenState extends State<AdminProductScreen> {
                       children: [for (final i in p.images) PrivateImage(i.url, api: _api, size: 96)],
                     ),
                   Text(p.description),
+                  _ModerationHistory(session: widget.session, id: p.id, version: _version),
                   if (p.status == 'removed')
                     OutlinedButton(
                       onPressed: _busy ? null : () => _act(() => _api.restoreProduct(p.id)),
@@ -705,5 +736,50 @@ class _ReasonDialogState extends State<_ReasonDialog> {
       TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr(T.cancel))),
       FilledButton(onPressed: () => Navigator.pop(context, _reason.text), child: Text(context.tr(T.removeProduct))),
     ],
+  );
+}
+
+/// Who removed or restored the product and why, newest first (from the audit log).
+class _ModerationHistory extends StatelessWidget {
+  const _ModerationHistory({required this.session, required this.id, required this.version});
+
+  final Session session;
+  final int id;
+  final int version;
+
+  @override
+  Widget build(BuildContext context) => Loader<({List<ModerationEntry> history, List<({String label, String value})> attributes})>(
+    key: ValueKey('history $version'),
+    session: session,
+    load: () => session.api.adminProductExtras(id, context.appLanguage.code),
+    builder: (context, extras, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        if (extras.attributes.isNotEmpty)
+          Section(
+            title: context.tr(T.prodDetails),
+            children: [for (final a in extras.attributes) Text('${a.label}: ${a.value}')],
+          ),
+        Section(
+      title: context.tr(T.modHistory),
+      children: [
+        if (extras.history.isEmpty) Text(context.tr(T.noModeration)),
+        for (final e in extras.history)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(context.tr(e.removed ? T.modRemoved : T.modRestored)),
+              if (e.reason.isNotEmpty) Text('${context.tr(T.auditReason)}: ${e.reason}'),
+              Text(
+                '${e.actor == null ? '' : '${ltr(e.actor!)} · '}${ltr(formatDateTime(e.at))}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+      ],
+    ),
+      ],
+    ),
   );
 }

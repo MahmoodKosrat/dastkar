@@ -210,6 +210,21 @@ check("customer removes the shop", call("DELETE", "favorites/shops/e2e-clay/", N
 check("restore twice", call("DELETE", restriction, None, a_token)[0], 400)
 check("Artisan role cannot be added through application data", call("PATCH", "artisans/application/", {"is_artisan": True}, ap_token)[0] in (400, 404), True)
 
+# Phase 6: the control center.
+check("overview for a guest", call("GET", "admin/overview/")[0], 401)
+check("overview for a customer", call("GET", "admin/overview/", None, c_token)[0], 403)
+check("overview for an Artisan", call("GET", "admin/overview/", None, ap_token)[0], 403)
+check("overview for an Admin", call("GET", "admin/overview/", None, a_token)[0], 403)
+status, ov = call("GET", "admin/overview/", None, r_token)
+check("overview for the Super Admin", (status, ov["accounts"]["super_admins"]), (200, 1))
+check("overview statuses add up", sum(ov["accounts"][k] for k in ("active", "inactive", "suspended", "deleted")), ov["accounts"]["total"])
+check("audit with a bad action", call("GET", "admin/audit-logs/?action=nope", None, r_token)[0], 400)
+check("audit with a bad date", call("GET", "admin/audit-logs/?date_from=x", None, r_token)[0], 400)
+check("audit for an Admin", call("GET", "admin/audit-logs/", None, a_token)[0], 403)
+check("audit cannot be written", call("DELETE", "admin/audit-logs/", None, r_token)[0], 405)
+check("shops list for a customer", call("GET", "admin/artisans/profiles/", None, c_token)[0], 403)
+check("shop edit by the Super Admin", call("PATCH", "admin/artisans/profiles/1/", {"business_name": "x"}, r_token)[0], 405)
+
 # The Super Admin account itself.
 for method, path, body in [("PATCH", f"admin/users/{r_id}/", {"status": "suspended"}),
                            ("DELETE", f"admin/users/{r_id}/", None),

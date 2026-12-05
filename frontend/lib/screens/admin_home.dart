@@ -9,6 +9,7 @@ import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
 import 'audit.dart';
+import 'overview.dart';
 import 'user_detail.dart';
 import 'user_form.dart';
 
@@ -48,12 +49,14 @@ class AdminHome extends StatefulWidget {
     required this.onUsers,
     required this.onAudit,
     required this.onCategories,
+    required this.nav,
   });
 
   final Session session;
   final void Function({String? status}) onUsers;
   final VoidCallback onAudit;
   final VoidCallback onCategories;
+  final Nav nav;
 
   @override
   State<AdminHome> createState() => _AdminHomeState();
@@ -133,6 +136,8 @@ class _AdminHomeState extends State<AdminHome> {
     return PageBody(
       maxWidth: 1100,
       children: [
+        if (me.isSuperAdmin) OverviewView(key: ValueKey('overview $_version'), session: widget.session, nav: widget.nav),
+        if (!me.isSuperAdmin)
         Loader<_Overview>(
           key: ValueKey(_version),
           session: widget.session,

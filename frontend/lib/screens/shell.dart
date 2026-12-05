@@ -15,6 +15,7 @@ import 'audit.dart';
 import 'categories.dart';
 import 'home.dart';
 import 'product_admin.dart';
+import 'shops_admin.dart';
 import 'profile.dart';
 import 'users.dart';
 
@@ -26,6 +27,7 @@ enum AppSection {
   users,
   categories,
   applications,
+  shops,
   attributes,
   productsAdmin,
   admins,
@@ -39,7 +41,7 @@ List<AppSection> sectionsFor(Account user) => [
     AppSection.dashboard,
     AppSection.users,
     if (user.can(Permission.categories)) AppSection.categories,
-    if (user.can(Permission.artisans)) AppSection.applications,
+    if (user.can(Permission.artisans)) ...[AppSection.applications, AppSection.shops],
     if (user.isSuperAdmin) ...[AppSection.attributes, AppSection.productsAdmin, AppSection.admins, AppSection.audit],
   ] else ...[
     AppSection.home,
@@ -53,7 +55,8 @@ List<AppSection> sectionsFor(Account user) => [
   AppSection.home => (Icons.home_outlined, T.home),
   AppSection.studio => (Icons.storefront_outlined, T.artisanStudio),
   AppSection.deliveries => (Icons.local_shipping_outlined, T.deliveries),
-  AppSection.dashboard => (Icons.grid_view_outlined, T.dashboard),
+  AppSection.dashboard => (Icons.grid_view_outlined, T.overview),
+  AppSection.shops => (Icons.storefront_outlined, T.shopsAdminTitle),
   AppSection.users => (Icons.group_outlined, T.users),
   AppSection.categories => (Icons.category_outlined, T.categories),
   AppSection.applications => (Icons.assignment_ind_outlined, T.manageApplications),
@@ -75,7 +78,7 @@ class RoleShell extends StatefulWidget {
 
 class _RoleShellState extends State<RoleShell> {
   AppSection? _selected;
-  String? _userStatus; // preselected filter for the user list
+  Map<String, String> _args = const {}; // filters a card or link preselects for the next screen
   int _visit = 0;
 
   // Roles changed by an admin appear when the person returns to the app.
@@ -93,11 +96,27 @@ class _RoleShellState extends State<RoleShell> {
     super.dispose();
   }
 
-  void _go(AppSection section, {String? userStatus}) => setState(() {
+  void _go(AppSection section, {String? userStatus, Map<String, String>? args}) => setState(() {
     _selected = section;
-    _userStatus = userStatus;
+    _args = args ?? {'status': ?userStatus};
     _visit++;
   });
+
+  /// Overview cards and shop screens name a section and filters; the server still decides access.
+  void _nav(String name, [Map<String, String> args = const {}]) {
+    final section = switch (name) {
+      'users' => AppSection.users,
+      'admins' => AppSection.admins,
+      'applications' => AppSection.applications,
+      'shops' => AppSection.shops,
+      'products' => AppSection.productsAdmin,
+      'categories' => AppSection.categories,
+      'attributes' => AppSection.attributes,
+      _ => AppSection.audit,
+    };
+    if (!sectionsFor(widget.session.user!).contains(section)) return;
+    _go(section, args: args);
+  }
 
   Widget _page(AppSection section, Account user) => switch (section) {
     AppSection.home => CustomerHome(
@@ -118,11 +137,13 @@ class _RoleShellState extends State<RoleShell> {
       onUsers: ({status}) => _go(AppSection.users, userStatus: status),
       onAudit: () => _go(AppSection.audit),
       onCategories: () => _go(AppSection.categories),
+      nav: _nav,
     ),
     AppSection.users => UsersView(
       key: ValueKey('users $_visit'),
       session: widget.session,
-      initialStatus: _userStatus,
+      initialStatus: _args['status'],
+      initialRole: _args['role'],
     ),
     AppSection.categories => CategoriesView(
       key: ValueKey('categories $_visit'),
@@ -131,9 +152,22 @@ class _RoleShellState extends State<RoleShell> {
     AppSection.applications => ArtisanAdminView(
       key: ValueKey('applications $_visit'),
       session: widget.session,
+      initialStatus: _args['status'],
+    ),
+    AppSection.shops => ShopsAdminView(
+      key: ValueKey('shops $_visit'),
+      session: widget.session,
+      initialFilter: _args['filter'],
+      onProducts: (id) => _nav('products', {'shop': '$id'}),
     ),
     AppSection.attributes => AttributesView(session: widget.session),
-    AppSection.productsAdmin => ProductsAdminView(session: widget.session),
+    AppSection.productsAdmin => ProductsAdminView(
+      key: ValueKey('products $_visit'),
+      session: widget.session,
+      initialStatus: _args['status'],
+      initialVisible: _args['visible'],
+      initialShop: int.tryParse(_args['shop'] ?? ''),
+    ),
     AppSection.admins => UsersView(
       key: ValueKey('admins $_visit'),
       session: widget.session,

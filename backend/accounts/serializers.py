@@ -226,6 +226,9 @@ class AdminCreateSerializer(RegisterSerializer):
             )
 
 
+_PRIVATE_KEY = re.compile(r"password|token|secret|credential_value|path|hash|file", re.I)
+
+
 class AuditAccountSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
@@ -248,6 +251,14 @@ class AuditLogSerializer(serializers.ModelSerializer):
             "changes",
             "created_at",
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Defence in depth: whatever a future entry stores, secrets and file paths are never shown.
+        data["changes"] = {
+            k: v for k, v in (data["changes"] or {}).items() if not _PRIVATE_KEY.search(k)
+        }
+        return data
 
 
 class LoginSerializer(TokenObtainPairSerializer):

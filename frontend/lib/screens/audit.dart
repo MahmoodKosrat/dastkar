@@ -1,6 +1,8 @@
 /// The Super Admin's history of administrative changes.
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n.dart';
@@ -19,6 +21,9 @@ T _actionLabel(String action) => switch (action) {
   'account_deleted' => T.actionDeleted,
   'selling_restricted' => T.actionRestricted,
   'selling_restored' => T.actionSellingRestored,
+  'product_removed' => T.actionProductRemoved,
+  'product_restored' => T.actionProductRestored,
+  final String a when a.startsWith('attribute_') => T.actionAttribute,
   _ => T.actionUpdated,
 };
 
@@ -149,6 +154,8 @@ class AuditTile extends StatelessWidget {
               '${_value(context, change.key, (change.value as List)[1])}',
               style: styles.bodySmall,
             ),
+          if (entry.changes['reason'] is String && (entry.changes['reason'] as String).isNotEmpty)
+            Text('${context.tr(T.auditReason)}: ${entry.changes['reason']}', style: styles.bodySmall),
           Text(ltr(formatDateTime(entry.createdAt)), style: styles.bodySmall),
         ],
       ),
@@ -165,25 +172,114 @@ class AuditView extends StatefulWidget {
   State<AuditView> createState() => _AuditViewState();
 }
 
+/// The actions worth filtering by; the server accepts every action it knows.
+const _filterActions = [
+  'account_updated',
+  'admin_role_set',
+  'application_approved',
+  'application_rejected',
+  'selling_restricted',
+  'selling_restored',
+  'product_removed',
+  'product_restored',
+];
+
+final _date = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
 class _AuditViewState extends State<AuditView> {
+  final _search = TextEditingController();
+  final _from = TextEditingController();
+  final _to = TextEditingController();
+  Timer? _debounce;
+  String? _action;
+  String _query = '';
+  String _fromDate = '';
+  String _toDate = '';
   int _page = 1;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    _from.dispose();
+    _to.dispose();
+    super.dispose();
+  }
+
+  void _typed() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      final from = _from.text.trim(), to = _to.text.trim();
+      // Only a complete, well-formed date is sent; anything else waits.
+      final nextFrom = _date.hasMatch(from) ? from : '';
+      final nextTo = _date.hasMatch(to) ? to : '';
+      if (_search.text.trim() != _query || nextFrom != _fromDate || nextTo != _toDate) {
+        setState(() {
+          _query = _search.text.trim();
+          _fromDate = nextFrom;
+          _toDate = nextTo;
+          _page = 1;
+        });
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) => PageBody(
     maxWidth: 760,
     children: [
+      AppField(
+        label: context.tr(T.search),
+        hint: context.tr(T.searchHint),
+        icon: Icons.search,
+        controller: _search,
+        onChanged: (_) => _typed(),
+      ),
+      Row(
+        spacing: 10,
+        children: [
+          Expanded(child: AppField(label: context.tr(T.auditFrom), controller: _from, keyboard: TextInputType.datetime, onChanged: (_) => _typed())),
+          Expanded(child: AppField(label: context.tr(T.auditTo), controller: _to, keyboard: TextInputType.datetime, onChanged: (_) => _typed())),
+        ],
+      ),
+      DropdownButtonFormField<String?>(
+        initialValue: _action,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: context.tr(T.auditAction)),
+        items: [
+          DropdownMenuItem(value: null, child: Text(context.tr(T.all))),
+          for (final a in _filterActions)
+            DropdownMenuItem(
+              value: a,
+              child: Text(() {
+                final grouped = _artisanAction(a);
+                return grouped == null ? context.tr(_actionLabel(a)) : '${context.tr(grouped.$1)} · ${context.tr(grouped.$2)}';
+              }()),
+            ),
+        ],
+        onChanged: (v) => setState(() {
+          _action = v;
+          _page = 1;
+        }),
+      ),
       Loader<Paged<AuditEntry>>(
-        key: ValueKey(_page),
+        key: ValueKey('$_page|$_action|$_query|$_fromDate|$_toDate'),
         session: widget.session,
-        load: () => widget.session.api.auditLogs(page: _page),
+        load: () => widget.session.api.auditLogs(
+          page: _page,
+          action: _action,
+          search: _query,
+          dateFrom: _fromDate,
+          dateTo: _toDate,
+        ),
         builder: (context, data, _) => data.results.isEmpty
             ? MessageState(icon: Icons.list_alt, title: context.tr(T.noEntries))
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 12,
                 children: [
-                  for (final entry in data.results)
-                    Section(children: [AuditTile(entry)]),
+                  for (final entry in data.results) Section(children: [AuditTile(entry)]),
                   Pager(
                     page: _page,
                     shown: data.results.length,

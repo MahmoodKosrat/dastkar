@@ -162,3 +162,42 @@ From `backend/`, with PostgreSQL running:
 ```powershell
 .venv\Scripts\python manage.py test accounts.test_users accounts.test_super_admin
 ```
+
+## Super Admin control center (Phase 6)
+
+Code: `backend/marketplace/overview.py`, `accounts/views.py` (audit filters), `artisans/shop_views.py` and `product_views.py` (oversight lists); Flutter `screens/overview.dart`, `shops_admin.dart`, `audit.dart`, `product_admin.dart`, `shell.dart`. No migration.
+
+### Navigation
+
+Overview, Users, Categories, Artisan applications, Artisan shops, Product attributes, Products, Admins, Audit log, Profile. A section appears only when the account may open it (`manage_artisans` for applications and shops; Super Admin for attributes, products, admins, audit log and the full overview). The server enforces every endpoint on its own.
+
+### `GET /api/admin/overview/` (Super Admin only)
+
+One call, every number a database aggregate; nothing is estimated, compared over time, or about orders, revenue or ratings.
+
+| Group | Fields and definition |
+|---|---|
+| `accounts` | `total`; exclusive statuses `active`, `inactive`, `suspended`, `deleted` (deleted wins, then suspended, then `is_active`), which add up to `total`; `super_admins`, `admins` (staff, not Super Admin); `marketplace_accounts` (non-staff); `artisans`, `drivers`, `artisans_and_drivers` are **overlapping subsets** of marketplace accounts, and `customers_only` is the marketplace accounts that are neither |
+| `applications` | `pending`, `changes_requested`, `pending_specialty_requests` |
+| `shops` | `approved` (business profiles), `public` (`public_profiles()`), `restricted` |
+| `products` | `total`, `by_status` (draft, published, hidden, archived, removed), `publicly_visible` (`public_products()`), `published_not_visible` (published minus visible) |
+| `categories`, `subcategories`, `attributes` | `total`, `active` (on, not archived), `inactive` (off, not archived), `archived` |
+| `favorites` | total saved `products` and `shops` rows |
+| `attention` | only non-zero items: `pending_applications`, `pending_specialty_requests`, `restricted_artisans`, `suspended_accounts`, `published_not_visible`, `approved_shops_not_public` |
+| `recent` | the last 5 audit entries (same shape as the audit list) |
+
+### Audit log: `GET /api/admin/audit-logs/` (Super Admin only, read only)
+
+Filters: `action` (a known action), `object_type`, `actor` and `target` (account ids), `date_from` and `date_to` (`YYYY-MM-DD`, inclusive), `search` (actor or target name or email). Bad values are `400`. Entries show account ids and emails only; reasons for moderation and selling restrictions are in `changes.reason`; any change key that looks like a secret or file path is dropped before output. Entries are never edited or deleted, and the endpoint accepts no write.
+
+### Shops: `GET /api/admin/artisans/profiles/` (`manage_artisans`)
+
+Filters `search`, `restricted`, `public` (true or false), `state` (open, temporarily_closed, vacation, restricted), `specialty` or `category`. Each row: applicant, approved specialties (English names), shop state, `publicly_visible`, `restricted`, `eligible_to_publish` with reasons, product counts (`total`, `published`, `publicly_visible`) and the `application_id`. The detail and the restriction history stay in `profiles/<id>/` and `profiles/<id>/restriction/`. Restricting and restoring use the existing validated action (mandatory reason, audit entry, Artisan notice). There is no endpoint that edits Artisan-authored shop content, consent or specialty approvals; the profile endpoints answer `405` to writes.
+
+### Products: `GET /api/admin/artisans/products/` (Super Admin only)
+
+New filter `visible` (true or false) next to `status`, `shop`, `category`, `subcategory`, `search`; rows include availability, stock state and the removal reason. The detail has `moderation_history` (removals and restorations from the audit log, newest first, with reasons and actors) and `attribute_view` (the labelled values customers see; `?lang=`). Removal and restoration are the existing actions: a restored product is `hidden` until the Artisan publishes it again, and there is no hard delete.
+
+### Global settings
+
+Deferred. DastKar.md confirms no marketplace-wide setting that is both safe and needed yet (commission, delivery fees, cancellation and area lists are open decisions), and nothing from the environment, authentication or database configuration is exposed. Decide the settings with the owner before building any.

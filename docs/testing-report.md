@@ -467,3 +467,22 @@ Backend tests cover: visibility for draft, hidden, archived, removed, restricted
 | Cleanup | `dastkar_demo_p5b` and every other demo database dropped (none left); server and emulator stopped; temporary Gradle file removed; the real database was not touched |
 
 Remaining limits: other letter variants (ى, ە/ه) are not folded; Kurdish and Arabic were not driven on the emulator; no physical phone or iOS; no load test.
+
+
+## Phase 6: Super Admin control center (5 December 2026)
+
+| Run | Result |
+|---|---|
+| Django `manage.py test` (full, final code) | **371 passed** in 498 s (18 new in `marketplace/test_admin.py`). This is the first full run since the Phase 5 corrections |
+| `manage.py check`, `makemigrations --check` | No issues, no changes (no migration in this phase) |
+| Flutter `analyze`, `test` | No issues; **210 passed, 2 skipped** (12 new in `test/admin_center_test.dart`; two existing expectations changed from "Dashboard" to "Overview") |
+| `e2e/security_e2e.py` (disposable database `dastkar_demo_p6`, port 8001) | **187 of 187** (12 new control center checks) |
+| `e2e/integrity.sql` | 9 PASS, 0 FAIL |
+| Live API and live UI suites | Passed |
+| Android emulator `integration_test/admin_emulator_test.dart` | **Passed** (debug build, disposable database, temporary Super Admin password): sign in, overview with the server's account total and the roles note, Artisan shops, open a shop, restrict with a reason (its product leaves discovery), restore (it returns), remove a product with a reason (gone from discovery), restore it (hidden, not public), the audit log shows both reasons |
+
+Backend tests cover: overview permissions (guest 401; Customer, Artisan, Driver, a fully granted Admin and a reviewer 403), statuses that add up to the total, overlapping Artisan and Driver roles, exact product, shop, category and favorite counts, a restriction moving products to published-not-visible and into the attention list, applications counted, an empty marketplace (all zeros, no attention items); audit filters (action, object type, actor, target, search, dates), malformed values (400), reasons visible to the Super Admin, secrets and file paths never shown, read-only; shops list permissions (`manage_artisans`), state, counts, eligibility and filters, restriction and restore through the existing endpoints (reason mandatory, one audit entry each), generic edits answering 405; product filters, moderation history, restore-as-hidden, one audit entry per action, no hard delete, Super Admin only; Super Admin singleton (no second Super Admin, no change by others). Flutter tests cover: counts as sent, attention items, the empty overview (no percentages), error with Try again, refresh, cards opening the right section with the right filter, sections per permission (an Admin without `manage_artisans` sees no shops or applications and makes no overview request), the shops list and its filters, audit filters sending only complete dates, and Kurdish and Arabic right-to-left.
+
+**Not tested:** Kurdish and Arabic on the emulator, a physical phone, iOS, large data volumes (the overview does a handful of aggregates and the shops list runs the eligibility check per page row, 25 rows; not measured), the shops list filter `state` on large tables (it evaluates the computed state in Python), the catalog and attribute screens beyond their existing tests.
+
+**Cleanup:** the disposable database `dastkar_demo_p6` was dropped through `scripts/demo-env.sh down`; the guard checked the connected database before every step; the real database was not touched (attribute option hash unchanged, 0 products, 3 accounts).

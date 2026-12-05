@@ -944,13 +944,17 @@ class AttrDefinition {
 /// A row of the Super Admin's product list.
 class AdminProductRow {
   AdminProductRow.fromJson(Map<String, dynamic> json)
-    : id = json['id'] as int,
+    : available = json['is_available'] as bool? ?? true,
+      inStock = json['in_stock'] as bool? ?? true,
+      id = json['id'] as int,
       status = json['status'] as String,
       title = json['title'] as String,
       shopName = (json['shop'] as Map<String, dynamic>)['business_name'] as String,
       visible = json['publicly_visible'] as bool,
       price = json['effective_price_iqd'] as int?;
 
+  final bool available;
+  final bool inStock;
   final int id;
   final String status;
   final String title;
@@ -1061,4 +1065,71 @@ class SavedShop {
   final String slug;
   final bool available;
   final ShopRow? row;
+}
+
+// --- Super Admin control center (Phase 6) ---------------------------------------------------------
+
+/// The Super Admin overview: the server's counts exactly as sent. [n] reads one number by path.
+class AdminOverview {
+  AdminOverview.fromJson(Map<String, dynamic> json)
+    : raw = json,
+      attention = [
+        for (final a in json['attention'] as List<dynamic>) (key: (a as Map<String, dynamic>)['key'] as String, count: a['count'] as int),
+      ],
+      recent = [for (final e in json['recent'] as List<dynamic>) AuditEntry.fromJson(e as Map<String, dynamic>)];
+
+  final Map<String, dynamic> raw;
+  final List<({String key, int count})> attention;
+  final List<AuditEntry> recent;
+
+  /// `n('products.by_status.draft')`
+  int n(String path) {
+    Object? value = raw;
+    for (final part in path.split('.')) {
+      value = (value as Map<String, dynamic>)[part];
+    }
+    return value as int;
+  }
+}
+
+/// A row of the Artisan shops list for reviewers.
+class ShopAdminRow {
+  ShopAdminRow.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      applicationId = json['application_id'] as int?,
+      name = json['business_name'] as String,
+      applicant = (json['applicant'] as Map<String, dynamic>)['email'] as String,
+      city = json['city'] as String? ?? '',
+      state = json['state'] as String,
+      visible = json['publicly_visible'] as bool,
+      restricted = json['restricted'] as bool,
+      eligible = json['eligible_to_publish'] as bool,
+      specialties = [for (final s in json['specialties'] as List<dynamic>) s as String],
+      products = json['products'] as Map<String, dynamic>;
+
+  final int id;
+  final int? applicationId;
+  final String name;
+  final String applicant;
+  final String city;
+  final String state;
+  final bool visible;
+  final bool restricted;
+  final bool eligible;
+  final List<String> specialties;
+  final Map<String, dynamic> products;
+}
+
+/// One moderation entry of a product: who removed or restored it, and why.
+class ModerationEntry {
+  ModerationEntry.fromJson(Map<String, dynamic> json)
+    : removed = json['action'] == 'product_removed',
+      reason = json['reason'] as String? ?? '',
+      actor = json['actor'] as String?,
+      at = _date(json['created_at'])!;
+
+  final bool removed;
+  final String reason;
+  final String? actor;
+  final DateTime at;
 }

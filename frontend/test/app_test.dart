@@ -88,7 +88,7 @@ void main() {
         ['Home', 'Deliveries'],
         ['Artisan Studio', 'Users'],
       ),
-      ('admin', ['admin'], ['Dashboard', 'Users'], ['Home', 'Audit log']),
+      ('admin', ['admin'], ['Overview', 'Users'], ['Home', 'Audit log']),
       (
         'super admin',
         ['super_admin'],

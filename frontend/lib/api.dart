@@ -161,7 +161,14 @@ class ApiClient {
 
   Future<void> revokeAdmin(int id) => _send('DELETE', 'admin/admins/$id/');
 
-  Future<Paged<AuditEntry>> auditLogs({int page = 1, int? pageSize}) async =>
+  Future<Paged<AuditEntry>> auditLogs({
+    int page = 1,
+    int? pageSize,
+    String? action,
+    String search = '',
+    String dateFrom = '',
+    String dateTo = '',
+  }) async =>
       Paged.fromJson(
         await _send(
           'GET',
@@ -169,6 +176,10 @@ class ApiClient {
           query: {
             if (page > 1) 'page': '$page',
             if (pageSize != null) 'page_size': '$pageSize',
+            'action': ?action,
+            if (search.trim().isNotEmpty) 'search': search.trim(),
+            if (dateFrom.isNotEmpty) 'date_from': dateFrom,
+            if (dateTo.isNotEmpty) 'date_to': dateTo,
           },
         ),
         AuditEntry.fromJson,
@@ -541,13 +552,59 @@ class ApiClient {
     await _send('POST', 'admin/catalog/attribute-options/$optionId/${archived ? 'archive' : 'restore'}/'),
   );
 
-  Future<Paged<AdminProductRow>> adminProducts({String? status, String search = '', int page = 1}) async =>
+  String _shown(Object? value, String unit) {
+    final text = value is List ? value.join(', ') : '$value';
+    return unit.isEmpty ? text : '$text $unit';
+  }
+
+  Future<AdminOverview> adminOverview() async {
+    try {
+      return AdminOverview.fromJson(await _send('GET', 'admin/overview/'));
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  Future<Paged<ShopAdminRow>> adminShops({String search = '', String? filter, int page = 1}) async => _paged(
+    await _send(
+      'GET',
+      'admin/artisans/profiles/',
+      query: {
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        // filter: restricted, public or notpublic
+        if (filter == 'restricted') 'restricted': 'true',
+        if (filter == 'public') 'public': 'true',
+        if (filter == 'notpublic') 'public': 'false',
+        if (page > 1) 'page': '$page',
+      },
+    ),
+    ShopAdminRow.fromJson,
+  );
+
+  Future<({List<ModerationEntry> history, List<({String label, String value})> attributes})> adminProductExtras(int id, String language) async {
+    final json = await _send('GET', 'admin/artisans/products/$id/', query: {'lang': language});
+    try {
+      return (
+        history: [for (final e in json['moderation_history'] as List<dynamic>) ModerationEntry.fromJson(e as Map<String, dynamic>)],
+        attributes: [
+          for (final a in json['attribute_view'] as List<dynamic>)
+            (label: (a as Map<String, dynamic>)['label'] as String, value: _shown(a['value'], a['unit'] as String? ?? '')),
+        ],
+      );
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  Future<Paged<AdminProductRow>> adminProducts({String? status, String search = '', int? shop, String? visible, int page = 1}) async =>
       Paged.fromJson(
         await _send(
           'GET',
           'admin/artisans/products/',
           query: {
             'status': ?status,
+            if (shop != null) 'shop': '$shop',
+            'visible': ?visible,
             if (search.trim().isNotEmpty) 'search': search.trim(),
             if (page > 1) 'page': '$page',
           },

@@ -69,11 +69,13 @@ class UsersView extends StatefulWidget {
     required this.session,
     this.admins = false,
     this.initialStatus,
+    this.initialRole,
   });
 
   final Session session;
   final bool admins;
   final String? initialStatus;
+  final String? initialRole;
 
   @override
   State<UsersView> createState() => _UsersViewState();
@@ -83,7 +85,7 @@ class _UsersViewState extends State<UsersView> {
   final _search = TextEditingController();
   Timer? _debounce;
   String _query = '';
-  String? _role;
+  late String? _role = widget.initialRole;
   late String? _status = widget.initialStatus;
   int _page = 1;
   int _version = 0;

@@ -1,9 +1,10 @@
+import datetime
 import re
 
 from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.filters import SearchFilter
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import ErrorDetail, NotFound, PermissionDenied, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -249,4 +250,37 @@ class AuditLogListView(generics.ListAPIView):
     permission_classes = [IsSuperAdmin]
     serializer_class = AuditLogSerializer
     pagination_class = Pagination
-    queryset = AuditLog.objects.select_related("actor", "target")
+
+    def get_queryset(self):
+        """Filters: action, object_type, actor and target (account ids), date_from and date_to
+        (YYYY-MM-DD, inclusive), search (actor or target name or email). Bad values are 400."""
+        q = self.request.query_params
+        rows = AuditLog.objects.select_related("actor", "target")
+
+        def bad(field, message):
+            raise ValidationError({field: [ErrorDetail(message, code="invalid")]})
+
+        if q.get("action"):
+            if q["action"] not in AuditLog.Action.values:
+                bad("action", "Unknown action.")
+            rows = rows.filter(action=q["action"])
+        if q.get("object_type"):
+            rows = rows.filter(object_type=q["object_type"][:20])
+        for param, lookup in (("actor", "actor_id"), ("target", "target_id")):
+            if q.get(param):
+                if not (q[param].isascii() and q[param].isdigit()):
+                    bad(param, "A number.")
+                rows = rows.filter(**{lookup: int(q[param])})
+        for param, lookup in (("date_from", "created_at__date__gte"), ("date_to", "created_at__date__lte")):
+            if q.get(param):
+                try:
+                    rows = rows.filter(**{lookup: datetime.date.fromisoformat(q[param])})
+                except ValueError:
+                    bad(param, "Use YYYY-MM-DD.")
+        term = q.get("search", "").strip()[:100]
+        if term:
+            rows = rows.filter(
+                Q(actor__email__icontains=term) | Q(actor__full_name__icontains=term)
+                | Q(target__email__icontains=term) | Q(target__full_name__icontains=term)
+            )  # fmt: skip
+        return rows
