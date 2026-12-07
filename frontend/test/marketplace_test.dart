@@ -68,6 +68,9 @@ class Market {
       log.add('GET products ${r.url.query}');
       return await (products?.call(r) ?? json(page([])));
     }
+    if (path == '/api/cart/') {
+      return json({'shop': null, 'items': <Object?>[], 'count': 0, 'subtotal_iqd': 0, 'ready': false, 'totals': {'delivery': null, 'pickup': null}});
+    }
     if (path == '/api/auth/logout/') return http.Response('', 204);
     if (path == '/api/auth/login/') {
       return json({'access': 'access-2', 'refresh': 'refresh-2', 'user': account(id: 2, email: 'omer@example.com', name: 'Omer')});

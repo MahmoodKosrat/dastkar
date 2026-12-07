@@ -99,6 +99,8 @@ String? fieldError(BuildContext context, ApiError? error, String field) {
     return context.tr(T.required);
   }
   if (code == 'max_length') return context.tr(T.tooLong);
+  if (code == 'below_reserved') return context.tr(T.errBelowReserved);
+  if (code == 'has_reservations') return context.tr(T.errHasReservations);
   if (code == 'duplicate') return context.tr(T.nameTaken);
   if (code == 'required_to_activate') return context.tr(T.requiredToActivate);
   return switch (field) {

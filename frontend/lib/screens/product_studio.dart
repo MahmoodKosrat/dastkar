@@ -791,6 +791,7 @@ class _ProductEditorState extends State<ProductEditor> {
       if (_mode == 'ready_made')
         AppField(
           label: context.tr(T.prodStock),
+          helper: (_product?.reserved ?? 0) > 0 ? context.tr(T.stockReserved, _product!.reserved) : null,
           controller: _stock,
           latin: true,
           keyboard: TextInputType.number,

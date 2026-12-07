@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'cart.dart';
 import 'favorites.dart';
 import 'l10n.dart';
 import 'models.dart';
@@ -17,6 +18,7 @@ class Session extends ChangeNotifier {
   final ApiClient api;
   final KeyValueStore _store;
   late final favorites = FavoritesStore(api);
+  late final cart = CartStore(api);
 
   SessionStatus status = SessionStatus.loading;
   Account? user;
@@ -116,12 +118,14 @@ class Session extends ChangeNotifier {
     this.notice = notice;
     status = SessionStatus.signedIn;
     favorites.clear(); // never carry the previous account's hearts over
+    cart.reset();
     notifyListeners();
   }
 
   void _signedOut(T? reason) {
     user = null;
     favorites.clear();
+    cart.reset();
     notice = reason;
     status = SessionStatus.signedOut;
     notifyListeners();

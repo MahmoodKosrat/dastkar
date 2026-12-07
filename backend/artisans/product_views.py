@@ -226,7 +226,7 @@ def _admin_item(p, request, visible):
         "shop": {"id": p.profile_id, "slug": p.profile.slug, "business_name": p.profile.business_name},
         "subcategory": svc._sub(p.subcategory), "effective_price_iqd": p.effective_price_iqd,
         "publicly_visible": p.pk in visible, "is_available": p.is_available,
-        "in_stock": p.production_mode == "made_to_order" or bool(p.stock_quantity),
+        "in_stock": p.in_stock,
         "removed_reason": p.removed_reason, "removed_at": p.removed_at,
     }  # fmt: skip
 
@@ -265,7 +265,7 @@ class AdminProductView(AdminView):
         data["removed_at"] = p.removed_at
         lang = request.query_params.get("lang", "en")
         data["attribute_view"] = attrs.public_attributes(p, lang if lang in LANGUAGES else "en")  # what customers see, labelled
-        data["is_available"], data["in_stock"] = p.is_available, p.production_mode == "made_to_order" or bool(p.stock_quantity)
+        data["is_available"], data["in_stock"] = p.is_available, p.in_stock
         # Moderation history: who removed or restored it and why, from the audit log (never edited).
         from accounts.models import AuditLog
 

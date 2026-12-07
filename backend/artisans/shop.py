@@ -185,6 +185,7 @@ def public_shop(profile, request):
         "working_hours": profile.working_hours, "by_arrangement": profile.by_arrangement,
         "timezone": "Asia/Baghdad", "availability": shop_state(profile),
         "offers_delivery": profile.offers_delivery, "offers_pickup": profile.offers_pickup,
+        "delivery_fee_iqd": profile.delivery_fee_iqd,
         "accepts_custom_orders": profile.accepts_custom_orders,
         "service_areas": profile.service_areas, "delivery_info": profile.delivery_info,
         "pickup_instructions": profile.pickup_instructions if show else "",
@@ -258,6 +259,7 @@ class ShopSerializer(StrictSerializer):
     accept_public_phone = serializers.BooleanField(required=False)
     offers_delivery = serializers.BooleanField(required=False)
     offers_pickup = serializers.BooleanField(required=False)
+    delivery_fee_iqd = serializers.IntegerField(min_value=0, max_value=1_000_000, required=False)
     accepts_custom_orders = serializers.BooleanField(required=False)
     service_areas = serializers.ListField(child=serializers.CharField(max_length=60, allow_blank=True), required=False, max_length=20)
     delivery_info = text(500)
@@ -270,6 +272,11 @@ class ShopSerializer(StrictSerializer):
     availability_message = text(300)
     working_hours = serializers.DictField(required=False)
     by_arrangement = serializers.BooleanField(required=False)
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict) and isinstance(data.get("delivery_fee_iqd"), (bool, float)):  # whole dinars only
+            raise serializers.ValidationError({"delivery_fee_iqd": [ErrorDetail("A whole number.", code="invalid")]})
+        return super().to_internal_value(data)
 
     def validate_social_links(self, value):
         if set(value) - set(SOCIAL_KEYS):

@@ -210,6 +210,20 @@ check("customer removes the shop", call("DELETE", "favorites/shops/e2e-clay/", N
 check("restore twice", call("DELETE", restriction, None, a_token)[0], 400)
 check("Artisan role cannot be added through application data", call("PATCH", "artisans/application/", {"is_artisan": True}, ap_token)[0] in (400, 404), True)
 
+# Phase 8.2: cart and addresses.
+check("guest cart", call("GET", "cart/")[0], 401)
+check("admin cart", call("GET", "cart/", None, a_token)[0], 403)
+check("guest addresses", call("GET", "addresses/")[0], 401)
+home = {"recipient_name": "E", "phone": "07501112233", "city": "Erbil", "district": "A", "details": "1"}
+status, address = call("POST", "addresses/", home, c_token)
+check("customer saves an address", status, 201)
+check("another account cannot read it", call("GET", f"addresses/{address['id']}/", None, ap_token)[0], 404)
+check("address owner cannot be forged", call("POST", "addresses/", {**home, "user": 1}, c_token)[0], 400)
+check("removed product cannot be added", call("POST", "cart/items/", {"product": pid}, c_token)[0], 404)
+check("price cannot be sent", call("POST", "cart/items/", {"product": pid, "unit_price_iqd": 1}, c_token)[0], 400)
+check("reserved stock cannot be edited", call("PATCH", f"artisans/products/{pid}/", {"reserved_quantity": 0}, ap_token)[0], 400)
+check("negative delivery fee", call("PATCH", "artisans/shop/", {"delivery_fee_iqd": -1}, ap_token)[0], 400)
+
 # Phase 7: review additions.
 check("garbage token", call("GET", "auth/me/", None, "garbage")[0], 401)
 check("page size is capped", len(call("GET", "products/?page_size=100000")[1]["results"]) <= 100, True)

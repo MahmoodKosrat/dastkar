@@ -525,6 +525,18 @@ Confirmed by the owner through the approved phases. Details: [PROGRESS.md](PROGR
 - **Products (Phase 4):** a product belongs to the shop and to one subcategory (the category derives from it) and can only be created and edited while the Artisan is eligible for that exact subcategory (`publishing_eligibility`); an approved subcategory never authorizes its siblings or its category. Lifecycle: draft, published, hidden, archived, removed (by the Super Admin, with a reason); no hard delete, no individual approval queue. Prices are whole IQD; the effective price is computed by the server. Public visibility is a single predicate (published, public shop, the exact subcategory approved, subcategory and category active and unarchived) used for lists, details and pictures. Category-specific fields are attribute definitions managed by the Super Admin, inherited from category to subcategory, typed and validated, never deleted, with conservative rules once products hold values. Product pictures are protected files served only by the API. Product videos are deferred, still required. Attribute management and product moderation are Super Admin only.
 - **Official role terminology** is in the table near the top of this document. The Arabic Artisan Studio tab is مشغل الأُسْطَة.
 
+### Ordering decisions (approved 7 December 2026)
+
+Approved by the owner for Phase 8; where they differ from sections 5.5, 5.8 or 12, these apply. Built in stages: only the inventory foundation, addresses and cart exist so far.
+
+- Single-shop cart; whole IQD; at most 50 units a line, 30 lines, 5 saved addresses. Cart additions reserve nothing.
+- Ready-made stock is reserved at order placement (`reserved_quantity`), released on rejection or cancellation and consumed at fulfillment; made-to-order uses preparation time only.
+- Per-shop delivery fee, default 0 IQD. Delivery and optional pickup, with a `ready_for_pickup` status. Delivery areas are informational.
+- Customers cancel only while pending; Artisans may cancel with a mandatory reason. The owning Artisan sees full delivery details only after confirmation.
+- At most 10 active orders and 3 unpaid simulated orders per Customer; unpaid simulated orders expire after 30 minutes by safe lazy expiration.
+- Checkout must check each price, quantity, the delivery fee and the total against what the Customer saw.
+- Payments are cash on delivery or clearly labelled simulation; no card data. The Driver role stays permissions only.
+
 ## 14. Source and decision provenance
 
 - Submitted proposal: `1449_Mahmood_Kosrat_Akram_DastKar_54744_1457204442.docx`, especially Objectives (p. 3), Scope (p. 4), Methodology (pp. 5–6), Requirements (pp. 6–7), and Gantt/references (pp. 7–9).

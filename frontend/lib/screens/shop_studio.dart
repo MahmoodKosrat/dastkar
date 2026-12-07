@@ -475,12 +475,13 @@ class _DeliveryScreenState extends State<DeliveryScreen> with _Saving {
   late bool _custom = widget.shop.custom;
   late final _areas = TextEditingController(text: widget.shop.serviceAreas.join(', '));
   late final _info = TextEditingController(text: widget.shop.deliveryInfo);
+  late final _fee = TextEditingController(text: '${widget.shop.deliveryFee}');
   late final _pickupText = TextEditingController(text: widget.shop.pickupInstructions);
   late final _prep = TextEditingController(text: widget.shop.preparationInfo);
 
   @override
   void dispose() {
-    for (final c in [_areas, _info, _pickupText, _prep]) {
+    for (final c in [_areas, _info, _fee, _pickupText, _prep]) {
       c.dispose();
     }
     super.dispose();
@@ -493,6 +494,8 @@ class _DeliveryScreenState extends State<DeliveryScreen> with _Saving {
       'accepts_custom_orders': _custom,
       'service_areas': [for (final a in _areas.text.split(RegExp('[,،]'))) a.trim()].where((a) => a.isNotEmpty).toList(),
       'delivery_info': _info.text.trim(),
+      // Not a number is sent as written, so the server refuses it and the field says why.
+      'delivery_fee_iqd': _fee.text.trim().isEmpty ? 0 : int.tryParse(_fee.text.trim()) ?? _fee.text.trim(),
       'pickup_instructions': _pickupText.text.trim(),
       'preparation_info': _prep.text.trim(),
     });
@@ -515,6 +518,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> with _Saving {
       ),
     AppField(label: context.tr(T.serviceAreas), controller: _areas, errorText: fieldError(context, error, 'service_areas')),
     AppField(label: context.tr(T.deliveryInfo), controller: _info, maxLines: 3, errorText: fieldError(context, error, 'delivery_info')),
+    AppField(label: context.tr(T.deliveryFee), controller: _fee, latin: true, keyboard: TextInputType.number, errorText: fieldError(context, error, 'delivery_fee_iqd')),
     AppField(label: context.tr(T.pickupInstructions), controller: _pickupText, maxLines: 3, errorText: fieldError(context, error, 'pickup_instructions')),
     AppField(label: context.tr(T.preparationInfo), controller: _prep, errorText: fieldError(context, error, 'preparation_info')),
     BusyButton(label: context.tr(T.save), busy: busy, onPressed: _submit),

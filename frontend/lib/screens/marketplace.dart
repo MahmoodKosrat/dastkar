@@ -13,6 +13,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'cart.dart';
 import 'entry.dart' show LoginScreen, RegisterScreen;
 import 'product_public.dart';
 import 'shop.dart';
@@ -34,17 +35,18 @@ void openProducts(BuildContext context, Session session, {int? category, bool fo
 /// Favorites need an account. Guests get a friendly prompt.
 void openFavorites(BuildContext context, Session session) {
   if (session.user == null) {
-    unawaited(_signInPrompt(context, session));
+    unawaited(signInPrompt(context, session));
     return;
   }
   Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => FavoritesScreen(session: session)));
 }
 
-Future<void> _signInPrompt(BuildContext context, Session session) => showDialog<void>(
+/// Guests are invited to sign in; the words say what for (favorites unless told otherwise).
+Future<void> signInPrompt(BuildContext context, Session session, {T title = T.favSignInTitle, T text = T.favSignInText}) => showDialog<void>(
   context: context,
   builder: (dialog) => AlertDialog(
-    title: Text(context.tr(T.favSignInTitle)),
-    content: Text(context.tr(T.favSignInText)),
+    title: Text(context.tr(title)),
+    content: Text(context.tr(text)),
     actions: [
       TextButton(onPressed: () => Navigator.of(dialog).pop(), child: Text(context.tr(T.cancel))),
       OutlinedButton(
@@ -93,7 +95,7 @@ class FavoriteButton extends StatelessWidget {
           selectedIcon: const Icon(Icons.favorite, color: Palette.primary),
           onPressed: () async {
             if (session.user == null) {
-              await _signInPrompt(context, session);
+              await signInPrompt(context, session);
               return;
             }
             final messenger = ScaffoldMessenger.of(context);
@@ -491,6 +493,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       appBar: AppBar(
         title: Text(context.tr(T.marketLatest)),
         actions: [
+          CartButton(session: widget.session),
           if (!(widget.session.user?.isAdmin ?? false))
             IconButton(
               tooltip: context.tr(T.favTitle),

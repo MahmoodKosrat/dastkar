@@ -9,6 +9,7 @@ import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
 import 'artisan_apply.dart';
+import 'cart.dart';
 import 'marketplace.dart';
 
 InfoCard accountCard(BuildContext context, VoidCallback onTap) => InfoCard(
@@ -93,6 +94,12 @@ class _CustomerHomeState extends State<CustomerHome> {
           ],
         ),
         MarketplaceSection(session: widget.session),
+        InfoCard(
+          icon: Icons.shopping_cart_outlined,
+          title: context.tr(T.cartTitle),
+          text: context.tr(T.cartEmptyText),
+          onTap: () => openCart(context, widget.session),
+        ),
         InfoCard(
           icon: Icons.favorite_border,
           title: context.tr(T.favTitle),

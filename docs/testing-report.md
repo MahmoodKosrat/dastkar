@@ -562,3 +562,23 @@ Search time grows with the table (substring scan, no index). No change was made 
 This review does not show that the system is ready for production or for the graduation evaluation; ordering, payments, delivery, reviews and deployment hardening do not exist yet.
 
 **Cleanup:** all disposable databases (`dastkar_demo_p7`, `p7b`) were dropped through the guarded script; temporary media stayed in scratch folders; the real database was not touched (attribute option hash unchanged, 0 products, 3 accounts, 42 migrations).
+
+
+## Phase 8.2: Cart, addresses and inventory foundation (7 December 2026)
+
+| Run | Result |
+|---|---|
+| Django `orders marketplace artisans.test_products artisans.test_shop` | **155 passed** (19 of them in `orders/tests.py`). The full suite was **not** rerun |
+| `manage.py check`, `makemigrations --check` | No issues, no changes |
+| Migrations `artisans` 0005, `orders` 0001 | Backup verified; restored copy migrated, reversed and reapplied with identical hashes of accounts, audit, catalog and attribute rows; applied to the real database (0 products, 0 shops) with identical hashes |
+| Flutter `analyze`, `test` | No issues; **220 passed, 2 skipped** (9 new in `test/cart_test.dart`) |
+| `e2e/security_e2e.py` (disposable `dastkar_demo_p82`) | **204 of 204** (10 new) |
+| `e2e/integrity.sql`; live API and UI suites | 9 PASS; passed |
+
+Covered: database constraints on reservations; available stock in public, owner and discovery responses; edits and mode changes against reservations; delivery fee validation; address permissions, ownership, five-address limit and single default (also with parallel requests); cart permissions, own product, single shop and replacement, limits, live prices and totals, hidden, closed, restricted, unavailable and short-stock lines, parallel adds; Flutter totals, quantity controls, problems, clear and replace confirmations, guest prompt, account switching with a slow request, address limit and form errors, Kurdish and Arabic layout.
+
+Owner-approved on 7 December 2026.
+
+**Deferred:** the full Django suite and the Android emulator verification.
+
+**Not tested:** a physical phone or iOS; reservations made by real orders (ordering does not exist, tests set the column directly).

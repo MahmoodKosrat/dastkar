@@ -243,6 +243,7 @@ class BusinessProfile(models.Model):
     public_phone_consent_at = models.DateTimeField()
     offers_delivery = models.BooleanField(default=False)
     offers_pickup = models.BooleanField(default=False)
+    delivery_fee_iqd = models.PositiveIntegerField(default=0)  # whole dinars, charged once per delivery order
     accepts_custom_orders = models.BooleanField(default=False)
     approved_at = models.DateTimeField()
     # --- The shop (Phase 3). Public pictures live in MEDIA_ROOT, apart from the private
@@ -269,6 +270,11 @@ class BusinessProfile(models.Model):
     restriction_reason = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(delivery_fee_iqd__lte=1_000_000), name="profile_delivery_fee_sane"),
+        ]
 
 
 class ShopImage(models.Model):
@@ -385,7 +391,8 @@ class Product(models.Model):
     price_iqd = models.PositiveIntegerField(null=True, blank=True)  # whole dinars, never floats
     discount_price_iqd = models.PositiveIntegerField(null=True, blank=True)
     production_mode = models.CharField(max_length=14, choices=Mode.choices, default="ready_made")
-    stock_quantity = models.PositiveIntegerField(null=True, blank=True)  # ready-made only
+    stock_quantity = models.PositiveIntegerField(null=True, blank=True)  # ready-made only; what is physically there
+    reserved_quantity = models.PositiveIntegerField(default=0)  # of that, held for orders; written by ordering only
     prep_time_value = models.PositiveSmallIntegerField(null=True, blank=True)  # made-to-order only
     prep_time_unit = models.CharField(max_length=5, choices=Unit.choices, blank=True)
     is_customizable = models.BooleanField(default=False)
@@ -424,6 +431,11 @@ class Product(models.Model):
             ),
             models.CheckConstraint(condition=~Q(status="removed") | ~Q(removed_reason=""), name="product_removed_has_reason"),
             models.CheckConstraint(
+                condition=Q(reserved_quantity=0)
+                | (Q(production_mode="ready_made", stock_quantity__isnull=False) & Q(reserved_quantity__lte=models.F("stock_quantity"))),
+                name="product_reserved_within_stock",
+            ),
+            models.CheckConstraint(
                 condition=Q(production_mode__in=["ready_made", "made_to_order"]), name="product_mode_valid"
             ),
             models.CheckConstraint(
@@ -439,6 +451,17 @@ class Product(models.Model):
     def effective_price_iqd(self):
         """What a customer pays: the discount when there is one. Computed here, never sent."""
         return self.discount_price_iqd if self.discount_price_iqd else self.price_iqd
+
+    @property
+    def available_stock(self):
+        """Ready-made units that can still be sold; None for made to order."""
+        if self.production_mode != "ready_made":
+            return None
+        return max((self.stock_quantity or 0) - self.reserved_quantity, 0)
+
+    @property
+    def in_stock(self):
+        return self.production_mode == "made_to_order" or bool(self.available_stock)
 
 
 class ProductImage(models.Model):

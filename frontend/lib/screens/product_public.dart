@@ -8,6 +8,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'cart.dart';
 import 'marketplace.dart';
 import 'shop.dart';
 
@@ -110,7 +111,10 @@ class PublicProductScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr(T.productsTitle)),
-        actions: [FavoriteButton(session: session, productId: id)],
+        actions: [
+          FavoriteButton(session: session, productId: id),
+          CartButton(session: session),
+        ],
       ),
       body: SafeArea(
         top: false,
@@ -121,11 +125,18 @@ class PublicProductScreen extends StatelessWidget {
               key: ValueKey('$id $language'),
               session: session,
               load: () => session.api.publicProduct(id, language),
-              builder: (context, product, _) => ProductView(
-                product: product,
-                onShop: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => ShopScreen(session: session, slug: product.shopSlug)),
-                ),
+              builder: (context, product, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  ProductView(
+                    product: product,
+                    onShop: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(builder: (_) => ShopScreen(session: session, slug: product.shopSlug)),
+                    ),
+                  ),
+                  AddToCartButton(session: session, product: product),
+                ],
               ),
             ),
           ],

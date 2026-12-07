@@ -431,6 +431,7 @@ class Shop {
       custom = json['accepts_custom_orders'] as bool? ?? false,
       serviceAreas = [for (final a in json['service_areas'] as List<dynamic>? ?? const []) a as String],
       deliveryInfo = json['delivery_info'] as String? ?? '',
+      deliveryFee = json['delivery_fee_iqd'] as int? ?? 0,
       pickupInstructions = json['pickup_instructions'] as String? ?? '',
       preparationInfo = json['preparation_info'] as String? ?? '',
       policies = {
@@ -483,6 +484,7 @@ class Shop {
   final bool custom;
   final List<String> serviceAreas;
   final String deliveryInfo;
+  final int deliveryFee;
   final String pickupInstructions;
   final String preparationInfo;
   final Map<String, String> policies;
@@ -741,6 +743,7 @@ class Product {
       effective = json['effective_price_iqd'] as int?,
       mode = json['production_mode'] as String,
       stock = json['stock_quantity'] as int?,
+      reserved = json['reserved_quantity'] as int? ?? 0,
       prepValue = (json['prep_time'] as Map<String, dynamic>?)?['value'] as int?,
       prepUnit = (json['prep_time'] as Map<String, dynamic>?)?['unit'] as String? ?? '',
       customizable = json['is_customizable'] as bool,
@@ -777,6 +780,7 @@ class Product {
   /// `ready_made` or `made_to_order`.
   final String mode;
   final int? stock;
+  final int reserved;
   final int? prepValue;
   final String prepUnit;
   final bool customizable;
@@ -1132,4 +1136,75 @@ class ModerationEntry {
   final String reason;
   final String? actor;
   final DateTime at;
+}
+
+// --- Cart and addresses (Phase 8.2) ----------------------------------------------------------------
+
+class CartLine {
+  CartLine.fromJson(Map<String, dynamic> json)
+    : productId = json['product_id'] as int,
+      quantity = json['quantity'] as int,
+      issues = [for (final i in json['issues'] as List<dynamic>) i as String],
+      title = json['title'] as String?,
+      price = json['price_iqd'] as int?,
+      unitPrice = json['unit_price_iqd'] as int?,
+      lineTotal = json['line_total_iqd'] as int?,
+      maxQuantity = json['max_quantity'] as int?,
+      cover = json['cover'] as String?;
+
+  final int productId;
+  final int quantity;
+  final List<String> issues;
+
+  /// Null when the product is not public: nothing about it is known then.
+  final String? title;
+  final int? price;
+  final int? unitPrice;
+  final int? lineTotal;
+  final int? maxQuantity;
+  final String? cover;
+}
+
+class CartData {
+  CartData.fromJson(Map<String, dynamic> json)
+    : items = [for (final i in json['items'] as List<dynamic>) CartLine.fromJson(i as Map<String, dynamic>)],
+      count = json['count'] as int,
+      subtotal = json['subtotal_iqd'] as int,
+      ready = json['ready'] as bool,
+      totalDelivery = (json['totals'] as Map<String, dynamic>)['delivery'] as int?,
+      totalPickup = (json['totals'] as Map<String, dynamic>)['pickup'] as int?,
+      shopName = (json['shop'] as Map<String, dynamic>?)?['business_name'] as String?,
+      shopSlug = (json['shop'] as Map<String, dynamic>?)?['slug'] as String?,
+      accepting = (json['shop'] as Map<String, dynamic>?)?['accepting_orders'] as bool?,
+      deliveryFee = (json['shop'] as Map<String, dynamic>?)?['delivery_fee_iqd'] as int?;
+
+  final List<CartLine> items;
+  final int count;
+  final int subtotal;
+  final bool ready;
+  final int? totalDelivery;
+  final int? totalPickup;
+  final String? shopName;
+  final String? shopSlug;
+  final bool? accepting;
+  final int? deliveryFee;
+}
+
+class Address {
+  Address.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      recipientName = json['recipient_name'] as String,
+      phone = json['phone'] as String,
+      city = json['city'] as String,
+      district = json['district'] as String,
+      details = json['details'] as String,
+      isDefault = json['is_default'] as bool;
+
+  final int id;
+  final String recipientName;
+  final String phone;
+  final String city;
+  final String district;
+  final String details;
+  final bool isDefault;
 }

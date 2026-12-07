@@ -199,9 +199,9 @@ def discover(q):
     if customizable is not None:
         rows = rows.filter(is_customizable=customizable)
     if available is True:
-        rows = rows.filter(is_available=True).filter(Q(production_mode="made_to_order") | Q(stock_quantity__gt=0))
+        rows = rows.filter(is_available=True).filter(Q(production_mode="made_to_order") | Q(stock_quantity__gt=F("reserved_quantity")))
     elif available is False:
-        rows = rows.exclude(is_available=True, production_mode="made_to_order").exclude(is_available=True, stock_quantity__gt=0)
+        rows = rows.exclude(is_available=True, production_mode="made_to_order").exclude(is_available=True, stock_quantity__gt=F("reserved_quantity"))
     for d, cond in attributes:
         rows = rows.filter(Exists(ProductAttributeValue.objects.filter(product=OuterRef("pk"), definition=d, **cond)))
     if text is not None:

@@ -134,6 +134,11 @@ class ProductSerializer(serializers.Serializer):
 
 
 def _apply_fields(product, data):
+    if product.reserved_quantity:  # units held for orders: the stock cannot drop below them
+        if data.get("production_mode") == "made_to_order":
+            fail("production_mode", "has_reservations", "Some units are reserved for orders.")
+        if "stock_quantity" in data and (data["stock_quantity"] or 0) < product.reserved_quantity:
+            fail("stock_quantity", "below_reserved", "Less than the units reserved for orders.")
     for name, value in data.items():
         setattr(product, name, value.strip() if name in ("title", "description") else value)
     if product.production_mode == "made_to_order":
@@ -408,10 +413,17 @@ def _prices(p):
     return {"price_iqd": p.price_iqd, "discount_price_iqd": p.discount_price_iqd, "effective_price_iqd": p.effective_price_iqd}
 
 
-def _stock(p):
+def _stock(p, owner=False):
+    """Everyone sees the units still available; only the owner (and administrators) see the
+    physical stock and how much of it is reserved."""
+    numbers = (
+        {"stock_quantity": p.stock_quantity, "reserved_quantity": p.reserved_quantity, "available_quantity": p.available_stock}
+        if owner
+        else {"stock_quantity": p.available_stock}
+    )
     return {
-        "production_mode": p.production_mode, "stock_quantity": p.stock_quantity,
-        "in_stock": p.production_mode == "made_to_order" or bool(p.stock_quantity),
+        "production_mode": p.production_mode, **numbers,
+        "in_stock": p.in_stock,
         "prep_time": {"value": p.prep_time_value, "unit": p.prep_time_unit} if p.prep_time_value else None,
         "is_customizable": p.is_customizable, "is_available": p.is_available,
     }  # fmt: skip
@@ -433,7 +445,7 @@ def _cover(p):
 def owner_list_item(p, request, visible_ids, errors):
     cover = _cover(p)
     return {
-        "id": p.pk, "status": p.status, "title": p.title, "subcategory": _sub(p.subcategory), **_prices(p), **_stock(p),
+        "id": p.pk, "status": p.status, "title": p.title, "subcategory": _sub(p.subcategory), **_prices(p), **_stock(p, owner=True),
         "cover": owner_image_url(request, p, cover) if cover else None,
         "publicly_visible": p.pk in visible_ids, "issues": errors, "updated_at": p.updated_at,
         "removed_reason": p.removed_reason,
@@ -485,6 +497,6 @@ def public_list_item(p, request, lang="en"):
 
     return {
         "id": p.pk, "title": p.title, "subcategory": pick(p.subcategory), **_prices(p),
-        "production_mode": p.production_mode, "in_stock": p.production_mode == "made_to_order" or bool(p.stock_quantity),
+        "production_mode": p.production_mode, "in_stock": p.in_stock,
         "is_available": p.is_available, "cover": public_image_url(request, p, cover) if cover else None,
     }  # fmt: skip

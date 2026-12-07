@@ -6,6 +6,7 @@ from . import errors, views
 
 urlpatterns = [
     path("api/health/", views.health),
+    path("api/", include("orders.urls")),
     path("api/auth/", include("accounts.urls")),
     path("api/admin/", include("accounts.admin_urls")),
     path("api/admin/", include("marketplace.admin_urls")),

@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 4 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete and owner-approved (5 December 2026).** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Phase 3 has not started. Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 7 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete, approved and committed as `38f5486`; Stage 8.2 (cart, addresses, inventory foundation) is complete and owner-approved; Stage 8.3 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -18,6 +18,16 @@
 | Operations | Verified backup script, restore and recovery guide, security review, GitHub guide | [docs/database-backup.md](docs/database-backup.md), [docs/database-security.md](docs/database-security.md), [docs/github.md](docs/github.md) |
 
 Not built at that point (later phases built some of these, see the sections below): shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+
+## Phase 8.2: Cart, addresses and inventory foundation (completed)
+
+Approved by the owner on 7 December 2026. Phase 8 is built in stages (8.2 to 8.8); the approved rules are in [DastKar.md](DastKar.md#ordering-decisions-approved-7-december-2026), the reference in [docs/artisans.md](docs/artisans.md#cart-addresses-and-inventory-phase-82). **No orders, reservations or payments exist yet.**
+
+- **Backend:** new app `orders` (`Address`, `Cart`, `CartItem`); `Product.reserved_quantity` and `BusinessProfile.delivery_fee_iqd`; every stock display and the availability filter use available stock.
+- **Flutter:** Add to cart on the product page, cart badge and screen, saved addresses (from the cart and the profile), delivery fee in the shop settings, reserved units in the product editor.
+- **Migrations:** `artisans` 0005 and `orders` 0001. Backup `dastkar-20261207-181410.dump`, rehearsed, reversed and reapplied on a restored copy with identical hashes, then applied to the real database (hashes identical).
+- **Tests:** affected Django modules 155 passed (19 in `orders/tests.py`; full suite not rerun); Flutter 220 passed, 2 skipped; security E2E 204 of 204; integrity 9 PASS; live suites passed.
+- **Deferred verification:** the full Django suite (last full run: 394, Phase 7) and the Android emulator were not run for this stage.
 
 ## Phase 7: Marketplace integration and security review (completed)
 

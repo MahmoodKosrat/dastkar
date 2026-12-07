@@ -521,6 +521,38 @@ class ApiClient {
   Future<void> setFavoriteShop(String slug, bool saved) =>
       _send(saved ? 'PUT' : 'DELETE', 'favorites/shops/$slug/');
 
+  // --- Cart and addresses -------------------------------------------------------
+
+  Future<CartData> _cart(String method, String path, [Map<String, Object?>? body]) async {
+    final json = await _send(method, path, body: body);
+    try {
+      return CartData.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  Future<CartData> cart() => _cart('GET', 'cart/');
+  Future<CartData> addToCart(int product, {int quantity = 1, bool replace = false}) =>
+      _cart('POST', 'cart/items/', {'product': product, 'quantity': quantity, 'replace': replace});
+  Future<CartData> setCartQuantity(int product, int quantity) =>
+      _cart('PUT', 'cart/items/$product/', {'quantity': quantity});
+  Future<CartData> removeFromCart(int product) => _cart('DELETE', 'cart/items/$product/');
+  Future<CartData> clearCart() => _cart('DELETE', 'cart/');
+
+  Future<List<Address>> addresses() async {
+    final json = await _send('GET', 'addresses/');
+    try {
+      return [for (final a in json['results'] as List<dynamic>) Address.fromJson(a as Map<String, dynamic>)];
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  Future<void> saveAddress(int? id, Map<String, Object?> fields) =>
+      _send(id == null ? 'POST' : 'PATCH', id == null ? 'addresses/' : 'addresses/$id/', body: fields);
+  Future<void> deleteAddress(int id) => _send('DELETE', 'addresses/$id/');
+
   // --- Super Admin: attributes and products -------------------------------------------
 
   AttrDefinition _definition(Map<String, dynamic> json) => AttrDefinition.fromJson(json);

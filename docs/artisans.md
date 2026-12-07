@@ -185,6 +185,26 @@ Migrations: `artisans` 0004 (index `product_discovery_idx` on `status, -publishe
 
 Search is substring matching without ranking or stemming (no `pg_trgm`); the price sort has no expression index. Fine for a catalogue of thousands, to revisit before large scale. `city`/`district` are free text because the area list is an open decision. Rating sort, popularity and discounts beyond the real prices do not exist (no reviews yet). The Flutter list pages with a "Load more" button, not endless scrolling.
 
+## Cart, addresses and inventory (Phase 8.2)
+
+Code: `backend/orders/`; Flutter `lib/cart.dart`, `screens/cart.dart`, `screens/addresses.dart`. Ordering itself is not built. Business decisions: [DastKar.md](../DastKar.md#ordering-decisions-approved-7-december-2026).
+
+**Inventory.** `Product.stock_quantity` is what is physically there; `reserved_quantity` (written only by ordering, which does not exist yet) is the part held for orders. Available = stock minus reserved. The database keeps `0 <= reserved <= stock` and allows no reservation on made-to-order products. Public responses give only the available number as `stock_quantity`; the owner and Super Admin also see `reserved_quantity` and `available_quantity`. An edit below the reserved units is `stock_quantity: below_reserved`; switching to made to order while reserved is `production_mode: has_reservations`. Shops have `delivery_fee_iqd` (0 to 1,000,000, default 0), set in the shop settings and public.
+
+**API** (signed-in Customers, Artisans and Drivers; guests `401`, staff `403`):
+
+| Request | Result |
+|---|---|
+| `GET addresses/`, `POST addresses/` | The account's addresses (default first); fields `recipient_name`, `phone`, `city`, `district`, `details`, `is_default`. At most 5 (`too_many_addresses`); the first becomes the default |
+| `GET`, `PATCH`, `DELETE addresses/<id>/` | Owner only (`404` otherwise). Exactly one default: it cannot be switched off (`default_required`); deleting it makes the oldest remaining one the default |
+| `GET cart/`, `DELETE cart/` | The cart; clearing it |
+| `POST cart/items/` `{product, quantity=1, replace=false}` | Adds to the line. Another shop's product is `409 different_shop` unless `replace` (a refused add removes nothing). Not public: `404`. Codes: `own_product`, `unavailable`, `insufficient_stock`, `max_quantity` (50), `cart_full` (30 lines) |
+| `PUT cart/items/<product>/` `{quantity}`, `DELETE` | Lowering is always allowed; raising needs the product purchasable in that number |
+
+Cart response: `shop` (name, slug, state, `accepting_orders` from `can_accept_orders`, delivery and pickup flags, fee; `null` when the shop is not public), `items` (`product_id`, `quantity`, `issues`, and for public products title, prices, `line_total_iqd`, `max_quantity`, cover), `count`, `subtotal_iqd` (lines without issues), `totals.delivery` and `totals.pickup` (`null` when not offered), `ready`. A line whose product is not public shows only `product_id`, `quantity` and `["not_available"]`. Issues: `not_available`, `unavailable`, `out_of_stock`, `insufficient_stock`, `own_product`. Nothing is priced from the client and nothing is reserved.
+
+Every change locks one row of the account (the user for addresses, the cart for lines), so parallel requests cannot break a limit.
+
 ## Specialty rules
 
 - At least one **active** subcategory (in an active, non-archived category) is needed to submit, and it is checked again when saving, submitting and approving.

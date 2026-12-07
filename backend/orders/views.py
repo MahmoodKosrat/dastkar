@@ -1,0 +1,103 @@
+"""Addresses and cart API. Everything belongs to the signed-in account (`IsCustomer`: Customers,
+Artisans and Drivers; staff are refused). Another account's address is a 404."""
+
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.models import User
+from accounts.permissions import IsCustomer
+from accounts.serializers import PhoneNumberField, StrictSerializer
+
+from . import services
+from .models import MAX_QUANTITY, Address
+
+
+class AddressSerializer(StrictSerializer):
+    recipient_name = serializers.CharField(max_length=100)
+    phone = PhoneNumberField(validators=User._meta.get_field("phone_number").validators)
+    city = serializers.CharField(max_length=100)
+    district = serializers.CharField(max_length=100)
+    details = serializers.CharField(max_length=255)
+    is_default = serializers.BooleanField(required=False)
+
+
+def _address(a):
+    return {
+        "id": a.pk, "recipient_name": a.recipient_name, "phone": a.phone, "city": a.city,
+        "district": a.district, "details": a.details, "is_default": a.is_default,
+    }  # fmt: skip
+
+
+class Mine(APIView):
+    permission_classes = [IsCustomer]
+
+
+class AddressListView(Mine):
+    def get(self, request):
+        return Response({"results": [_address(a) for a in Address.objects.filter(user=request.user)]})
+
+    def post(self, request):
+        data = AddressSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        return Response(_address(services.create_address(request.user, dict(data.validated_data))), status=201)
+
+
+class AddressView(Mine):
+    def get(self, request, pk):
+        return Response(_address(get_object_or_404(Address, pk=pk, user=request.user)))
+
+    def patch(self, request, pk):
+        data = AddressSerializer(data=request.data, partial=True)
+        data.is_valid(raise_exception=True)
+        return Response(_address(services.update_address(request.user, pk, dict(data.validated_data))))
+
+    def delete(self, request, pk):
+        services.delete_address(request.user, pk)
+        return Response(status=204)
+
+
+class _Add(StrictSerializer):
+    product = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=1, max_value=MAX_QUANTITY, default=1)
+    replace = serializers.BooleanField(default=False)
+
+
+class _Quantity(StrictSerializer):
+    quantity = serializers.IntegerField(min_value=1, max_value=MAX_QUANTITY)
+
+
+class CartMixin(Mine):
+    def cart(self, request):
+        return Response(services.cart_data(request.user, request))
+
+
+class CartView(CartMixin):
+    def get(self, request):
+        return self.cart(request)
+
+    def delete(self, request):
+        services.clear(request.user)
+        return self.cart(request)
+
+
+class CartItemsView(CartMixin):
+    def post(self, request):
+        data = _Add(data=request.data)
+        data.is_valid(raise_exception=True)
+        d = data.validated_data
+        services.add_item(request.user, d["product"], d["quantity"], d["replace"])
+        return self.cart(request)
+
+
+class CartItemView(CartMixin):
+    def put(self, request, product_id):
+        data = _Quantity(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.set_quantity(request.user, product_id, data.validated_data["quantity"])
+        return self.cart(request)
+
+    def delete(self, request, product_id):
+        services.remove_item(request.user, product_id)
+        return self.cart(request)
