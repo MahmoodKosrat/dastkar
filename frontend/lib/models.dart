@@ -1208,3 +1208,38 @@ class Address {
   final String details;
   final bool isDefault;
 }
+
+class OrderLine {
+  OrderLine.fromJson(Map<String, dynamic> json)
+    : product = json['product'] as int,
+      title = json['title'] as String,
+      quantity = json['quantity'] as int,
+      unitPrice = json['unit_price_iqd'] as int,
+      lineTotal = json['line_total_iqd'] as int;
+
+  final int product;
+  final String title;
+  final int quantity;
+  final int unitPrice;
+  final int lineTotal;
+}
+
+/// A checkout review, or the placed order (which has a [number]).
+class OrderSummary {
+  OrderSummary.fromJson(Map<String, dynamic> json)
+    : number = json['number'] as String?,
+      shopName = (json['shop'] as Map<String, dynamic>)['business_name'] as String,
+      pickup = json['fulfillment'] == 'pickup',
+      items = [for (final i in json['items'] as List<dynamic>) OrderLine.fromJson(i as Map<String, dynamic>)],
+      subtotal = json['subtotal_iqd'] as int,
+      deliveryFee = json['delivery_fee_iqd'] as int,
+      total = json['total_iqd'] as int;
+
+  final String? number;
+  final String shopName;
+  final bool pickup;
+  final List<OrderLine> items;
+  final int subtotal;
+  final int deliveryFee;
+  final int total;
+}

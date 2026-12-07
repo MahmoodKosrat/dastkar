@@ -1,11 +1,11 @@
-"""Saved delivery addresses and the shopping cart. Orders themselves come in a later stage;
-they will copy what they need, so addresses and cart lines may be changed or deleted freely."""
+"""Saved delivery addresses, the shopping cart and orders. Orders copy what they need, so
+addresses and cart lines may be changed or deleted freely."""
 
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 
 from accounts.models import User
-from artisans.models import Product
+from artisans.models import BusinessProfile, Product
 
 MAX_ADDRESSES, MAX_LINES, MAX_QUANTITY = 5, 30, 50
 
@@ -46,3 +46,116 @@ class CartItem(models.Model):
             models.UniqueConstraint(fields=["cart", "product"], name="cart_product_unique"),
             models.CheckConstraint(condition=Q(quantity__gte=1, quantity__lte=MAX_QUANTITY), name="cart_quantity_in_range"),
         ]
+
+
+class Order(models.Model):
+    """A placed order. Everything a person agreed to is copied here, so later edits of the shop,
+    the products or the addresses change nothing. A database trigger (migration 0002) refuses
+    changes to those copies."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        CONFIRMED = "confirmed"
+        PREPARING = "preparing"
+        OUT_FOR_DELIVERY = "out_for_delivery"
+        READY_FOR_PICKUP = "ready_for_pickup"
+        DELIVERED = "delivered"
+        REJECTED = "rejected"
+        CANCELLED = "cancelled"
+
+    TERMINAL = ("delivered", "rejected", "cancelled")
+
+    customer = models.ForeignKey(User, models.PROTECT, related_name="+")
+    shop = models.ForeignKey(BusinessProfile, models.PROTECT, related_name="+")
+    shop_name = models.CharField(max_length=150)
+    shop_phone = models.CharField(max_length=16)
+    status = models.CharField(max_length=16, choices=Status.choices, default="pending")
+    payment_method = models.CharField(max_length=10)  # cod or simulated
+    payment_status = models.CharField(max_length=8, default="unpaid")
+    stock_state = models.CharField(max_length=8, default="held")  # held, released or consumed
+    fulfillment = models.CharField(max_length=8)  # delivery or pickup
+    recipient_name = models.CharField(max_length=100, blank=True)
+    phone = models.CharField(max_length=16, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    district = models.CharField(max_length=100, blank=True)
+    details = models.CharField(max_length=255, blank=True)
+    # Pickup only; shown to the Customer once the order is confirmed (a later stage).
+    pickup_city = models.CharField(max_length=100, blank=True)
+    pickup_district = models.CharField(max_length=100, blank=True)
+    pickup_address = models.CharField(max_length=255, blank=True)
+    pickup_instructions = models.CharField(max_length=500, blank=True)
+    subtotal_iqd = models.PositiveBigIntegerField()
+    delivery_fee_iqd = models.PositiveIntegerField()
+    total_iqd = models.PositiveBigIntegerField()
+    idempotency_key = models.CharField(max_length=64)
+    fingerprint = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["customer", "idempotency_key"], name="order_idempotency_unique"),
+            models.CheckConstraint(condition=Q(total_iqd=F("subtotal_iqd") + F("delivery_fee_iqd")), name="order_total_adds_up"),
+            models.CheckConstraint(condition=Q(payment_method__in=["cod", "simulated"]), name="order_payment_method_valid"),
+            models.CheckConstraint(
+                condition=Q(payment_status__in=["unpaid", "paid", "failed", "voided", "refunded"]), name="order_payment_status_valid"
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=["pending", "confirmed", "preparing", "out_for_delivery", "ready_for_pickup"], stock_state="held")
+                | Q(status__in=["rejected", "cancelled"], stock_state="released")
+                | Q(status="delivered", stock_state="consumed"),
+                name="order_status_matches_stock",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(fulfillment="delivery", pickup_instructions="", pickup_city="", pickup_district="", pickup_address="")
+                    & ~Q(recipient_name="") & ~Q(phone="") & ~Q(city="") & ~Q(district="") & ~Q(details="")
+                )
+                | (
+                    Q(fulfillment="pickup", delivery_fee_iqd=0, recipient_name="", phone="", city="", district="", details="")
+                    & ~Q(pickup_instructions="")
+                ),
+                name="order_fulfillment_details",
+            ),
+        ]
+
+    @property
+    def number(self):
+        return f"DK-{self.pk:06d}"
+
+
+class OrderItem(models.Model):
+    order = models.ForeignKey(Order, models.CASCADE, related_name="items")
+    product = models.ForeignKey(Product, models.PROTECT, related_name="+")
+    title = models.CharField(max_length=150)
+    subcategory_names = models.JSONField()  # {"en", "ckb", "ar"}
+    list_price_iqd = models.PositiveIntegerField()
+    unit_price_iqd = models.PositiveIntegerField()
+    quantity = models.PositiveSmallIntegerField()
+    line_total_iqd = models.PositiveBigIntegerField()
+    production_mode = models.CharField(max_length=14)  # only ready_made lines hold stock
+    prep_time_value = models.PositiveSmallIntegerField(null=True)
+    prep_time_unit = models.CharField(max_length=5, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(fields=["order", "product"], name="order_product_unique"),
+            models.CheckConstraint(condition=Q(quantity__gte=1, quantity__lte=MAX_QUANTITY), name="order_quantity_in_range"),
+            models.CheckConstraint(condition=Q(line_total_iqd=F("unit_price_iqd") * F("quantity")), name="order_line_adds_up"),
+        ]
+
+
+class OrderEvent(models.Model):
+    """The timeline: one row per status change, never edited."""
+
+    order = models.ForeignKey(Order, models.CASCADE, related_name="events")
+    actor = models.ForeignKey(User, models.PROTECT, related_name="+")
+    from_status = models.CharField(max_length=16, blank=True)
+    to_status = models.CharField(max_length=16)
+    reason = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]

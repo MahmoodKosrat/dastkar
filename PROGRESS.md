@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 7 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete, approved and committed as `38f5486`; Stage 8.2 (cart, addresses, inventory foundation) is complete and owner-approved; Stage 8.3 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 7 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete, approved and committed as `38f5486`; Stage 8.2 (cart, addresses, inventory foundation) is complete and owner-approved; Stage 8.3 (checkout and order creation) is complete and owner-approved; Stage 8.4 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -19,9 +19,21 @@
 
 Not built at that point (later phases built some of these, see the sections below): shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
 
+## Phase 8.3: Checkout and order creation (completed)
+
+Approved by the owner on 7 December 2026. Reference: [docs/artisans.md](docs/artisans.md#checkout-and-orders-phase-83).
+
+- **Backend:** `Order`, `OrderItem`, `OrderEvent` with immutable copies; checkout preview and idempotent placement; stock reservation, release and consumption; Customer cancellation of a pending order (API only). Cash on delivery only.
+- **Flutter:** checkout from the cart (delivery or pickup, address, review, confirmation), order-placed screen, retry with the same key after a lost answer.
+- **Migration:** `orders` 0002, applied to the real database.
+- **Full regression (before the review corrections):** full Django suite 436 passed; Flutter 226 passed, 2 skipped; security E2E 211 of 211; integrity 9 PASS; live suites passed. No emulator run.
+- **Review corrections:** checkout is serialised with account, category and subcategory changes; an unanswered submission survives an app restart. Final targeted results: `orders catalog` 97 passed, product and shop tests 72 passed, Flutter 227 passed, 2 skipped. The full suite, security E2E and live suites were not rerun after the corrections.
+- **Follow-up (Stage 8.4 or final integration):** late checkout recovery (a request that never arrived is placed when checked again, possibly much later; a waiting submission cannot be discarded and never expires); verify on a real device that recovery survives an app restart.
+- **Missing until later stages:** payments, order lists and details, Artisan fulfilment, notices, administration. Until then an order can only be cancelled through the API.
+
 ## Phase 8.2: Cart, addresses and inventory foundation (completed)
 
-Approved by the owner on 7 December 2026. Phase 8 is built in stages (8.2 to 8.8); the approved rules are in [DastKar.md](DastKar.md#ordering-decisions-approved-7-december-2026), the reference in [docs/artisans.md](docs/artisans.md#cart-addresses-and-inventory-phase-82). **No orders, reservations or payments exist yet.**
+Approved by the owner on 7 December 2026. Phase 8 is built in stages (8.2 to 8.8); the approved rules are in [DastKar.md](DastKar.md#ordering-decisions-approved-7-december-2026), the reference in [docs/artisans.md](docs/artisans.md#cart-addresses-and-inventory-phase-82). No orders, reservations or payments existed at this stage.
 
 - **Backend:** new app `orders` (`Address`, `Cart`, `CartItem`); `Product.reserved_quantity` and `BusinessProfile.delivery_fee_iqd`; every stock display and the availability filter use available stock.
 - **Flutter:** Add to cart on the product page, cart badge and screen, saved addresses (from the cart and the profile), delivery fee in the shop settings, reserved units in the product editor.

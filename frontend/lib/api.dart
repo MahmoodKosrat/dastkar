@@ -540,6 +540,21 @@ class ApiClient {
   Future<CartData> removeFromCart(int product) => _cart('DELETE', 'cart/items/$product/');
   Future<CartData> clearCart() => _cart('DELETE', 'cart/');
 
+  Future<OrderSummary> _order(String path, Map<String, Object?> body, [Map<String, String>? headers]) async {
+    final json = await _send('POST', path, body: body, headers: headers);
+    try {
+      return OrderSummary.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  Future<OrderSummary> previewOrder(Map<String, Object?> choice) => _order('orders/preview/', choice);
+
+  /// The same [key] with the same [body] always answers with the same order.
+  Future<OrderSummary> placeOrder(String key, Map<String, Object?> body) =>
+      _order('orders/', body, {'idempotency-key': key});
+
   Future<List<Address>> addresses() async {
     final json = await _send('GET', 'addresses/');
     try {
@@ -827,6 +842,7 @@ class ApiClient {
     Map<String, Object>? query,
     ({List<int> bytes, String name})? upload,
     Map<String, String>? fields,
+    Map<String, String>? headers,
     bool auth = true,
     bool retried = false,
   }) async {
@@ -858,6 +874,7 @@ class ApiClient {
       request = plain;
     }
     request.headers['accept'] = 'application/json';
+    request.headers.addAll(headers ?? const {});
     if (auth) request.headers['authorization'] = 'Bearer $sentToken';
 
     final http.Response response;
@@ -889,6 +906,7 @@ class ApiClient {
           query: query,
           upload: upload,
           fields: fields,
+          headers: headers,
           retried: true,
         );
       }

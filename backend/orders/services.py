@@ -150,6 +150,23 @@ def clear(user):
     _locked_cart(user).items.all().delete()
 
 
+def line_issues(user, product, quantity):
+    """Why this many of a public product cannot be ordered now (also used by checkout)."""
+    issues = []
+    if product.profile.user_id == user.pk:
+        issues.append("own_product")
+    if not product.is_available:
+        issues.append("unavailable")
+    if product.production_mode == "ready_made" and product.available_stock < quantity:
+        issues.append("insufficient_stock" if product.available_stock else "out_of_stock")
+    return issues
+
+
+def offers_pickup(profile):
+    """Pickup can be ordered only when the shop also says how to collect."""
+    return profile.offers_pickup and bool(profile.pickup_instructions.strip())
+
+
 def cart_data(user, request):
     """The cart with live prices. A line whose product is not public shows only its id and
     quantity. Totals count only lines without a problem."""
@@ -167,7 +184,7 @@ def cart_data(user, request):
         shop = {
             "slug": profile.slug, "business_name": profile.business_name, "state": shop_state(profile)["state"],
             "accepting_orders": accepting, "offers_delivery": profile.offers_delivery,
-            "offers_pickup": profile.offers_pickup, "delivery_fee_iqd": profile.delivery_fee_iqd,
+            "offers_pickup": offers_pickup(profile), "delivery_fee_iqd": profile.delivery_fee_iqd,
         }  # fmt: skip
     lines, subtotal = [], 0
     for item in items:
@@ -175,13 +192,7 @@ def cart_data(user, request):
         if p is None:
             lines.append({"product_id": item.product_id, "quantity": item.quantity, "issues": ["not_available"]})
             continue
-        issues = []
-        if p.profile.user_id == user.pk:
-            issues.append("own_product")
-        if not p.is_available:
-            issues.append("unavailable")
-        if p.production_mode == "ready_made" and p.available_stock < item.quantity:
-            issues.append("insufficient_stock" if p.available_stock else "out_of_stock")
+        issues = line_issues(user, p, item.quantity)
         line_total = p.effective_price_iqd * item.quantity
         if not issues:
             subtotal += line_total

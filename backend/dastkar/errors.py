@@ -28,7 +28,7 @@ def exception_handler(exc, context):
     if isinstance(exc, ValidationError):
         fields = data if isinstance(data, dict) else {"non_field_errors": data}
         error = {
-            "code": "validation_error",
+            "code": getattr(exc, "error_code", "validation_error"),
             "message": "Check the submitted fields.",
             "fields": fields,
             # Same shape as fields, so apps can show their own translated text.

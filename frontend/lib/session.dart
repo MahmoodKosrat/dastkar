@@ -18,7 +18,7 @@ class Session extends ChangeNotifier {
   final ApiClient api;
   final KeyValueStore _store;
   late final favorites = FavoritesStore(api);
-  late final cart = CartStore(api);
+  late final cart = CartStore(api, _store);
 
   SessionStatus status = SessionStatus.loading;
   Account? user;
@@ -119,6 +119,7 @@ class Session extends ChangeNotifier {
     status = SessionStatus.signedIn;
     favorites.clear(); // never carry the previous account's hearts over
     cart.reset();
+    await cart.restore(account.id);
     notifyListeners();
   }
 

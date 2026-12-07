@@ -1,4 +1,4 @@
-"""Addresses and cart API. Everything belongs to the signed-in account (`IsCustomer`: Customers,
+"""Addresses, cart and checkout API. Everything belongs to the signed-in account (`IsCustomer`: Customers,
 Artisans and Drivers; staff are refused). Another account's address is a 404."""
 
 from django.shortcuts import get_object_or_404
@@ -10,8 +10,8 @@ from accounts.models import User
 from accounts.permissions import IsCustomer
 from accounts.serializers import PhoneNumberField, StrictSerializer
 
-from . import services
-from .models import MAX_QUANTITY, Address
+from . import checkout, services
+from .models import MAX_LINES, MAX_QUANTITY, Address
 
 
 class AddressSerializer(StrictSerializer):
@@ -101,3 +101,46 @@ class CartItemView(CartMixin):
     def delete(self, request, product_id):
         services.remove_item(request.user, product_id)
         return self.cart(request)
+
+
+class _Choice(StrictSerializer):
+    fulfillment = serializers.ChoiceField(choices=["delivery", "pickup"])
+    address = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
+    payment_method = serializers.ChoiceField(choices=["cod", "simulated"], default="cod")
+
+
+class _ExpectedLine(StrictSerializer):
+    product = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=1, max_value=MAX_QUANTITY)
+    unit_price_iqd = serializers.IntegerField(min_value=0)
+
+
+class _Place(_Choice):
+    """The choice plus what the Customer reviewed."""
+
+    items = _ExpectedLine(many=True, allow_empty=False, max_length=MAX_LINES)
+    delivery_fee_iqd = serializers.IntegerField(min_value=0)
+    total_iqd = serializers.IntegerField(min_value=0)
+
+
+def _valid(serializer, data):
+    s = serializer(data=data)
+    s.is_valid(raise_exception=True)
+    return s.validated_data
+
+
+class PreviewView(Mine):
+    def post(self, request):
+        return Response(checkout.preview(request.user, **_valid(_Choice, request.data)))
+
+
+class OrdersView(Mine):
+    def post(self, request):
+        key = request.headers.get("Idempotency-Key", "")
+        order, created = checkout.place(request.user, key, _valid(_Place, request.data))
+        return Response(checkout.order_data(order), status=201 if created else 200)
+
+
+class CancelView(Mine):
+    def post(self, request, pk):
+        return Response(checkout.order_data(checkout.cancel_pending(request.user, pk)))

@@ -582,3 +582,25 @@ Owner-approved on 7 December 2026.
 **Deferred:** the full Django suite and the Android emulator verification.
 
 **Not tested:** a physical phone or iOS; reservations made by real orders (ordering does not exist, tests set the column directly).
+
+## Phase 8.3: Checkout and order creation (7 December 2026)
+
+| Run | Result |
+|---|---|
+| Django, full suite | **436 passed** (23 in `orders/test_checkout.py`, 19 in `orders/tests.py`) |
+| `manage.py check`, `makemigrations --check` | No issues, no changes |
+| Migration `orders` 0002 | Backup `dastkar-20261207-203807.dump` verified; restored copy migrated, reversed and reapplied with identical row hashes; applied to the real database with identical hashes |
+| Flutter `analyze`, `test` | No issues; **226 passed, 2 skipped** (6 new in `test/checkout_test.dart`) |
+| `e2e/security_e2e.py` (disposable `dastkar_demo_p83`) | **211 of 211** (7 new) |
+| `e2e/integrity.sql`; live API and UI suites | 9 PASS; passed |
+| One-off live checkout through the Flutter client; CORS preflight with `Idempotency-Key` | Passed; header allowed |
+
+Covered: delivery and pickup orders; copies unchanged by later edits and refused by the database; permissions and other accounts' addresses and orders; forged prices, quantities, fees, totals and fields; a price change with an unchanged total; hidden, unavailable, short, ineligible and own products; closed and restricted shops; idempotent repeats and conflicts; both limits; rollback on a failure; release and consumption once; parallel checkouts for the last unit, duplicate requests, two keys, parallel cancellation, and checkout against a stock edit and a restriction.
+
+The table above is the **full regression run before the final review**. Owner-approved on 7 December 2026.
+
+**Final targeted results after the review corrections.** Checkout now locks both accounts, the categories and subcategories; category reorder locks in id order; the app keeps an unanswered submission across restarts. `orders catalog`: **97 passed** (38 in `orders/test_checkout.py`); `artisans.test_products artisans.test_shop`: 72 passed; system and migration checks clean; Flutter `analyze` clean, **227 passed, 2 skipped**. 14 deterministic interleavings on separate connections (category, subcategory, archiving, Customer and Artisan suspension and role removal in both orders; reorder; the tenth order); with the new locks disabled, 13 of them fail. The full suite, security E2E and live suites were not rerun after these corrections.
+
+**Follow-up (Stage 8.4 or final integration):** late checkout recovery; real-device verification that recovery survives a restart.
+
+**Not tested:** the Android emulator, a physical phone or iOS (including secure storage surviving a real restart); the unpaid simulated limit except with simulated payment switched on inside the test.

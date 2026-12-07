@@ -106,7 +106,7 @@ void main() {
     expect(find.text('Blue bowl'), findsOneWidget);
     expect(find.textContaining('18,000'), findsWidgets);
     expect(find.textContaining('20,500'), findsOneWidget); // with the delivery fee
-    expect(find.text('Checkout is not available yet.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Checkout')).onPressed, isNotNull);
     await tester.tap(find.byTooltip('One more'));
     await tester.pumpAndSettle();
     expect(server.log.last, 'PUT /api/cart/items/7/ {"quantity":3}');

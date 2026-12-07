@@ -224,6 +224,17 @@ check("price cannot be sent", call("POST", "cart/items/", {"product": pid, "unit
 check("reserved stock cannot be edited", call("PATCH", f"artisans/products/{pid}/", {"reserved_quantity": 0}, ap_token)[0], 400)
 check("negative delivery fee", call("PATCH", "artisans/shop/", {"delivery_fee_iqd": -1}, ap_token)[0], 400)
 
+# Phase 8.3: checkout.
+pickup = {"fulfillment": "pickup"}
+sent = {**pickup, "items": [{"product": pid, "quantity": 1, "unit_price_iqd": 1}], "delivery_fee_iqd": 0, "total_iqd": 1}
+check("guest checkout preview", call("POST", "orders/preview/", pickup)[0], 401)
+check("guest places an order", call("POST", "orders/", sent)[0], 401)
+check("admin places an order", call("POST", "orders/", sent, a_token)[0], 403)
+check("preview of an empty cart", call("POST", "orders/preview/", pickup, c_token)[0], 409)
+check("order without an idempotency key", call("POST", "orders/", sent, c_token)[0], 400)
+check("order status cannot be sent", call("POST", "orders/", {**sent, "status": "delivered"}, c_token)[0], 400)
+check("cancel of an unknown order", call("POST", "orders/999999/cancel/", {}, c_token)[0], 404)
+
 # Phase 7: review additions.
 check("garbage token", call("GET", "auth/me/", None, "garbage")[0], 401)
 check("page size is capped", len(call("GET", "products/?page_size=100000")[1]["results"]) <= 100, True)

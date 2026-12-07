@@ -2,6 +2,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from corsheaders.defaults import default_headers
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -102,6 +103,7 @@ SIMPLE_JWT = {
 
 # Browsers hide most response headers; the app reads this one after a 429.
 CORS_EXPOSE_HEADERS = ["Retry-After"]
+CORS_ALLOW_HEADERS = [*default_headers, "idempotency-key"]  # sent by checkout
 
 # Flutter web runs on a random localhost port during development.
 # Native Android/iOS apps are not subject to CORS.

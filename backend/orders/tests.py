@@ -3,7 +3,8 @@ from django.test import TransactionTestCase
 
 from accounts.test_rbac import account
 from artisans.models import BusinessProfile, Product
-from artisans.test_products import PRODUCTS, ProductCase, ProductConcurrencyTests
+from artisans import test_products as tp  # a module import, so its tests are not collected again
+from artisans.test_products import PRODUCTS, ProductCase
 
 from .models import Address, Cart, CartItem
 
@@ -143,7 +144,7 @@ class CartTests(ProductCase):
         self.assertEqual((line["price_iqd"], line["unit_price_iqd"], line["line_total_iqd"]), (12000, 9000, 27000))
 
     def test_totals_include_the_shop_fee_only_for_delivery(self):
-        self.call("patch", "/api/artisans/shop/", self.artisan, {"delivery_fee_iqd": 2500, "offers_pickup": True, "offers_delivery": True})
+        self.call("patch", "/api/artisans/shop/", self.artisan, {"delivery_fee_iqd": 2500, "offers_pickup": True, "offers_delivery": True, "pickup_instructions": "Ring"})
         self.add(quantity=2)
         body = self.cart()
         self.assertEqual(body["totals"], {"delivery": 22500, "pickup": 20000})
@@ -231,8 +232,8 @@ class CartTests(ProductCase):
 class CartRaceTests(TransactionTestCase):
     """Separate PostgreSQL connections; the shop fixture of the product concurrency tests."""
 
-    setUp = ProductConcurrencyTests.setUp
-    run_threads = ProductConcurrencyTests.run_threads
+    setUp = tp.ProductConcurrencyTests.setUp
+    run_threads = tp.ProductConcurrencyTests.run_threads
 
     def product(self, **fields):
         from django.utils import timezone

@@ -1,5 +1,5 @@
 /// The shopping cart: the badge, the product page's Add button and the cart screen. Prices and
-/// problems come from the server every time; nothing is reserved and nothing is ordered yet.
+/// problems come from the server every time; adding reserves nothing.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +11,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'addresses.dart';
+import 'checkout.dart';
 import 'marketplace.dart' show openProduct, openShop, signInPrompt;
 import 'product_public.dart' show iqd;
 import 'shop.dart' show PublicImage;
@@ -45,8 +46,9 @@ class CartButton extends StatelessWidget {
       builder: (context, _) => IconButton(
         tooltip: context.tr(T.cartTitle),
         icon: Badge(
-          isLabelVisible: session.cart.count > 0,
-          label: Text('${session.cart.count}'),
+          // '!': an unanswered order waits here, even when the cart itself is empty.
+          isLabelVisible: session.cart.count > 0 || session.cart.unconfirmed != null,
+          label: Text(session.cart.unconfirmed != null ? '!' : '${session.cart.count}'),
           child: const Icon(Icons.shopping_cart_outlined),
         ),
         onPressed: () => openCart(context, session),
@@ -153,6 +155,10 @@ class _CartScreenState extends State<CartScreen> {
           return PageBody(
             maxWidth: 720,
             children: [
+              if (session.cart.unconfirmed != null) ...[
+                Notice(context.tr(T.coUnconfirmed), tone: Tone.saffron),
+                FilledButton(onPressed: () => _checkout(context), child: Text(context.tr(T.coCheckAgain))),
+              ],
               if (cart == null && error != null)
                 ErrorState(error, onRetry: () => session.cart.load())
               else if (cart == null)
@@ -178,6 +184,9 @@ class _CartScreenState extends State<CartScreen> {
       ),
     ),
   );
+
+  Future<void> _checkout(BuildContext context) =>
+      Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => CheckoutScreen(session: session)));
 
   List<Widget> _filled(BuildContext context, CartData cart) {
     final styles = Theme.of(context).textTheme;
@@ -206,7 +215,10 @@ class _CartScreenState extends State<CartScreen> {
             total(context.tr(T.cartTotalDelivery), cart.totalDelivery!, strong: true),
           ],
           if (cart.totalPickup != null) total(context.tr(T.cartTotalPickup), cart.totalPickup!, strong: true),
-          Text(context.tr(T.cartCheckoutSoon), style: styles.bodySmall),
+          FilledButton(
+            onPressed: cart.ready && !session.cart.busy && session.cart.unconfirmed == null ? () => _checkout(context) : null,
+            child: Text(context.tr(T.coTitle)),
+          ),
         ],
       ),
       TextButton.icon(

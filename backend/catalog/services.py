@@ -166,7 +166,9 @@ def set_archived(actor, model, pk, archived):
 @transaction.atomic
 def reorder(actor, model, ids, parent=None):
     """`ids` must list every record of the scope (archived ones too), in the new order."""
-    rows = list(_siblings(model, parent).select_for_update())
+    # Locked in id order, like checkout, so the two cannot deadlock; then back in their old order.
+    rows = list(_siblings(model, parent).order_by("pk").select_for_update())
+    rows.sort(key=lambda r: (r.display_order, r.pk))
     if sorted(ids) != sorted(r.pk for r in rows) or len(set(ids)) != len(ids):
         _fail("ids", "order_mismatch", "List every record exactly once.")
     old = [r.pk for r in rows]

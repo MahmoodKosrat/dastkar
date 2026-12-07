@@ -187,9 +187,9 @@ Search is substring matching without ranking or stemming (no `pg_trgm`); the pri
 
 ## Cart, addresses and inventory (Phase 8.2)
 
-Code: `backend/orders/`; Flutter `lib/cart.dart`, `screens/cart.dart`, `screens/addresses.dart`. Ordering itself is not built. Business decisions: [DastKar.md](../DastKar.md#ordering-decisions-approved-7-december-2026).
+Code: `backend/orders/`; Flutter `lib/cart.dart`, `screens/cart.dart`, `screens/addresses.dart`. Placing orders: [below](#checkout-and-orders-phase-83). Business decisions: [DastKar.md](../DastKar.md#ordering-decisions-approved-7-december-2026).
 
-**Inventory.** `Product.stock_quantity` is what is physically there; `reserved_quantity` (written only by ordering, which does not exist yet) is the part held for orders. Available = stock minus reserved. The database keeps `0 <= reserved <= stock` and allows no reservation on made-to-order products. Public responses give only the available number as `stock_quantity`; the owner and Super Admin also see `reserved_quantity` and `available_quantity`. An edit below the reserved units is `stock_quantity: below_reserved`; switching to made to order while reserved is `production_mode: has_reservations`. Shops have `delivery_fee_iqd` (0 to 1,000,000, default 0), set in the shop settings and public.
+**Inventory.** `Product.stock_quantity` is what is physically there; `reserved_quantity` (written only by ordering) is the part held for orders. Available = stock minus reserved. The database keeps `0 <= reserved <= stock` and allows no reservation on made-to-order products. Public responses give only the available number as `stock_quantity`; the owner and Super Admin also see `reserved_quantity` and `available_quantity`. An edit below the reserved units is `stock_quantity: below_reserved`; switching to made to order while reserved is `production_mode: has_reservations`. Shops have `delivery_fee_iqd` (0 to 1,000,000, default 0), set in the shop settings and public.
 
 **API** (signed-in Customers, Artisans and Drivers; guests `401`, staff `403`):
 
@@ -201,9 +201,41 @@ Code: `backend/orders/`; Flutter `lib/cart.dart`, `screens/cart.dart`, `screens/
 | `POST cart/items/` `{product, quantity=1, replace=false}` | Adds to the line. Another shop's product is `409 different_shop` unless `replace` (a refused add removes nothing). Not public: `404`. Codes: `own_product`, `unavailable`, `insufficient_stock`, `max_quantity` (50), `cart_full` (30 lines) |
 | `PUT cart/items/<product>/` `{quantity}`, `DELETE` | Lowering is always allowed; raising needs the product purchasable in that number |
 
-Cart response: `shop` (name, slug, state, `accepting_orders` from `can_accept_orders`, delivery and pickup flags, fee; `null` when the shop is not public), `items` (`product_id`, `quantity`, `issues`, and for public products title, prices, `line_total_iqd`, `max_quantity`, cover), `count`, `subtotal_iqd` (lines without issues), `totals.delivery` and `totals.pickup` (`null` when not offered), `ready`. A line whose product is not public shows only `product_id`, `quantity` and `["not_available"]`. Issues: `not_available`, `unavailable`, `out_of_stock`, `insufficient_stock`, `own_product`. Nothing is priced from the client and nothing is reserved.
+Cart response: `shop` (name, slug, state, `accepting_orders` from `can_accept_orders`, delivery and pickup flags, fee; `null` when the shop is not public), `items` (`product_id`, `quantity`, `issues`, and for public products title, prices, `line_total_iqd`, `max_quantity`, cover), `count`, `subtotal_iqd` (lines without issues), `totals.delivery` and `totals.pickup` (`null` when not offered), `ready`. A line whose product is not public shows only `product_id`, `quantity` and `["not_available"]`. Issues: `not_available`, `unavailable`, `out_of_stock`, `insufficient_stock`, `own_product`. Nothing is priced from the client and nothing is reserved. Pickup is offered only when the shop also has `pickup_instructions`.
 
 Every change locks one row of the account (the user for addresses, the cart for lines), so parallel requests cannot break a limit.
+
+## Checkout and orders (Phase 8.3)
+
+Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Cash on delivery only: `payment_method: simulated` is refused until payment and expiry exist. No order lists, Artisan actions, notices or administration yet.
+
+**Records.** `Order` (number `DK-000001` from the id; customer, shop and its name and phone; `status`, `payment_status` and `stock_state` separately; delivery address or pickup details; subtotal, fee, total in whole IQD; idempotency key and request fingerprint), `OrderItem` (title, subcategory names, list and unit price, quantity, line total, production mode, preparation time; no pictures) and `OrderEvent` (the timeline). Database triggers refuse any change to the copied values, items and events; only statuses move.
+
+**API** (same accounts as the cart; another account's order is `404`):
+
+| Request | Result |
+|---|---|
+| `POST orders/preview/` `{fulfillment, address, payment_method="cod"}` | What would be ordered now: items with prices, fee, total. Reads only |
+| `POST orders/` with header `Idempotency-Key` (16 to 64 letters, digits, `-`, `_`) and `{fulfillment, address, payment_method, items: [{product, quantity, unit_price_iqd}], delivery_fee_iqd, total_iqd}` | `201` with the order. The same key and payload: `200` with the first order, even though the cart is empty by then |
+| `POST orders/<id>/cancel/` | The Customer's pending order: cancelled, payment voided, stock released. Repeating it changes nothing. No screen calls it yet |
+
+Errors: `409` `cart_empty`, `cart_changed` (products or quantities differ), `price_changed` (any unit price, the fee or the total differs), `shop_cannot_accept_orders`, `order_limit` (10 in progress), `unpaid_limit` (3 unpaid simulated), `idempotency_conflict`, `invalid_transition`; `400 checkout_blocked` with `items.<product>` codes (`not_available`, `unavailable`, `out_of_stock`, `insufficient_stock`, `own_product`); `400` field codes `delivery_unavailable`, `pickup_unavailable` (`fulfillment`), `required`, `unknown_address`, `not_allowed` (`address`), `unavailable` (`payment_method`). Delivery needs one of the account's addresses; pickup has no fee, and its details are copied but not returned before confirmation (which does not exist yet).
+
+**Transaction and locks.** Placing locks, in order: the cart; the Customer's and Artisan's accounts; the shop; the products; their categories; their subcategories (each group by ascending id). Every rule is read **after the last lock**, which is the serialisation point; the order, reservations, items and first event are then written and the cart emptied, or nothing is. Accounts, categories and subcategories are locked `FOR SHARE`, so checkouts do not queue on them. The cart lock serialises one account's repeats and limit counts.
+
+| Writer | Locks | With checkout |
+|---|---|---|
+| Artisan product changes | shop, product, category | Same order: one waits |
+| Shop settings, selling restriction | shop | One waits |
+| Product removal and restore | product | One waits |
+| Category and subcategory changes | the row; reorder locks all siblings by ascending id | One waits; a change committed first refuses the order |
+| Suspension or role removal (Customer or Artisan) | account | Same |
+| Address changes | account | Same |
+| Cancel, release, consume | order, then products | Checkout never locks an existing order, so no cycle |
+
+**Lost answers.** Before sending, the app saves the key and request (ids, quantities, prices, fee, total; no names, phones or addresses) in secure storage under the account's id, and deletes it on a definite answer. Signing in to that account, also after a restart, offers "Check again", which repeats the request: the server returns the order it already made, or places it if the first request never arrived. Another account never sees it. Clearing the app's data loses it.
+
+**Reserved stock.** `release_stock` and `consume_stock` act only on an order whose `stock_state` is `held` (the caller holds the order lock); the database ties that state to the status. Consumption has no caller until fulfilment exists.
 
 ## Specialty rules
 
