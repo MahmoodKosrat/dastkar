@@ -39,6 +39,8 @@ class Server {
     'status': status,
     'payment_method': simulated ? 'simulated' : 'cod',
     'payment_status': payment,
+    'can_pay': simulated && status == 'pending' && payment != 'paid',
+    'can_cancel': status == 'pending',
     'expires_at': status == 'pending' ? '2026-12-07T18:30:00Z' : null,
     'cancel_reason': reason,
   };
@@ -74,6 +76,7 @@ class Server {
         previews++;
         return json(summary(body['fulfillment'] as String));
       case '/api/orders/':
+        if (r.method == 'GET') return json({'count': 0, 'next': null, 'results': []});
         keys.add(r.headers['idempotency-key']!);
         bodies.add(r.body);
         if (gate != null) await gate!.future;
@@ -139,6 +142,14 @@ void main() {
     });
     expect(server.keys.single, hasLength(32));
     expect(find.textContaining('DK-000007'), findsOneWidget);
+  });
+
+  testWidgets('the placed order leads to My orders', (tester) async {
+    await start(tester, Server());
+    await place(tester);
+    await tester.pumpAndSettle();
+    await tapText(tester, 'My orders');
+    expect(find.text('No orders in progress'), findsOneWidget);
   });
 
   testWidgets('pickup sends no address and no fee', (tester) async {

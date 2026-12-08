@@ -1224,6 +1224,22 @@ class OrderLine {
   final int lineTotal;
 }
 
+/// One entry of an order's timeline; [by] is customer, shop or system.
+class OrderEventRow {
+  OrderEventRow.fromJson(Map<String, dynamic> json)
+    : at = DateTime.parse(json['at'] as String).toLocal(),
+      fromStatus = json['from_status'] as String,
+      status = json['status'] as String,
+      paymentStatus = json['payment_status'] as String,
+      reason = json['reason'] as String;
+
+  final DateTime at;
+  final String fromStatus;
+  final String status;
+  final String paymentStatus;
+  final String reason;
+}
+
 /// A checkout review, or the placed order (which has an [id] and a [number]).
 class OrderSummary {
   OrderSummary.fromJson(Map<String, dynamic> json)
@@ -1234,6 +1250,15 @@ class OrderSummary {
       paymentStatus = json['payment_status'] as String?,
       expiresAt = DateTime.tryParse(json['expires_at'] as String? ?? '')?.toLocal(),
       cancelReason = json['cancel_reason'] as String? ?? '',
+      canPay = json['can_pay'] == true,
+      canCancel = json['can_cancel'] == true,
+      createdAt = DateTime.tryParse(json['created_at'] as String? ?? '')?.toLocal(),
+      shopPhone = (json['shop'] as Map<String, dynamic>)['phone'] as String?,
+      address = _place(json['address'], const ['recipient_name', 'phone', 'city', 'district', 'details']),
+      pickupPlace = _place(json['pickup'], const ['city', 'district', 'address', 'instructions']),
+      timeline = [
+        for (final e in json['timeline'] as List<dynamic>? ?? const []) OrderEventRow.fromJson(e as Map<String, dynamic>),
+      ],
       shopName = (json['shop'] as Map<String, dynamic>)['business_name'] as String,
       pickup = json['fulfillment'] == 'pickup',
       items = [for (final i in json['items'] as List<dynamic>) OrderLine.fromJson(i as Map<String, dynamic>)],
@@ -1250,6 +1275,17 @@ class OrderSummary {
   /// When the pending order is cancelled unless paid (online) or confirmed.
   final DateTime? expiresAt;
   final String cancelReason;
+
+  /// Decided by the server; the app only shows the matching buttons.
+  final bool canPay;
+  final bool canCancel;
+  final DateTime? createdAt;
+  final String? shopPhone;
+
+  /// Lines of the delivery address, or of the pickup place once the server shows it.
+  final List<String> address;
+  final List<String> pickupPlace;
+  final List<OrderEventRow> timeline;
   final String shopName;
   final bool pickup;
   final List<OrderLine> items;
@@ -1257,6 +1293,10 @@ class OrderSummary {
   final int deliveryFee;
   final int total;
 
-  /// A simulated payment is still wanted.
-  bool get payable => simulated && status == 'pending' && (paymentStatus == 'unpaid' || paymentStatus == 'failed');
+  static List<String> _place(Object? json, List<String> keys) => json == null
+      ? const []
+      : [
+          for (final key in keys)
+            if (((json as Map<String, dynamic>)[key] as String? ?? '').isNotEmpty) json[key] as String,
+        ];
 }

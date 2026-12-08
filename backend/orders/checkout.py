@@ -16,7 +16,7 @@ import re
 from datetime import timedelta
 
 from django.db import connection, transaction
-from django.db.models import F, Q, Sum
+from django.db.models import F, Q, Sum, prefetch_related_objects
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -89,7 +89,7 @@ def deadline(order):
         return order.created_at + CONFIRM_WITHIN
     if order.payment_status in UNPAID:
         return order.created_at + PAY_WITHIN
-    paid_at = order.events.filter(to_payment="paid").values_list("created_at", flat=True).first()
+    paid_at = next((e.created_at for e in order.events.all() if e.to_payment == "paid"), None)  # all(): prefetchable
     return paid_at + CONFIRM_WITHIN if paid_at else None
 
 
@@ -386,12 +386,36 @@ def place(user, key, data):
 def _cancel_reason(order):
     if order.status != "cancelled":
         return ""
-    return order.events.filter(to_status="cancelled").values_list("reason", flat=True).first() or ""
+    return next((e.reason for e in order.events.all() if e.to_status == "cancelled"), "")
+
+
+def _pickup(order):
+    """Where to collect: only once the Artisan has confirmed, and not after a rejection or cancellation."""
+    if order.fulfillment != "pickup" or order.status in ("pending", "rejected", "cancelled"):
+        return None
+    return {
+        "city": order.pickup_city, "district": order.pickup_district, "address": order.pickup_address,
+        "instructions": order.pickup_instructions,
+    }  # fmt: skip
+
+
+def _timeline(order):
+    """What happened, without saying which account did it."""
+    return [
+        {"at": e.created_at, "from_status": e.from_status, "status": e.to_status, "payment_status": e.to_payment,
+         "reason": e.reason, "by": "system" if e.actor_id is None else "customer" if e.actor_id == order.customer_id else "shop"}
+        for e in order.events.all()
+    ]  # fmt: skip
 
 
 def order_data(order):
-    """For the Customer who placed it. Pickup details are not included before confirmation."""
+    """For the Customer who placed it. Lists prefetch `items` and `events`; then this queries nothing."""
+    prefetch_related_objects([order], "items", "events")
+    open_ = order.status == "pending" and not _overdue(order)
     return {
+        "can_cancel": open_,
+        "can_pay": open_ and order.payment_method == "simulated" and order.payment_status in UNPAID,
+        "pickup": _pickup(order), "timeline": _timeline(order),
         "id": order.pk, "number": order.number, "status": order.status, "payment_method": order.payment_method,
         "payment_status": order.payment_status, "fulfillment": order.fulfillment, "created_at": order.created_at,
         "expires_at": deadline(order), "cancel_reason": _cancel_reason(order),

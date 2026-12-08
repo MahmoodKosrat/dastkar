@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 9 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete, approved and committed as `38f5486`; Stage 8.2 (cart, addresses, inventory foundation) is complete and owner-approved; Stage 8.3 (checkout and order creation) is complete and owner-approved; Stage 8.4 (payment and reservation safety) is complete and owner-approved; Stage 8.5 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 9 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete, approved and committed as `38f5486`; Stage 8.2 (cart, addresses, inventory foundation) is complete and owner-approved; Stage 8.3 (checkout and order creation) is complete and owner-approved; Stage 8.4 (payment and reservation safety) is complete and owner-approved; Stage 8.5 (Customer order management) is complete and owner-approved; Stage 8.6 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -18,6 +18,16 @@
 | Operations | Verified backup script, restore and recovery guide, security review, GitHub guide | [docs/database-backup.md](docs/database-backup.md), [docs/database-security.md](docs/database-security.md), [docs/github.md](docs/github.md) |
 
 Not built at that point (later phases built some of these, see the sections below): shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+
+## Phase 8.5: Customer order management (completed)
+
+Approved by the owner on 9 December 2026. Reference: [docs/artisans.md](docs/artisans.md#my-orders-phase-85). No migration.
+
+- **Backend:** paginated order list with active and past filters; every order answer carries the timeline, `can_pay`, `can_cancel` and, once confirmed, pickup details.
+- **Flutter:** My Orders (from the profile and after checkout), order details with continue or retry payment, cancellation, history, expiry and refund notices.
+- **Tests (9 December):** Django 491 passed; Flutter 241 passed, 2 skipped; security E2E 224 of 224; integrity 10 PASS.
+- **Not verified:** `live_api_test` and `live_ui_test`, emulator, physical phone, iOS. Confirmed orders cannot be produced by any action yet, so their screens are only partly exercised.
+- **Limitations:** returning from an order reloads only the first page of the list; several accounts can still hold stock until their deadlines; nothing schedules `expire_orders` yet; the new Kurdish and Arabic texts are drafts.
 
 ## Phase 8.4: Payment methods and reservation safety (completed)
 

@@ -207,7 +207,7 @@ Every change locks one row of the account (the user for addresses, the cart for 
 
 ## Checkout and orders (Phase 8.3)
 
-Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Payment is cash on delivery or a labelled simulation ([below](#payment-expiry-and-recovery-phase-84)). No order lists, Artisan actions, notices or administration yet.
+Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Payment is cash on delivery or a labelled simulation ([below](#payment-expiry-and-recovery-phase-84)). No Artisan actions, notices or administration yet.
 
 **Records.** `Order` (number `DK-000001` from the id; customer, shop and its name and phone; `status`, `payment_status` and `stock_state` separately; delivery address or pickup details; subtotal, fee, total in whole IQD; idempotency key and request fingerprint), `OrderItem` (title, subcategory names, list and unit price, quantity, line total, production mode, preparation time; no pictures) and `OrderEvent` (the timeline). Database triggers refuse any change to the copied values, items and events; only statuses move.
 
@@ -217,7 +217,7 @@ Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Payment is 
 |---|---|
 | `POST orders/preview/` `{fulfillment, address, payment_method="cod"}` | What would be ordered now: items with prices, fee, total. Reads only |
 | `POST orders/` with header `Idempotency-Key` (16 to 64 letters, digits, `-`, `_`) and `{fulfillment, address, payment_method, items: [{product, quantity, unit_price_iqd}], delivery_fee_iqd, total_iqd}` | `201` with the order. The same key and payload: `200` with the first order, even though the cart is empty by then |
-| `POST orders/<id>/cancel/` | The Customer's pending order: cancelled, payment voided (refunded if paid), stock released. Repeating it changes nothing. No screen calls it yet |
+| `POST orders/<id>/cancel/` | The Customer's pending order: cancelled, payment voided (refunded if paid), stock released. Repeating it changes nothing |
 
 Errors: `409` `cart_empty`, `attempt_abandoned`, `cart_changed` (products or quantities differ), `price_changed` (any unit price, the fee or the total differs), `shop_cannot_accept_orders`, `order_limit` (10 in progress), `unpaid_limit` (3 unpaid simulated), `idempotency_conflict`, `invalid_transition`; `400 checkout_blocked` with `items.<product>` codes (`not_available`, `unavailable`, `out_of_stock`, `insufficient_stock`, `own_product`, `pending_limit`); `400` field codes `delivery_unavailable`, `pickup_unavailable` (`fulfillment`), `required`, `unknown_address`, `not_allowed` (`address`). Delivery needs one of the account's addresses; pickup has no fee, and its details are copied but not returned before confirmation (which does not exist yet).
 
@@ -250,15 +250,28 @@ Errors: `409` `cart_empty`, `attempt_abandoned`, `cart_changed` (products or qua
 
 **Deadlines:** unpaid or declined simulated orders 30 minutes after creation (a retry gets no extra time); paid simulated orders 24 hours after the successful payment; cash orders 24 hours after creation. Confirmed orders never expire. Expiry cancels with reason `payment_expired` or `confirmation_expired`, voids the payment (a paid one is recorded `refunded`), records an event with no actor and releases the stock once.
 
-**When expiry happens.** Lazily, before stock is judged: cart read, add and raise; checkout preview and placement (the cart's products and the Customer's own orders); the public product page; the Artisan's product read and edit; order read; payment and cancellation. Product lists and the `available` filter do not trigger it. Globally and safely repeatable: `python manage.py expire_orders`. **Deployment requirement:** schedule it (for example every few minutes); nothing schedules it yet. The product views in `artisans` call `orders` through a local import, the one place that dependency runs backwards.
+**When expiry happens.** Lazily, before stock is judged: cart read, add and raise; checkout preview and placement (the cart's products and the Customer's own orders); the public product page; the Artisan's product read and edit; order list and read; lookup and abandon; payment and cancellation. Product lists and the `available` filter do not trigger it. Globally and safely repeatable: `python manage.py expire_orders`. **Deployment requirement:** schedule it (for example every few minutes); nothing schedules it yet. The product views in `artisans` call `orders` through a local import, the one place that dependency runs backwards.
 
 **Locks.** Expiry, payment and cancellation lock the order, then (to move stock) its products by id, and re-check under the lock. Each expired order has its own transaction, run **before** checkout takes any lock, never inside it. Lookup and abandon lock the cart, as placement does.
 
 **Rolling back.** `orders` 0004 makes `migrate orders 0002` safe: it sets the payment history, the system events and the abandoned keys aside in `orders_kept_*` tables, and migrating forward puts them back. While rolled back, expired orders remain but their expiry events are hidden. Reverse 0004 together with 0003: reversing 0004 alone also sets the events aside, so expired orders show no reason until it is applied again.
 
-**Limitation.** After leaving the payment screen the Customer cannot return to an unfinished payment; that comes with My Orders (Stage 8.5). The order expires on its own.
+An unfinished payment is continued from [My Orders](#my-orders-phase-85) until its deadline.
 
 **Lost answers.** Before sending, the app saves the key and request (ids, quantities, prices, fee, total, payment method; no names, phones or addresses) in secure storage under the account's id. "Check status" only looks up. If nothing is found the Customer may send it again (checked against current data) or give it up, which retires the key on the server first. Another account never sees it.
+
+## My Orders (Phase 8.5)
+
+| Request | Result |
+|---|---|
+| `GET orders/?state=active\|past&page=` | The account's orders, newest first, 25 a page (`page_size` up to 100). `past` is delivered, rejected or cancelled; no `state` means all; another value is `400` |
+| `GET orders/<id>/` | One order; another account's is `404` |
+
+Every order answer (list, detail, place, pay, cancel, lookup, abandon) has the copied shop, items, prices and delivery address, `can_pay`, `can_cancel`, `expires_at`, `cancel_reason`, `timeline` (`at`, `from_status`, `status`, `payment_status`, `reason`, `by`: customer, shop or system; never an account) and `pickup`, which is null until the order is confirmed and again if it is rejected or cancelled. The Customer's overdue orders are expired before the answer. The list costs the same number of queries for any number of orders (expiring overdue ones aside).
+
+The app shows payment and cancel buttons only from `can_pay` and `can_cancel`, reads the order again after a refused or unanswered action and when its deadline passes, and ignores answers meant for a previous account. Code: `frontend/lib/screens/orders.dart`.
+
+`deadline` reads `order.events.all()`: lock and fetch an order before judging it (`_overdue`, `can_confirm`); never prefetch it first.
 
 ## Specialty rules
 

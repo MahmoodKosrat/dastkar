@@ -634,3 +634,24 @@ Covered: payment ownership, outcomes, repeats and invalid states; no card fields
 **Migrations.** `orders` 0003: backup `dastkar-20261207-222037.dump` verified; restored copy migrated, reversed and reapplied with identical row hashes; applied to the real database with identical hashes. `orders` 0004: backup `dastkar-20261208-221206.dump`; restored copy migrated, rolled back to 0002 and forward, and again to 0003, with identical row hashes (the abandoned-key table does not exist at 0002); applied to the real database with identical hashes.
 
 **Not tested:** the Android emulator, a physical phone or iOS (including recovery after a real restart).
+
+## Phase 8.5: Customer order management (9 December 2026)
+
+Approved by the owner on 9 December 2026.
+
+| Run | Result |
+|---|---|
+| Django, full suite | **491 passed** (9 new in `orders/test_history.py`) |
+| `manage.py check`, `makemigrations --check` | No issues, no changes (no migration in this stage) |
+| Flutter `analyze`, `test` | No issues; **241 passed, 2 skipped** (new `orders_test.dart`) |
+| `e2e/security_e2e.py` (disposable `dastkar_demo_p85`, dropped) | **224 of 224** (5 new) |
+| `e2e/integrity.sql` | 10 PASS |
+| One-off Flutter client run against that server: place, list, pay, cancel, refund, timeline | Passed (the first attempt failed on a faulty assertion in the temporary script) |
+
+Covered: ownership (another account gets `404`), newest-first pages and filters, history unchanged by later edits, timeline and eligibility, cancellation releasing stock once, expiry before listing and lookup, constant query count, continued payment, account switch with an answer in flight, loading, empty and error states, Kurdish and Arabic layout.
+
+**Not run:** `live_api_test`, `live_ui_test`, the Android emulator, a physical phone, iOS. Confirmed orders cannot be produced by any action; pickup details were checked with a forced status change.
+
+After these runs only a timeline label (Flutter analyze and tests rerun, same result), documentation and the wording of one security check changed.
+
+**Limitations:** returning from an order reloads only the first page of the list; several accounts can still hold stock until their deadlines; nothing schedules `expire_orders` yet; the new Kurdish and Arabic texts are drafts.

@@ -1,6 +1,7 @@
 """Addresses, cart and checkout API. Everything belongs to the signed-in account (`IsCustomer`: Customers,
 Artisans and Drivers; staff are refused). Another account's address is a 404."""
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.response import Response
@@ -9,6 +10,7 @@ from rest_framework.views import APIView
 from accounts.models import User
 from accounts.permissions import IsCustomer
 from accounts.serializers import PhoneNumberField, StrictSerializer
+from accounts.views import Pagination
 
 from . import checkout, services
 from .models import MAX_LINES, MAX_QUANTITY, Address, CartItem, Order
@@ -148,6 +150,19 @@ def _key(request):
 
 
 class OrdersView(CartMixin):
+    def get(self, request):
+        state = request.query_params.get("state", "")
+        if state not in ("", "active", "past"):
+            services.fail("state", "invalid", "Use active or past.")
+        checkout.expire_overdue(customer=request.user)
+        rows = Order.objects.filter(customer=request.user).prefetch_related("items", "events")  # newest first
+        if state:
+            ended = Q(status__in=Order.TERMINAL)
+            rows = rows.filter(ended if state == "past" else ~ended)
+        paginator = Pagination()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        return paginator.get_paginated_response([checkout.order_data(o) for o in page])
+
     def post(self, request):
         data = _valid(_Place, request.data)
         self.expire(request)
@@ -178,10 +193,12 @@ class PayView(Mine):
 
 class LookupView(Mine):
     def get(self, request):
+        checkout.expire_overdue(customer=request.user)
         return Response(checkout.order_data(checkout.lookup(request.user, _key(request))))
 
 
 class AbandonView(Mine):
     def post(self, request):
+        checkout.expire_overdue(customer=request.user)
         order = checkout.abandon(request.user, _key(request))
         return Response(checkout.order_data(order)) if order else Response(status=204)

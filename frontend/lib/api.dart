@@ -568,6 +568,14 @@ class ApiClient {
 
   Future<OrderSummary> order(int id) => _order('GET', 'orders/$id/');
 
+  /// The account's own orders, newest first.
+  Future<Paged<OrderSummary>> orders({required bool past, int page = 1}) async => _paged(
+    await _send('GET', 'orders/', query: {'state': past ? 'past' : 'active', if (page > 1) 'page': '$page'}),
+    OrderSummary.fromJson,
+  );
+
+  Future<OrderSummary> cancelOrder(int id) => _order('POST', 'orders/$id/cancel/');
+
   /// Simulated payment: `success` or `decline`. Repeating it changes nothing.
   Future<OrderSummary> payOrder(int id, String outcome) =>
       _order('POST', 'orders/$id/pay/', body: {'outcome': outcome});

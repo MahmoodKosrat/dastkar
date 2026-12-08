@@ -13,6 +13,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'addresses.dart';
+import 'orders.dart';
 import 'product_public.dart' show iqd;
 
 T _failure(ApiError error) => switch (error.code) {
@@ -129,7 +130,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (!_mine) return;
       if (order != null) {
         await navigator.pushReplacement<void, void>(
-          MaterialPageRoute(builder: (_) => OrderPlacedScreen(session: session, order: order)),
+          MaterialPageRoute(builder: (_) => OrderScreen(session: session, id: order.id!, placed: order)),
         );
       } else if (checking) {
         setState(() => _notFound = true);
@@ -245,7 +246,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           onSelectionChanged: (s) => setState(() => _simulated = s.first),
         ),
         if (_simulated) Notice(context.tr(T.coSimNote), tone: Tone.saffron),
-        _Summary(quote, simulated: _simulated),
+        OrderTotals(quote, simulated: _simulated),
         FilledButton(onPressed: _confirm, child: Text(context.tr(T.coPlace))),
       ],
     ];
@@ -253,8 +254,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 }
 
 /// Lines, fee, total and payment of a review or of a placed order.
-class _Summary extends StatelessWidget {
-  const _Summary(this.order, {required this.simulated});
+class OrderTotals extends StatelessWidget {
+  const OrderTotals(this.order, {super.key, required this.simulated});
 
   final OrderSummary order;
   final bool simulated;
@@ -278,121 +279,4 @@ class _Summary extends StatelessWidget {
       ],
     );
   }
-}
-
-/// The order just made. While a simulated payment is wanted, this is the payment simulation.
-class OrderPlacedScreen extends StatefulWidget {
-  const OrderPlacedScreen({super.key, required this.session, required this.order});
-
-  final Session session;
-  final OrderSummary order;
-
-  @override
-  State<OrderPlacedScreen> createState() => _OrderPlacedScreenState();
-}
-
-class _OrderPlacedScreenState extends State<OrderPlacedScreen> {
-  Session get session => widget.session;
-  late final int? _user = session.user?.id;
-  late OrderSummary _order = widget.order;
-  bool _busy = false;
-  T? _message;
-
-  bool get _mine => mounted && session.user?.id == _user;
-
-  Future<void> _pay(String outcome) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _message = null;
-    });
-    try {
-      final order = await session.api.payOrder(_order.id!, outcome);
-      if (!_mine) return;
-      _order = order;
-    } on ApiError catch (error) {
-      if (!_mine) return;
-      _message = error.code == ApiError.network ? T.offline : T.coPayFailed;
-      // Expired or changed elsewhere: show what the server has now.
-      if (error.status == 409) {
-        try {
-          final order = await session.api.order(_order.id!);
-          if (!_mine) return;
-          _order = order;
-          _message = null;
-        } on ApiError {
-          if (!_mine) return;
-        }
-      }
-    }
-    setState(() => _busy = false);
-  }
-
-  String _when(DateTime t) {
-    String two(int n) => '$n'.padLeft(2, '0');
-    return ltr('${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}');
-  }
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: session,
-    builder: (context, _) {
-      final order = _order;
-      final cancelled = order.status == 'cancelled';
-      return Scaffold(
-        appBar: AppBar(title: Text(context.tr(order.payable ? T.coSimulated : T.coPlaced))),
-        body: SafeArea(
-          top: false,
-          child: PageBody(
-            maxWidth: 720,
-            children: session.user?.id != _user
-                ? const []
-                : [
-                    if (cancelled)
-                      Notice.error(context.tr(switch (order.cancelReason) {
-                        'payment_expired' => T.coExpiredPay,
-                        'confirmation_expired' => T.coExpiredConfirm,
-                        _ => T.coCancelled,
-                      }))
-                    else
-                      Notice.success(context.tr(T.coPlaced)),
-                    Text(ltr(order.number!), style: Theme.of(context).textTheme.headlineSmall, textAlign: TextAlign.center),
-                    Text(
-                      context.tr(switch (order.paymentStatus) {
-                        'paid' => T.coPaid,
-                        'failed' => T.coDeclined,
-                        'refunded' => T.coRefunded,
-                        'voided' => T.coVoided,
-                        _ => T.coUnpaid,
-                      }),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    if (order.expiresAt != null)
-                      Notice(
-                        context.tr(order.payable ? T.coPayBefore : T.coConfirmBefore, _when(order.expiresAt!)),
-                        tone: Tone.saffron,
-                      ),
-                    if (!cancelled && !order.payable)
-                      Text(context.tr(order.pickup ? T.coPickupLater : T.coWaiting), textAlign: TextAlign.center),
-                    if (_message != null) Notice.error(context.tr(_message!)),
-                    _Summary(order, simulated: order.simulated),
-                    if (order.payable) ...[
-                      Notice(context.tr(T.coSimNote)),
-                      BusyButton(label: context.tr(T.coSimSuccess), busy: _busy, onPressed: () => _pay('success')),
-                      OutlinedButton(
-                        onPressed: _busy ? null : () => _pay('decline'),
-                        child: Text(context.tr(T.coSimDecline)),
-                      ),
-                    ],
-                    TextButton(
-                      onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
-                      child: Text(context.tr(T.coDone)),
-                    ),
-                  ],
-          ),
-        ),
-      );
-    },
-  );
 }
