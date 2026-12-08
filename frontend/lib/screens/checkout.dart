@@ -1,6 +1,7 @@
-/// Cash-on-delivery checkout: choose delivery or pickup, review the server's prices, confirm.
-/// After an answer that never arrived, only "Check again" is offered: it repeats the same request,
-/// so the server can answer with the order it may already have made.
+/// Checkout: choose delivery or pickup and how to pay, review the server's prices, confirm.
+/// Online payment is a labelled simulation: no money moves and no card is ever asked for.
+/// After an answer that never arrived, the Customer first checks (which creates nothing) and only
+/// then may send it again or give it up.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -17,10 +18,13 @@ import 'product_public.dart' show iqd;
 T _failure(ApiError error) => switch (error.code) {
   'price_changed' => T.coPriceChanged,
   'cart_changed' => T.coCartChanged,
-  'checkout_blocked' => T.cartNeedsFix,
+  'checkout_blocked' when !error.fieldCodes.values.any((c) => c.contains('pending_limit')) => T.cartNeedsFix,
   'shop_cannot_accept_orders' => T.cartShopClosed,
   'cart_empty' => T.cartEmpty,
   'order_limit' => T.coOrderLimit,
+  'unpaid_limit' => T.coUnpaidLimit,
+  'attempt_abandoned' => T.coAbandoned,
+  _ when error.fieldCodes.values.any((c) => c.contains('pending_limit')) => T.coPendingLimit,
   'validation_error' when error.fieldCodes.containsKey('fulfillment') => T.coFulfillmentGone,
   'validation_error' when error.fieldCodes.containsKey('address') => T.coChooseAddress,
   _ => T.coFailed,
@@ -46,13 +50,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   T? _message;
   bool _loading = true;
   int _asked = 0; // only the newest review is shown
+  bool _simulated = false;
+  bool _notFound = false; // the last check found no order for the unresolved attempt
 
   bool get _mine => mounted && session.user?.id == _user;
 
   Map<String, Object?> get _choice => {
     'fulfillment': _delivery ? 'delivery' : 'pickup',
     'address': _delivery ? _address : null,
-    'payment_method': 'cod',
+    'payment_method': _simulated ? 'simulated' : 'cod',
   };
 
   @override
@@ -92,7 +98,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final yes = await confirm(
       context,
       title: context.tr(T.coConfirmQ),
-      text: '${context.tr(T.coTotal)}: ${iqd(context, quote.total)}\n${context.tr(T.coCod)}',
+      text: '${context.tr(T.coTotal)}: ${iqd(context, quote.total)}\n${context.tr(_simulated ? T.coSimulated : T.coCod)}',
       action: context.tr(T.coPlace),
       keep: context.tr(T.cancel),
       icon: Icons.shopping_bag_outlined,
@@ -109,21 +115,51 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     });
   }
 
-  Future<void> _submit(Map<String, Object?> body) async {
+  Future<void> _submit(Map<String, Object?> body) => _run(() => session.cart.placeOrder(body));
+
+  /// Runs one step towards an order and shows whatever came of it.
+  Future<void> _run(Future<OrderSummary?> Function() step, {bool checking = false, bool giveUp = false}) async {
     final navigator = Navigator.of(context);
-    setState(() => _message = null);
+    setState(() {
+      _message = null;
+      _notFound = false;
+    });
     try {
-      final order = await session.cart.placeOrder(body);
-      if (order == null || !_mine) return;
-      await navigator.pushReplacement<void, void>(
-        MaterialPageRoute(builder: (_) => OrderPlacedScreen(order: order)),
-      );
+      final order = await step();
+      if (!_mine) return;
+      if (order != null) {
+        await navigator.pushReplacement<void, void>(
+          MaterialPageRoute(builder: (_) => OrderPlacedScreen(session: session, order: order)),
+        );
+      } else if (checking) {
+        setState(() => _notFound = true);
+      } else if (giveUp) {
+        await _review();
+      }
     } on ApiError catch (error) {
-      if (!_mine || session.cart.unconfirmed != null) return; // the frozen view says it
-      _message = _failure(error);
-      await _review();
+      if (!_mine) return;
+      if (session.cart.unconfirmed != null) {
+        setState(() => _message = error.code == ApiError.network ? T.offline : null);
+      } else {
+        _message = _failure(error);
+        await _review();
+      }
     }
   }
+
+  List<Widget> _unresolved(BuildContext context, bool placing) => [
+    if (_message != null) Notice.error(context.tr(_message!)),
+    Notice(context.tr(placing ? T.coPlacing : _notFound ? T.coNotFound : T.coUnconfirmed), tone: Tone.saffron),
+    BusyButton(
+      label: context.tr(T.coCheckStatus),
+      busy: placing,
+      onPressed: () => _run(session.cart.checkOrder, checking: true),
+    ),
+    if (_notFound && !placing) ...[
+      OutlinedButton(onPressed: () => _run(session.cart.retryOrder), child: Text(context.tr(T.coSendAgain))),
+      TextButton(onPressed: () => _run(session.cart.abandonOrder, giveUp: true), child: Text(context.tr(T.coAbandon))),
+    ],
+  ];
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -141,14 +177,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               children: session.user?.id != _user
                   ? const []
                   : session.cart.unconfirmed != null
-                  ? [
-                      Notice(context.tr(placing ? T.coPlacing : T.coUnconfirmed), tone: Tone.saffron),
-                      BusyButton(
-                        label: context.tr(T.coCheckAgain),
-                        busy: placing,
-                        onPressed: () => _submit(session.cart.unconfirmed!.body),
-                      ),
-                    ]
+                  ? _unresolved(context, placing)
                   : _form(context),
             ),
           ),
@@ -207,7 +236,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         if (_message == null) Notice.error(context.tr(_failure(_loadError!))),
         OutlinedButton(onPressed: _review, child: Text(context.tr(T.retry))),
       ] else if (quote != null) ...[
-        _Summary(quote),
+        SegmentedButton<bool>(
+          segments: [
+            ButtonSegment(value: false, label: Text(context.tr(T.coPayCash))),
+            ButtonSegment(value: true, label: Text(context.tr(T.coPayOnline))),
+          ],
+          selected: {_simulated},
+          onSelectionChanged: (s) => setState(() => _simulated = s.first),
+        ),
+        if (_simulated) Notice(context.tr(T.coSimNote), tone: Tone.saffron),
+        _Summary(quote, simulated: _simulated),
         FilledButton(onPressed: _confirm, child: Text(context.tr(T.coPlace))),
       ],
     ];
@@ -216,9 +254,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
 /// Lines, fee, total and payment of a review or of a placed order.
 class _Summary extends StatelessWidget {
-  const _Summary(this.order);
+  const _Summary(this.order, {required this.simulated});
 
   final OrderSummary order;
+  final bool simulated;
 
   @override
   Widget build(BuildContext context) {
@@ -235,35 +274,125 @@ class _Summary extends StatelessWidget {
         row(context.tr(T.cartSubtotal), iqd(context, order.subtotal)),
         row(context.tr(T.cartDeliveryFee), iqd(context, order.deliveryFee)),
         row(context.tr(T.coTotal), iqd(context, order.total), style: styles.titleMedium?.copyWith(color: Palette.primary)),
-        Text(context.tr(T.coCod), style: styles.bodySmall),
+        Text(context.tr(simulated ? T.coSimulated : T.coCod), style: styles.bodySmall),
       ],
     );
   }
 }
 
-class OrderPlacedScreen extends StatelessWidget {
-  const OrderPlacedScreen({super.key, required this.order});
+/// The order just made. While a simulated payment is wanted, this is the payment simulation.
+class OrderPlacedScreen extends StatefulWidget {
+  const OrderPlacedScreen({super.key, required this.session, required this.order});
 
+  final Session session;
   final OrderSummary order;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(context.tr(T.coPlaced))),
-    body: SafeArea(
-      top: false,
-      child: PageBody(
-        maxWidth: 720,
-        children: [
-          Notice.success(context.tr(T.coPlaced)),
-          Text(ltr(order.number!), style: Theme.of(context).textTheme.headlineSmall, textAlign: TextAlign.center),
-          Text(context.tr(order.pickup ? T.coPickupLater : T.coWaiting), textAlign: TextAlign.center),
-          _Summary(order),
-          FilledButton(
-            onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
-            child: Text(context.tr(T.coDone)),
+  State<OrderPlacedScreen> createState() => _OrderPlacedScreenState();
+}
+
+class _OrderPlacedScreenState extends State<OrderPlacedScreen> {
+  Session get session => widget.session;
+  late final int? _user = session.user?.id;
+  late OrderSummary _order = widget.order;
+  bool _busy = false;
+  T? _message;
+
+  bool get _mine => mounted && session.user?.id == _user;
+
+  Future<void> _pay(String outcome) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final order = await session.api.payOrder(_order.id!, outcome);
+      if (!_mine) return;
+      _order = order;
+    } on ApiError catch (error) {
+      if (!_mine) return;
+      _message = error.code == ApiError.network ? T.offline : T.coPayFailed;
+      // Expired or changed elsewhere: show what the server has now.
+      if (error.status == 409) {
+        try {
+          final order = await session.api.order(_order.id!);
+          if (!_mine) return;
+          _order = order;
+          _message = null;
+        } on ApiError {
+          if (!_mine) return;
+        }
+      }
+    }
+    setState(() => _busy = false);
+  }
+
+  String _when(DateTime t) {
+    String two(int n) => '$n'.padLeft(2, '0');
+    return ltr('${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}');
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) {
+      final order = _order;
+      final cancelled = order.status == 'cancelled';
+      return Scaffold(
+        appBar: AppBar(title: Text(context.tr(order.payable ? T.coSimulated : T.coPlaced))),
+        body: SafeArea(
+          top: false,
+          child: PageBody(
+            maxWidth: 720,
+            children: session.user?.id != _user
+                ? const []
+                : [
+                    if (cancelled)
+                      Notice.error(context.tr(switch (order.cancelReason) {
+                        'payment_expired' => T.coExpiredPay,
+                        'confirmation_expired' => T.coExpiredConfirm,
+                        _ => T.coCancelled,
+                      }))
+                    else
+                      Notice.success(context.tr(T.coPlaced)),
+                    Text(ltr(order.number!), style: Theme.of(context).textTheme.headlineSmall, textAlign: TextAlign.center),
+                    Text(
+                      context.tr(switch (order.paymentStatus) {
+                        'paid' => T.coPaid,
+                        'failed' => T.coDeclined,
+                        'refunded' => T.coRefunded,
+                        'voided' => T.coVoided,
+                        _ => T.coUnpaid,
+                      }),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    if (order.expiresAt != null)
+                      Notice(
+                        context.tr(order.payable ? T.coPayBefore : T.coConfirmBefore, _when(order.expiresAt!)),
+                        tone: Tone.saffron,
+                      ),
+                    if (!cancelled && !order.payable)
+                      Text(context.tr(order.pickup ? T.coPickupLater : T.coWaiting), textAlign: TextAlign.center),
+                    if (_message != null) Notice.error(context.tr(_message!)),
+                    _Summary(order, simulated: order.simulated),
+                    if (order.payable) ...[
+                      Notice(context.tr(T.coSimNote)),
+                      BusyButton(label: context.tr(T.coSimSuccess), busy: _busy, onPressed: () => _pay('success')),
+                      OutlinedButton(
+                        onPressed: _busy ? null : () => _pay('decline'),
+                        child: Text(context.tr(T.coSimDecline)),
+                      ),
+                    ],
+                    TextButton(
+                      onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
+                      child: Text(context.tr(T.coDone)),
+                    ),
+                  ],
           ),
-        ],
-      ),
-    ),
+        ),
+      );
+    },
   );
 }

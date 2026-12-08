@@ -10,5 +10,9 @@ urlpatterns = [
     path("cart/items/<int:product_id>/", v.CartItemView.as_view()),
     path("orders/preview/", v.PreviewView.as_view()),
     path("orders/", v.OrdersView.as_view()),
+    path("orders/lookup/", v.LookupView.as_view()),
+    path("orders/abandon/", v.AbandonView.as_view()),
+    path("orders/<int:pk>/", v.OrderView.as_view()),
+    path("orders/<int:pk>/pay/", v.PayView.as_view()),
     path("orders/<int:pk>/cancel/", v.CancelView.as_view()),
 ]

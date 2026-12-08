@@ -91,6 +91,8 @@ class ProductView(MineView):
         )  # fmt: skip
 
     def get(self, request, pk):
+        self._mine(request, pk)
+        _expire_holds(pk)
         return Response(svc.owner_product(self._mine(request, pk), request))
 
     def patch(self, request, pk):
@@ -98,6 +100,8 @@ class ProductView(MineView):
         data.is_valid(raise_exception=True)
         if not data.validated_data:
             raise ValidationError({"non_field_errors": ["Send at least one field to change."]})
+        self._mine(request, pk)  # the owner only, before anything is touched
+        _expire_holds(pk)
         svc.update_product(request.user, pk, data.validated_data)
         return Response(svc.owner_product(self._mine(request, pk), request))
 
@@ -188,8 +192,17 @@ class PublicView(APIView):
         return lang
 
 
+def _expire_holds(pk):
+    """Overdue orders must not keep this product looking sold out (local import: `orders` is the
+    app that depends on this one)."""
+    from orders.checkout import expire_overdue
+
+    expire_overdue(product_ids=[pk])
+
+
 class PublicProductView(PublicView):
     def get(self, request, pk):
+        _expire_holds(pk)
         p = get_object_or_404(svc.public_products().select_related(*DETAIL).prefetch_related("images"), pk=pk)
         return Response(svc.public_product(p, request, self.lang()))
 

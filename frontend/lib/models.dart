@@ -1224,10 +1224,16 @@ class OrderLine {
   final int lineTotal;
 }
 
-/// A checkout review, or the placed order (which has a [number]).
+/// A checkout review, or the placed order (which has an [id] and a [number]).
 class OrderSummary {
   OrderSummary.fromJson(Map<String, dynamic> json)
-    : number = json['number'] as String?,
+    : id = json['id'] as int?,
+      number = json['number'] as String?,
+      status = json['status'] as String?,
+      simulated = json['payment_method'] == 'simulated',
+      paymentStatus = json['payment_status'] as String?,
+      expiresAt = DateTime.tryParse(json['expires_at'] as String? ?? '')?.toLocal(),
+      cancelReason = json['cancel_reason'] as String? ?? '',
       shopName = (json['shop'] as Map<String, dynamic>)['business_name'] as String,
       pickup = json['fulfillment'] == 'pickup',
       items = [for (final i in json['items'] as List<dynamic>) OrderLine.fromJson(i as Map<String, dynamic>)],
@@ -1235,11 +1241,22 @@ class OrderSummary {
       deliveryFee = json['delivery_fee_iqd'] as int,
       total = json['total_iqd'] as int;
 
+  final int? id;
   final String? number;
+  final String? status;
+  final bool simulated;
+  final String? paymentStatus;
+
+  /// When the pending order is cancelled unless paid (online) or confirmed.
+  final DateTime? expiresAt;
+  final String cancelReason;
   final String shopName;
   final bool pickup;
   final List<OrderLine> items;
   final int subtotal;
   final int deliveryFee;
   final int total;
+
+  /// A simulated payment is still wanted.
+  bool get payable => simulated && status == 'pending' && (paymentStatus == 'unpaid' || paymentStatus == 'failed');
 }

@@ -94,7 +94,26 @@ class Order(models.Model):
 
     class Meta:
         ordering = ["-id"]
+        indexes = [models.Index(fields=["status", "created_at"], name="order_status_age_idx")]  # expiry
         constraints = [
+            models.CheckConstraint(
+                condition=~Q(payment_method="simulated", status__in=["confirmed", "preparing", "out_for_delivery", "ready_for_pickup", "delivered"])
+                | Q(payment_status="paid"),
+                name="order_simulated_paid_first",
+            ),
+            models.CheckConstraint(
+                condition=~Q(payment_method="cod") | Q(payment_status__in=["unpaid", "paid", "voided"]), name="order_cod_payment"
+            ),
+            models.CheckConstraint(
+                condition=~Q(payment_method="cod", status="delivered") | Q(payment_status="paid"), name="order_cod_settled"
+            ),
+            models.CheckConstraint(
+                condition=~Q(status__in=["cancelled", "rejected"]) | Q(payment_status__in=["voided", "refunded"]),
+                name="order_closed_payment",
+            ),
+            models.CheckConstraint(
+                condition=~Q(payment_status="refunded") | Q(payment_method="simulated"), name="order_refund_simulated"
+            ),
             models.UniqueConstraint(fields=["customer", "idempotency_key"], name="order_idempotency_unique"),
             models.CheckConstraint(condition=Q(total_iqd=F("subtotal_iqd") + F("delivery_fee_iqd")), name="order_total_adds_up"),
             models.CheckConstraint(condition=Q(payment_method__in=["cod", "simulated"]), name="order_payment_method_valid"),
@@ -148,14 +167,27 @@ class OrderItem(models.Model):
 
 
 class OrderEvent(models.Model):
-    """The timeline: one row per status change, never edited."""
+    """The timeline: one row per status or payment change, never edited."""
 
     order = models.ForeignKey(Order, models.CASCADE, related_name="events")
-    actor = models.ForeignKey(User, models.PROTECT, related_name="+")
+    actor = models.ForeignKey(User, models.PROTECT, related_name="+", null=True)  # null: expired by the system
     from_status = models.CharField(max_length=16, blank=True)
     to_status = models.CharField(max_length=16)
     reason = models.CharField(max_length=500, blank=True)
+    from_payment = models.CharField(max_length=8, blank=True)
+    to_payment = models.CharField(max_length=8, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["id"]
+
+
+class AbandonedCheckout(models.Model):
+    """A key the Customer gave up on, so a request still on its way cannot place an order."""
+
+    user = models.ForeignKey(User, models.CASCADE, related_name="+")
+    key = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "key"], name="abandoned_key_unique")]

@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 7 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete, approved and committed as `38f5486`; Stage 8.2 (cart, addresses, inventory foundation) is complete and owner-approved; Stage 8.3 (checkout and order creation) is complete and owner-approved; Stage 8.4 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 9 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete, approved and committed as `38f5486`; Stage 8.2 (cart, addresses, inventory foundation) is complete and owner-approved; Stage 8.3 (checkout and order creation) is complete and owner-approved; Stage 8.4 (payment and reservation safety) is complete and owner-approved; Stage 8.5 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -18,6 +18,18 @@
 | Operations | Verified backup script, restore and recovery guide, security review, GitHub guide | [docs/database-backup.md](docs/database-backup.md), [docs/database-security.md](docs/database-security.md), [docs/github.md](docs/github.md) |
 
 Not built at that point (later phases built some of these, see the sections below): shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
+
+## Phase 8.4: Payment methods and reservation safety (completed)
+
+Approved by the owner on 9 December 2026. Reference: [docs/artisans.md](docs/artisans.md#payment-expiry-and-recovery-phase-84).
+
+- **Backend:** simulated payment, 30-minute and 24-hour expiry, 50 pending units per product and Customer, `expire_orders` command, lookup and abandon for unanswered checkouts.
+- **Flutter:** payment method choice, payment simulation, deadlines and expiry messages, check, send again or give up. This replaces the 8.3 follow-up on late recovery.
+- **Migrations:** `orders` 0003 and 0004, applied to the real database. 0004 keeps history when rolling back (0003 alone could not be reversed once an order had expired).
+- **Latest regression (8 December):** full Django suite 481 passed; `orders` 88 passed after one more race test; Flutter 231 passed, 2 skipped.
+- **Earlier results (7 December, before the final corrections, not rerun):** security E2E 219 of 219, integrity 10 PASS, live suites passed. No emulator run.
+- **Deployment:** `manage.py expire_orders` must be scheduled; nothing schedules it yet.
+- **Deferred to 8.5:** returning to an unfinished payment (My Orders). **Open:** real-device restart verification.
 
 ## Phase 8.3: Checkout and order creation (completed)
 

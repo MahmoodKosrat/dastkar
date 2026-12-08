@@ -5,16 +5,21 @@ Artisan's accounts, the shop, the products, their categories and their subcatego
 ascending id). Every rule is read after the last lock: that is the serialisation point. A writer
 that changes any of these rows either committed before it (and is seen) or waits for the order.
 Accounts, categories and subcategories are locked FOR SHARE, so checkouts do not queue on them.
-Changing an existing order locks the order and then its products; checkout never locks one.
+Changing an existing order (cancel, pay, expire) locks the order and then its products; checkout
+never locks one. So expiry never runs inside a checkout: callers run `expire_overdue` first, each
+order in its own transaction.
 """
 
 import hashlib
 import json
 import re
+from datetime import timedelta
 
 from django.db import connection, transaction
-from django.db.models import F
+from django.db.models import F, Q, Sum
+from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework.exceptions import ErrorDetail, PermissionDenied, ValidationError
 
 from accounts.models import User
@@ -23,11 +28,13 @@ from artisans.products import public_products
 from artisans.shop import can_accept_orders
 from catalog.models import Category, Subcategory
 
-from .models import Address, Cart, CartItem, Order, OrderEvent, OrderItem
+from .models import MAX_QUANTITY, AbandonedCheckout, Address, Cart, CartItem, Order, OrderEvent, OrderItem
 from .services import Conflict, _locked_cart, fail, line_issues, offers_pickup
 
 MAX_ACTIVE, MAX_UNPAID_SIMULATED = 10, 3
-SIMULATED_PAYMENTS = False  # until payment and expiry exist: nothing may hold stock unpaid
+MAX_PENDING_UNITS = MAX_QUANTITY  # of one product, across one Customer's pending orders
+PAY_WITHIN, CONFIRM_WITHIN = timedelta(minutes=30), timedelta(hours=24)
+UNPAID = ("unpaid", "failed")
 KEY = re.compile(r"[A-Za-z0-9_-]{16,64}")
 ADDRESS_FIELDS = ("recipient_name", "phone", "city", "district", "details")
 
@@ -70,20 +77,158 @@ def consume_stock(order):
     _settle(order, "consumed", ["reserved_quantity", "stock_quantity"])
 
 
+# --- Deadlines, cancellation and payment -------------------------------------------------------------
+
+
+def deadline(order):
+    """When a pending order expires, or None. Cash: 24 hours after creation. Simulated: 30 minutes
+    after creation to pay (a decline does not move it), then 24 hours after the payment."""
+    if order.status != "pending":
+        return None
+    if order.payment_method == "cod":
+        return order.created_at + CONFIRM_WITHIN
+    if order.payment_status in UNPAID:
+        return order.created_at + PAY_WITHIN
+    paid_at = order.events.filter(to_payment="paid").values_list("created_at", flat=True).first()
+    return paid_at + CONFIRM_WITHIN if paid_at else None
+
+
+def _overdue(order):
+    due = deadline(order)
+    return due is not None and timezone.now() >= due
+
+
+def _close(order, actor, reason):
+    """Cancels a locked pending order: stock released, payment voided or refunded, recorded."""
+    release_stock(order)
+    before = order.payment_status
+    order.status = "cancelled"
+    order.payment_status = "refunded" if before == "paid" else "voided"
+    order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
+    OrderEvent.objects.create(
+        order=order, actor=actor, from_status="pending", to_status="cancelled", reason=reason,
+        from_payment=before, to_payment=order.payment_status,
+    )  # fmt: skip
+
+
+def _expire(order):
+    unpaid = order.payment_method == "simulated" and order.payment_status in UNPAID
+    _close(order, None, "payment_expired" if unpaid else "confirmation_expired")
+
+
+def expire_overdue(product_ids=None, customer=None):
+    """Expires overdue orders holding these products or placed by this Customer (all, with
+    neither). Each order has its own transaction and is checked again under its lock, so any
+    number of callers release it once. Never call this inside another transaction."""
+    now = timezone.now()
+    rows = Order.objects.filter(status="pending").filter(
+        Q(payment_method="cod", created_at__lte=now - CONFIRM_WITHIN)
+        | Q(payment_method="simulated", payment_status__in=UNPAID, created_at__lte=now - PAY_WITHIN)
+        | Q(payment_method="simulated", payment_status="paid", events__to_payment="paid", events__created_at__lte=now - CONFIRM_WITHIN)
+    )
+    if product_ids is not None or customer is not None:
+        scope = Q(pk__in=[])
+        if product_ids is not None:
+            scope |= Q(items__product_id__in=product_ids)
+        if customer is not None:
+            scope |= Q(customer=customer)
+        rows = rows.filter(scope)
+    expired = 0
+    for pk in sorted(set(rows.values_list("pk", flat=True))):
+        with transaction.atomic():
+            order = Order.objects.select_for_update().get(pk=pk)
+            if _overdue(order):
+                _expire(order)
+                expired += 1
+    return expired
+
+
+def _mine(user, pk):
+    return get_object_or_404(Order.objects.select_for_update(), pk=pk, customer=user)
+
+
 @transaction.atomic
 def cancel_pending(user, pk):
     """The Customer's own pending order. Repeating it changes nothing."""
-    order = get_object_or_404(Order.objects.select_for_update(), pk=pk, customer=user)
+    order = _mine(user, pk)
     if order.status == "cancelled":
         return order
     if order.status != "pending":
         raise Conflict("This order can no longer be cancelled.", code="invalid_transition")
-    release_stock(order)
-    order.status = "cancelled"
-    if order.payment_status in ("unpaid", "failed"):
-        order.payment_status = "voided"
-    order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
-    OrderEvent.objects.create(order=order, actor=user, from_status="pending", to_status="cancelled")
+    if _overdue(order):
+        _expire(order)
+    else:
+        _close(order, user, "customer")
+    return order
+
+
+def pay(user, pk, outcome):
+    """Simulated payment of the Customer's own order: `outcome` is success or decline. Repeating
+    the same outcome changes nothing."""
+    with transaction.atomic():
+        order = _mine(user, pk)
+        if order.payment_method != "simulated":
+            raise Conflict("This order is paid in cash.", code="invalid_transition")
+        if _overdue(order):
+            _expire(order)  # committed here; the refusal is raised outside the transaction
+        elif order.status == "pending":
+            wanted = "paid" if outcome == "success" else "failed"
+            before = order.payment_status
+            if before == "paid" and wanted == "failed":
+                raise Conflict("This order is already paid.", code="invalid_transition")
+            if before != wanted:
+                order.payment_status = wanted
+                order.save(update_fields=["payment_status", "updated_at"])
+                OrderEvent.objects.create(
+                    order=order, actor=user, from_status="pending", to_status="pending",
+                    reason="payment_succeeded" if wanted == "paid" else "payment_declined",
+                    from_payment=before, to_payment=wanted,
+                )  # fmt: skip
+            return order
+    if _cancel_reason(order).endswith("_expired"):
+        raise Conflict("This order expired.", code="order_expired")
+    raise Conflict("This order can no longer be paid.", code="invalid_transition")
+
+
+def can_confirm(order):
+    """The guard for the Artisan's confirmation (a later stage), on a locked order."""
+    return order.status == "pending" and not _overdue(order) and (order.payment_method == "cod" or order.payment_status == "paid")
+
+
+def settle_cod(order):
+    """For the delivery action (a later stage): cash was collected. The caller saves the order."""
+    if order.payment_method == "cod" and order.payment_status == "unpaid":
+        order.payment_status = "paid"
+
+
+# --- Recovery of an unanswered checkout --------------------------------------------------------------
+
+
+def _check_key(key):
+    if not KEY.fullmatch(key):
+        fail("idempotency_key", "invalid", "Send an Idempotency-Key header of 16 to 64 letters or digits.")
+
+
+@transaction.atomic
+def lookup(user, key):
+    """The order this key made, or 404. Writes nothing. Waiting for the cart lock lets a placement
+    still being processed finish first."""
+    _check_key(key)
+    Cart.objects.select_for_update().filter(user=user).first()
+    order = Order.objects.filter(customer=user, idempotency_key=key).first()
+    if order is None:
+        raise Http404
+    return order
+
+
+@transaction.atomic
+def abandon(user, key):
+    """Returns the order if the key already made one; otherwise the key can never make one."""
+    _check_key(key)
+    _locked_cart(user)
+    order = Order.objects.filter(customer=user, idempotency_key=key).first()
+    if order is None:
+        AbandonedCheckout.objects.get_or_create(user=user, key=key)
     return order
 
 
@@ -97,20 +242,25 @@ def _lines(user):
     return items
 
 
-def _quote(user, items, profile, fulfillment, address, payment_method):
+def _quote(user, items, profile, fulfillment, address):
     """What would be ordered now, from current records; raises when it cannot be."""
-    if payment_method == "simulated" and not SIMULATED_PAYMENTS:
-        fail("payment_method", "unavailable", "Simulated payment is not available yet.")
     if not can_accept_orders(profile):
         raise Conflict("This shop is not taking orders now.", code="shop_cannot_accept_orders")
     live = {
         p.pk: p
         for p in public_products().filter(pk__in=[i.product_id for i in items]).select_related("profile__user", "subcategory")
     }
+    pending = dict(
+        OrderItem.objects.filter(
+            order__customer=user, order__status="pending", production_mode="ready_made", product_id__in=live
+        ).values_list("product_id").annotate(Sum("quantity")).order_by()
+    )  # fmt: skip
     problems, lines = {}, []
     for item in items:
         product = live.get(item.product_id)
         issues = line_issues(user, product, item.quantity) if product else ["not_available"]
+        if product and product.production_mode == "ready_made" and pending.get(product.pk, 0) + item.quantity > MAX_PENDING_UNITS:
+            issues = [*issues, "pending_limit"]
         if issues:
             problems[f"items.{item.product_id}"] = [ErrorDetail("Cannot be ordered.", code=c) for c in issues]
         else:
@@ -140,7 +290,7 @@ def preview(user, fulfillment, address=None, payment_method="cod"):
     """Reads only: no lock, no reservation. Placing checks everything again."""
     items = _lines(user)
     profile = BusinessProfile.objects.select_related("user").get(pk=items[0].product.profile_id)
-    quote = _quote(user, items, profile, fulfillment, address, payment_method)
+    quote = _quote(user, items, profile, fulfillment, address)
     return {
         "shop": {"slug": profile.slug, "business_name": profile.business_name},
         "fulfillment": fulfillment, "payment_method": payment_method, "address": quote["address"] or None,
@@ -176,8 +326,7 @@ def _check_reviewed(data, quote):
 @transaction.atomic
 def place(user, key, data):
     """Returns (order, created). The same key with the same payload returns the first order."""
-    if not KEY.fullmatch(key):
-        fail("idempotency_key", "invalid", "Send an Idempotency-Key header of 16 to 64 letters or digits.")
+    _check_key(key)
     fingerprint = _fingerprint(data)
     cart = _locked_cart(user)  # serialises this account's checkouts, so the lookup below is safe
     first = Order.objects.filter(customer=user, idempotency_key=key).first()
@@ -185,12 +334,14 @@ def place(user, key, data):
         if first.fingerprint != fingerprint:
             raise Conflict("This key was used for another order.", code="idempotency_conflict")
         return first, False
+    if AbandonedCheckout.objects.filter(user=user, key=key).exists():
+        raise Conflict("This attempt was given up.", code="attempt_abandoned")
     items = _lines(user)
     active = Order.objects.filter(customer=user).exclude(status__in=Order.TERMINAL)
     if active.count() >= MAX_ACTIVE:
         raise Conflict("Too many orders in progress.", code="order_limit")
     if data["payment_method"] == "simulated" and active.filter(
-        payment_method="simulated", payment_status__in=["unpaid", "failed"]
+        payment_method="simulated", payment_status__in=UNPAID
     ).count() >= MAX_UNPAID_SIMULATED:
         raise Conflict("Too many unpaid orders.", code="unpaid_limit")
     shop_id = items[0].product.profile_id
@@ -202,7 +353,7 @@ def place(user, key, data):
     subcategories = {p.subcategory_id for p in locked}
     _share(Category, set(Subcategory.objects.filter(pk__in=subcategories).values_list("category_id", flat=True)))
     _share(Subcategory, subcategories)
-    quote = _quote(user, items, profile, data["fulfillment"], data["address"], data["payment_method"])  # after the locks
+    quote = _quote(user, items, profile, data["fulfillment"], data["address"])  # after the locks
     _check_reviewed(data, quote)
     pickup = {}
     if data["fulfillment"] == "pickup":
@@ -226,10 +377,16 @@ def place(user, key, data):
         )  # fmt: skip
         if product.production_mode == "ready_made":
             Product.objects.filter(pk=product.pk).update(reserved_quantity=F("reserved_quantity") + quantity)
-    OrderEvent.objects.create(order=order, actor=user, to_status="pending")
+    OrderEvent.objects.create(order=order, actor=user, to_status="pending", to_payment=order.payment_status)
     CartItem.objects.filter(cart=cart).delete()
     Cart.objects.filter(pk=cart.pk).update(updated_at=order.created_at)
     return order, True
+
+
+def _cancel_reason(order):
+    if order.status != "cancelled":
+        return ""
+    return order.events.filter(to_status="cancelled").values_list("reason", flat=True).first() or ""
 
 
 def order_data(order):
@@ -237,6 +394,7 @@ def order_data(order):
     return {
         "id": order.pk, "number": order.number, "status": order.status, "payment_method": order.payment_method,
         "payment_status": order.payment_status, "fulfillment": order.fulfillment, "created_at": order.created_at,
+        "expires_at": deadline(order), "cancel_reason": _cancel_reason(order),
         "shop": {"business_name": order.shop_name, "phone": order.shop_phone},
         "address": {f: getattr(order, f) for f in ADDRESS_FIELDS} if order.fulfillment == "delivery" else None,
         "items": [

@@ -24,7 +24,7 @@ class CartStore extends ChangeNotifier {
   bool _asked = false;
   Future<void> _queue = Future.value();
 
-  /// A submitted order whose answer never arrived; it is repeated with the same key and body.
+  /// A submitted order whose answer never arrived; it can be looked up, sent again or given up.
   /// Also kept in secure storage under the account's id, so it survives a restart. It holds
   /// ids, quantities and prices only; the address is its id.
   ({String key, Map<String, Object?> body})? unconfirmed;
@@ -76,37 +76,59 @@ class CartStore extends ChangeNotifier {
     }
   }
 
-  /// Places the order, or repeats the unconfirmed one (then [body] is ignored). Null when one is
-  /// already being sent or the account changed meanwhile.
-  Future<OrderSummary?> placeOrder(Map<String, Object?> body) async {
-    if (placing) return null;
+  /// A new submission. Null when one is being sent, an earlier one is unresolved, or the account
+  /// changed meanwhile.
+  Future<OrderSummary?> placeOrder(Map<String, Object?> body) {
+    if (placing || unconfirmed != null) return Future.value();
+    unconfirmed = (key: _newKey(), body: body);
+    return retryOrder();
+  }
+
+  /// Sends the unresolved submission again; the server checks it against what is true now.
+  Future<OrderSummary?> retryOrder() => _resolve((attempt, user) async {
+    await _remember(user, attempt); // before sending: the app may not live to see the answer
+    try {
+      return (await _api.placeOrder(attempt.key, attempt.body), true);
+    } on ApiError catch (error) {
+      // No answer, a server fault, a rate limit or a refused session says nothing about the
+      // order: keep the key. Anything else is a definite refusal.
+      final status = error.status ?? 0;
+      final unknown = status == 0 || const [401, 403, 429].contains(status) || status >= 500 || error.code == 'server_error';
+      if (!unknown) await _forget(user);
+      rethrow;
+    }
+  });
+
+  /// Asks whether the submission made an order. Never creates one. Null: none found (yet).
+  Future<OrderSummary?> checkOrder() => _resolve((attempt, _) async {
+    try {
+      return (await _api.lookupOrder(attempt.key), true);
+    } on ApiError catch (error) {
+      if (error.code == 'not_found') return (null, false);
+      rethrow;
+    }
+  });
+
+  /// Gives the submission up, so it can never become an order. Returns the order if it already had.
+  Future<OrderSummary?> abandonOrder() => _resolve((attempt, _) async => (await _api.abandonOrder(attempt.key), true));
+
+  /// One resolution at a time, for the account that started it. `done` clears the attempt.
+  Future<OrderSummary?> _resolve(
+    Future<(OrderSummary?, bool done)> Function(({String key, Map<String, Object?> body}) attempt, int? user) action,
+  ) async {
+    final attempt = unconfirmed;
+    if (placing || attempt == null) return null;
     final epoch = _epoch;
     final user = _user;
-    final attempt = unconfirmed ??= (key: _newKey(), body: body);
     placing = true;
     notifyListeners();
     try {
-      await _remember(user, attempt); // before sending: the app may not live to see the answer
-      if (epoch != _epoch) return null;
-      final order = await _api.placeOrder(attempt.key, attempt.body);
+      final (order, done) = await action(attempt, user);
       if (epoch != _epoch) return null; // still stored: its own account recovers it
-      await _remember(user, null);
+      if (done) await _forget(user);
+      return epoch == _epoch ? order : null;
+    } on ApiError {
       if (epoch != _epoch) return null;
-      unconfirmed = null;
-      unawaited(load());
-      return order;
-    } on ApiError catch (error) {
-      if (epoch != _epoch) return null;
-      // No answer, a server fault, a rate limit or a refused session says nothing about the order:
-      // keep the key.
-      final status = error.status ?? 0;
-      final unknown = status == 0 || const [401, 403, 429].contains(status) || status >= 500 || error.code == 'server_error';
-      if (!unknown) {
-        await _remember(user, null);
-        if (epoch != _epoch) return null;
-        unconfirmed = null;
-        unawaited(load());
-      }
       rethrow;
     } finally {
       if (epoch == _epoch) {
@@ -114,6 +136,14 @@ class CartStore extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  Future<void> _forget(int? user) async {
+    final epoch = _epoch;
+    await _remember(user, null);
+    if (epoch != _epoch) return;
+    unconfirmed = null;
+    unawaited(load());
   }
 
   static String _newKey() {

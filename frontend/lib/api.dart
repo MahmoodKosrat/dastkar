@@ -540,8 +540,10 @@ class ApiClient {
   Future<CartData> removeFromCart(int product) => _cart('DELETE', 'cart/items/$product/');
   Future<CartData> clearCart() => _cart('DELETE', 'cart/');
 
-  Future<OrderSummary> _order(String path, Map<String, Object?> body, [Map<String, String>? headers]) async {
-    final json = await _send('POST', path, body: body, headers: headers);
+  Future<OrderSummary> _order(String method, String path, {Map<String, Object?>? body, String? key}) async =>
+      _summary(await _send(method, path, body: body, headers: key == null ? null : {'idempotency-key': key}));
+
+  OrderSummary _summary(Map<String, dynamic> json) {
     try {
       return OrderSummary.fromJson(json);
     } on TypeError {
@@ -549,11 +551,26 @@ class ApiClient {
     }
   }
 
-  Future<OrderSummary> previewOrder(Map<String, Object?> choice) => _order('orders/preview/', choice);
+  Future<OrderSummary> previewOrder(Map<String, Object?> choice) => _order('POST', 'orders/preview/', body: choice);
 
   /// The same [key] with the same [body] always answers with the same order.
   Future<OrderSummary> placeOrder(String key, Map<String, Object?> body) =>
-      _order('orders/', body, {'idempotency-key': key});
+      _order('POST', 'orders/', body: body, key: key);
+
+  /// The order this key made; `not_found` when it made none. Creates nothing.
+  Future<OrderSummary> lookupOrder(String key) => _order('GET', 'orders/lookup/', key: key);
+
+  /// Gives the key up. Answers with the order when one was already made, else null.
+  Future<OrderSummary?> abandonOrder(String key) async {
+    final json = await _send('POST', 'orders/abandon/', headers: {'idempotency-key': key});
+    return json.isEmpty ? null : _summary(json);
+  }
+
+  Future<OrderSummary> order(int id) => _order('GET', 'orders/$id/');
+
+  /// Simulated payment: `success` or `decline`. Repeating it changes nothing.
+  Future<OrderSummary> payOrder(int id, String outcome) =>
+      _order('POST', 'orders/$id/pay/', body: {'outcome': outcome});
 
   Future<List<Address>> addresses() async {
     final json = await _send('GET', 'addresses/');

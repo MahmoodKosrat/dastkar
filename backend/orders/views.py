@@ -11,7 +11,7 @@ from accounts.permissions import IsCustomer
 from accounts.serializers import PhoneNumberField, StrictSerializer
 
 from . import checkout, services
-from .models import MAX_LINES, MAX_QUANTITY, Address
+from .models import MAX_LINES, MAX_QUANTITY, Address, CartItem, Order
 
 
 class AddressSerializer(StrictSerializer):
@@ -69,12 +69,18 @@ class _Quantity(StrictSerializer):
 
 
 class CartMixin(Mine):
+    def expire(self, request, *products):
+        """Before stock is judged: overdue orders of this Customer or holding these products."""
+        in_cart = CartItem.objects.filter(cart__user=request.user).values_list("product_id", flat=True)
+        checkout.expire_overdue(product_ids=[*in_cart, *products], customer=request.user)
+
     def cart(self, request):
         return Response(services.cart_data(request.user, request))
 
 
 class CartView(CartMixin):
     def get(self, request):
+        self.expire(request)
         return self.cart(request)
 
     def delete(self, request):
@@ -87,6 +93,7 @@ class CartItemsView(CartMixin):
         data = _Add(data=request.data)
         data.is_valid(raise_exception=True)
         d = data.validated_data
+        self.expire(request, d["product"])
         services.add_item(request.user, d["product"], d["quantity"], d["replace"])
         return self.cart(request)
 
@@ -95,6 +102,7 @@ class CartItemView(CartMixin):
     def put(self, request, product_id):
         data = _Quantity(data=request.data)
         data.is_valid(raise_exception=True)
+        self.expire(request, product_id)
         services.set_quantity(request.user, product_id, data.validated_data["quantity"])
         return self.cart(request)
 
@@ -129,18 +137,51 @@ def _valid(serializer, data):
     return s.validated_data
 
 
-class PreviewView(Mine):
+class PreviewView(CartMixin):
     def post(self, request):
+        self.expire(request)
         return Response(checkout.preview(request.user, **_valid(_Choice, request.data)))
 
 
-class OrdersView(Mine):
+def _key(request):
+    return request.headers.get("Idempotency-Key", "")
+
+
+class OrdersView(CartMixin):
     def post(self, request):
-        key = request.headers.get("Idempotency-Key", "")
-        order, created = checkout.place(request.user, key, _valid(_Place, request.data))
+        data = _valid(_Place, request.data)
+        self.expire(request)
+        order, created = checkout.place(request.user, _key(request), data)
         return Response(checkout.order_data(order), status=201 if created else 200)
 
 
 class CancelView(Mine):
     def post(self, request, pk):
         return Response(checkout.order_data(checkout.cancel_pending(request.user, pk)))
+
+
+class _Outcome(StrictSerializer):
+    outcome = serializers.ChoiceField(choices=["success", "decline"])  # no card data exists
+
+
+class OrderView(Mine):
+    def get(self, request, pk):
+        checkout.expire_overdue(customer=request.user)
+        return Response(checkout.order_data(get_object_or_404(Order, pk=pk, customer=request.user)))
+
+
+class PayView(Mine):
+    def post(self, request, pk):
+        outcome = _valid(_Outcome, request.data)["outcome"]
+        return Response(checkout.order_data(checkout.pay(request.user, pk, outcome)))
+
+
+class LookupView(Mine):
+    def get(self, request):
+        return Response(checkout.order_data(checkout.lookup(request.user, _key(request))))
+
+
+class AbandonView(Mine):
+    def post(self, request):
+        order = checkout.abandon(request.user, _key(request))
+        return Response(checkout.order_data(order)) if order else Response(status=204)

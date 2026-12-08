@@ -11,6 +11,9 @@ SELECT check_name, found, expected, CASE WHEN found = expected THEN 'PASS' ELSE 
     FROM token_blacklist_outstandingtoken o JOIN accounts_user u ON u.id = o.user_id
     LEFT JOIN token_blacklist_blacklistedtoken b ON b.token_id = o.id
     WHERE NOT u.is_active AND o.expires_at > now() AND b.id IS NULL
+  UNION ALL SELECT 'reserved stock differs from held orders', count(*), 0 FROM artisans_product p
+    WHERE p.reserved_quantity <> COALESCE((SELECT sum(i.quantity) FROM orders_orderitem i JOIN orders_order o ON o.id = i.order_id
+      WHERE i.product_id = p.id AND i.production_mode = 'ready_made' AND o.stock_state = 'held'), 0)
   UNION ALL SELECT 'audit log is empty', CASE WHEN count(*) = 0 THEN 1 ELSE 0 END, 0 FROM accounts_auditlog
 ) checks;
 SELECT count(*) AS accounts, count(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted, count(*) FILTER (WHERE suspended_at IS NOT NULL) AS suspended FROM accounts_user;

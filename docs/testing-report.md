@@ -604,3 +604,33 @@ The table above is the **full regression run before the final review**. Owner-ap
 **Follow-up (Stage 8.4 or final integration):** late checkout recovery; real-device verification that recovery survives a restart.
 
 **Not tested:** the Android emulator, a physical phone or iOS (including secure storage surviving a real restart); the unpaid simulated limit except with simulated payment switched on inside the test.
+
+## Phase 8.4: Payment methods and reservation safety (7 and 8 December 2026)
+
+Approved by the owner on 9 December 2026.
+
+**Latest regression (8 December, after the final corrections)**
+
+| Run | Result |
+|---|---|
+| Django, full suite | **481 passed** |
+| Django `orders` | 88 passed (one race test added after the full run) |
+| `manage.py check`, `makemigrations --check` | No issues, no changes |
+| Flutter `analyze`, `test` | No issues; **231 passed, 2 skipped** |
+
+**Earlier results (7 December, before the final corrections; not rerun)**
+
+| Run | Result |
+|---|---|
+| `e2e/security_e2e.py` (disposable `dastkar_demo_p84`) | **219 of 219** (8 new) |
+| `e2e/integrity.sql` | 10 PASS (new: reserved stock equals the held orders) |
+| Live API and UI suites | Passed. The first attempt got `429` because an earlier run had used up the login limit; they passed on a fresh server |
+| One-off simulated payment and recovery through the Flutter client | Passed |
+
+Covered: payment ownership, outcomes, repeats and invalid states; no card fields; both deadlines at the boundary; the command twice; expired holds released for other Customers and the owner; the 50-unit cap, also with two checkouts at once; lookup creating nothing; abandoned keys; interleavings of payment, expiry, cancellation, lookup, abandon and placement.
+
+**Final corrections (8 December).** The first full run was lost when Docker stopped. Paid simulated orders now expire 24 hours after payment. A test rolls back and forward twice with an expired paid order and an abandoned key present and compares every event.
+
+**Migrations.** `orders` 0003: backup `dastkar-20261207-222037.dump` verified; restored copy migrated, reversed and reapplied with identical row hashes; applied to the real database with identical hashes. `orders` 0004: backup `dastkar-20261208-221206.dump`; restored copy migrated, rolled back to 0002 and forward, and again to 0003, with identical row hashes (the abandoned-key table does not exist at 0002); applied to the real database with identical hashes.
+
+**Not tested:** the Android emulator, a physical phone or iOS (including recovery after a real restart).

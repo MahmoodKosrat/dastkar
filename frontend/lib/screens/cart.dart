@@ -157,7 +157,7 @@ class _CartScreenState extends State<CartScreen> {
             children: [
               if (session.cart.unconfirmed != null) ...[
                 Notice(context.tr(T.coUnconfirmed), tone: Tone.saffron),
-                FilledButton(onPressed: () => _checkout(context), child: Text(context.tr(T.coCheckAgain))),
+                FilledButton(onPressed: () => _checkout(context), child: Text(context.tr(T.coCheckStatus))),
               ],
               if (cart == null && error != null)
                 ErrorState(error, onRetry: () => session.cart.load())

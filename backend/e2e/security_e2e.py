@@ -235,6 +235,16 @@ check("order without an idempotency key", call("POST", "orders/", sent, c_token)
 check("order status cannot be sent", call("POST", "orders/", {**sent, "status": "delivered"}, c_token)[0], 400)
 check("cancel of an unknown order", call("POST", "orders/999999/cancel/", {}, c_token)[0], 404)
 
+# Phase 8.4: payment and recovery.
+check("guest pays", call("POST", "orders/1/pay/", {"outcome": "success"})[0], 401)
+check("admin pays", call("POST", "orders/1/pay/", {"outcome": "success"}, a_token)[0], 403)
+check("paying an unknown order", call("POST", "orders/999999/pay/", {"outcome": "success"}, c_token)[0], 404)
+check("card data is refused", call("POST", "orders/1/pay/", {"outcome": "success", "card": "4111"}, c_token)[0], 400)
+check("guest reads an order", call("GET", "orders/1/")[0], 401)
+check("guest looks up a key", call("GET", "orders/lookup/")[0], 401)
+check("lookup without a key", call("GET", "orders/lookup/", None, c_token)[0], 400)
+check("abandon without a key", call("POST", "orders/abandon/", {}, c_token)[0], 400)
+
 # Phase 7: review additions.
 check("garbage token", call("GET", "auth/me/", None, "garbage")[0], 401)
 check("page size is capped", len(call("GET", "products/?page_size=100000")[1]["results"]) <= 100, True)

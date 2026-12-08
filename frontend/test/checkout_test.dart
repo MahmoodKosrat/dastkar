@@ -1,4 +1,4 @@
-/// Checkout against a fake server: review, confirm, retries with the same key, account safety.
+/// Checkout against a fake server: review, confirm, simulated payment, recovery, account safety.
 library;
 
 import 'dart:async';
@@ -24,6 +24,24 @@ class Server {
   final keys = <String>[];
   final bodies = <String>[];
   int previews = 0;
+  bool placed = false; // the server holds an order for the key
+  String payment = 'unpaid';
+  String status = 'pending';
+  String reason = '';
+  final lookups = <String>[];
+  final abandoned = <String>[];
+  final payments = <String>[];
+  bool expirePayment = false;
+
+  Map<String, Object?> order({bool simulated = false}) => {
+    ...summary('delivery', number: 'DK-000007'),
+    'id': 7,
+    'status': status,
+    'payment_method': simulated ? 'simulated' : 'cod',
+    'payment_status': payment,
+    'expires_at': status == 'pending' ? '2026-12-07T18:30:00Z' : null,
+    'cancel_reason': reason,
+  };
 
   Map<String, Object?> summary(String fulfillment, {String? number}) {
     final fee = fulfillment == 'delivery' ? 2500 : 0;
@@ -60,7 +78,27 @@ class Server {
         bodies.add(r.body);
         if (gate != null) await gate!.future;
         if (drop) throw http.ClientException('lost');
-        return answer?.call() ?? json(summary(body['fulfillment'] as String, number: 'DK-000007'), 201);
+        return answer?.call() ??
+            json({...order(simulated: body['payment_method'] == 'simulated'), 'fulfillment': body['fulfillment']}, 201);
+      case '/api/orders/lookup/':
+        lookups.add(r.headers['idempotency-key']!);
+        if (drop) throw http.ClientException('lost');
+        return placed ? json(order()) : failure('not_found', 404);
+      case '/api/orders/abandon/':
+        abandoned.add(r.headers['idempotency-key']!);
+        return placed ? json(order()) : http.Response('', 204);
+      case '/api/orders/7/':
+        return json(order(simulated: true));
+      case '/api/orders/7/pay/':
+        payments.add(body['outcome'] as String);
+        if (expirePayment) {
+          status = 'cancelled';
+          payment = 'voided';
+          reason = 'payment_expired';
+          return failure('order_expired', 409);
+        }
+        payment = body['outcome'] == 'success' ? 'paid' : 'failed';
+        return json(order(simulated: true));
       case '/api/auth/logout/':
         return http.Response('', 204);
     }
@@ -115,22 +153,50 @@ void main() {
     expect((sent['fulfillment'], sent['address'], sent['delivery_fee_iqd']), ('pickup', null, 0));
   });
 
-  testWidgets('a lost answer freezes checkout and repeats the same key and body', (tester) async {
+  testWidgets('after a lost answer, checking creates nothing; sending again is explicit', (tester) async {
     final server = Server()..drop = true;
     await start(tester, server);
     await place(tester);
     await tester.pumpAndSettle();
     expect(find.text('Place order'), findsNothing);
-    server
-      ..drop = false
-      ..answer = (() => failure('server_error', 500));
-    await tapText(tester, 'Check again');
-    server.answer = null;
-    await tapText(tester, 'Check again');
+    expect(find.text('Send again'), findsNothing); // not before a check
+    server.drop = false;
+    await tapText(tester, 'Check status');
+    await tapText(tester, 'Check status');
+    expect((server.lookups.length, server.bodies.length), (2, 1)); // nothing was sent again
+    expect(find.textContaining('No order was found'), findsOneWidget);
+    await tapText(tester, 'Send again');
     expect(server.keys.toSet(), hasLength(1));
     expect(server.bodies.toSet(), hasLength(1));
-    expect(server.keys, hasLength(3));
     expect(find.textContaining('DK-000007'), findsOneWidget);
+  });
+
+  testWidgets('a check that finds the order shows it', (tester) async {
+    final server = Server()..drop = true;
+    await start(tester, server);
+    await place(tester);
+    await tester.pumpAndSettle();
+    server
+      ..drop = false
+      ..placed = true;
+    await tapText(tester, 'Check status');
+    expect(server.bodies, hasLength(1));
+    expect(find.textContaining('DK-000007'), findsOneWidget);
+  });
+
+  testWidgets('giving up retires the key and the next order gets a new one', (tester) async {
+    final server = Server()..drop = true;
+    await start(tester, server);
+    await place(tester);
+    await tester.pumpAndSettle();
+    server.drop = false;
+    await tapText(tester, 'Check status');
+    await tapText(tester, 'Give up this attempt');
+    expect(server.abandoned, server.keys);
+    expect(server.bodies, hasLength(1));
+    await place(tester);
+    await tester.pumpAndSettle();
+    expect(server.keys.toSet(), hasLength(2));
   });
 
   testWidgets('after a restart the same account recovers the order; another account sees nothing', (tester) async {
@@ -152,22 +218,52 @@ void main() {
     expect(other.cart.unconfirmed, isNull);
     await other.logout();
 
-    // The first account again, in a new app: the server answers with the order it already made.
     server
       ..drop = false
-      ..answer = (() => json(server.summary('delivery', number: 'DK-000007'), 200));
+      ..placed = true;
     final again = await fakeSession(server.call, user: account(), store: store);
     expect(again.cart.unconfirmed, isNotNull);
     await open(tester, again, Scaffold(body: CartButton(session: again)));
     expect(find.text('!'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await open(tester, again, CartScreen(session: again));
-    await tapText(tester, 'Check again'); // opens checkout
-    await tapText(tester, 'Check again'); // repeats the submission
-    expect(server.keys.toSet(), hasLength(1));
-    expect(server.bodies.toSet(), hasLength(1));
+    await tapText(tester, 'Check status'); // opens checkout
+    await tapText(tester, 'Check status'); // looks it up
+    expect(server.lookups, server.keys);
+    expect(server.bodies, hasLength(1));
     expect(find.textContaining('DK-000007'), findsOneWidget);
     expect(store.values.containsKey('checkout_1'), isFalse);
+  });
+
+  testWidgets('simulated payment: decline, retry and success', (tester) async {
+    final server = Server();
+    await start(tester, server);
+    await tapText(tester, 'Online (simulated)');
+    expect(find.textContaining('no card is asked for'), findsOneWidget);
+    await place(tester);
+    await tester.pumpAndSettle();
+    expect(jsonDecode(server.bodies.single)['payment_method'], 'simulated');
+    expect(find.textContaining('Pay before'), findsOneWidget);
+    await tapText(tester, 'Simulate declined payment');
+    expect(find.text('Payment: declined. You can try again.'), findsOneWidget);
+    await tapText(tester, 'Simulate successful payment');
+    expect(server.payments, ['decline', 'success']);
+    expect(find.text('Payment: paid (simulated)'), findsOneWidget);
+    expect(find.text('Simulate successful payment'), findsNothing);
+    expect(find.textContaining('Pay before'), findsNothing);
+    expect(find.textContaining('does not confirm before'), findsOneWidget); // a new deadline
+    expect(find.byType(TextField), findsNothing); // no card field anywhere
+  });
+
+  testWidgets('a payment after the deadline says the order expired', (tester) async {
+    final server = Server()..expirePayment = true;
+    await start(tester, server);
+    await tapText(tester, 'Online (simulated)');
+    await place(tester);
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Simulate successful payment');
+    expect(find.text('This order was not paid in time and was cancelled.'), findsOneWidget);
+    expect(find.text('Simulate successful payment'), findsNothing);
   });
 
   testWidgets('a changed price is explained, reviewed again and sent with a new key', (tester) async {

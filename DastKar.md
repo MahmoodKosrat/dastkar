@@ -527,7 +527,7 @@ Confirmed by the owner through the approved phases. Details: [PROGRESS.md](PROGR
 
 ### Ordering decisions (approved 7 December 2026)
 
-Approved by the owner for Phase 8; where they differ from sections 5.5, 5.8 or 12, these apply. Built in stages: the inventory foundation, addresses, cart and cash-on-delivery checkout exist; payments and order management do not.
+Approved by the owner for Phase 8; where they differ from sections 5.5, 5.8 or 12, these apply. Built in stages: the inventory foundation, addresses, cart, checkout, simulated payment and expiry exist; order management does not.
 
 - Single-shop cart; whole IQD; at most 50 units a line, 30 lines, 5 saved addresses. Cart additions reserve nothing.
 - Ready-made stock is reserved at order placement (`reserved_quantity`), released on rejection or cancellation and consumed at fulfillment; made-to-order uses preparation time only.
@@ -535,6 +535,7 @@ Approved by the owner for Phase 8; where they differ from sections 5.5, 5.8 or 1
 - Customers cancel only while pending; Artisans may cancel with a mandatory reason. The owning Artisan sees full delivery details only after confirmation.
 - At most 10 active orders and 3 unpaid simulated orders per Customer; unpaid simulated orders expire after 30 minutes by safe lazy expiration.
 - Checkout must check each price, quantity, the delivery fee and the total against what the Customer saw.
+- Unconfirmed cash orders expire after 24 hours, and paid simulated orders 24 hours after payment if unconfirmed; at most 50 pending units of one product per Customer (added with Stage 8.4).
 - Payments are cash on delivery or clearly labelled simulation; no card data. The Driver role stays permissions only.
 
 ## 14. Source and decision provenance

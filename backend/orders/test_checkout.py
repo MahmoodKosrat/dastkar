@@ -148,7 +148,6 @@ class PlacingTests(CheckoutCase):
             self.assertError(self.place({**body, **change}), 409, code)
         for extra in ({"status": "delivered"}, {"payment_status": "paid"}, {"shop": 1}, {"items": []}, {"total_iqd": -1}):
             self.assertEqual(self.place({**body, **extra}).status_code, 400, extra)
-        self.assertCode(self.place({**body, "payment_method": "simulated"}), "unavailable", "payment_method")
         for key in ("", "short", "x" * 65, "has spaces in the key!"):
             self.assertCode(self.place(body, key=key), "invalid", "idempotency_key")
         self.assertNothingPlaced()
@@ -248,16 +247,14 @@ class IdempotencyAndLimitTests(CheckoutCase):
         self.assertEqual(checkout.MAX_ACTIVE, 10)
 
     def test_three_unpaid_simulated_orders_at_most(self):
-        self.assertFalse(checkout.SIMULATED_PAYMENTS)
-        with mock.patch.object(checkout, "SIMULATED_PAYMENTS", True):
-            for n in range(4):
-                if n:
-                    self.add(self.pid)
-                body = {**self.choice(payment_method="simulated"), **reviewed(self.preview(payment_method="simulated").json())}
-                r = self.place(body, key=f"key-simulated-00000{n}")
-                if n < 3:
-                    self.assertEqual(r.status_code, 201, r.content)
-            self.assertError(r, 409, "unpaid_limit")
+        for n in range(4):
+            if n:
+                self.add(self.pid)
+            body = {**self.choice(payment_method="simulated"), **reviewed(self.preview(payment_method="simulated").json())}
+            r = self.place(body, key=f"key-simulated-00000{n}")
+            if n < 3:
+                self.assertEqual(r.status_code, 201, r.content)
+        self.assertError(r, 409, "unpaid_limit")
 
 
 class ReservationTests(CheckoutCase):
@@ -284,6 +281,7 @@ class ReservationTests(CheckoutCase):
         with transaction.atomic():
             order = Order.objects.select_for_update().get(pk=pk)
             checkout.consume_stock(order)
+            checkout.settle_cod(order)
             order.status = "delivered"
             order.save()
             for again in (checkout.consume_stock, checkout.release_stock):

@@ -207,7 +207,7 @@ Every change locks one row of the account (the user for addresses, the cart for 
 
 ## Checkout and orders (Phase 8.3)
 
-Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Cash on delivery only: `payment_method: simulated` is refused until payment and expiry exist. No order lists, Artisan actions, notices or administration yet.
+Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Payment is cash on delivery or a labelled simulation ([below](#payment-expiry-and-recovery-phase-84)). No order lists, Artisan actions, notices or administration yet.
 
 **Records.** `Order` (number `DK-000001` from the id; customer, shop and its name and phone; `status`, `payment_status` and `stock_state` separately; delivery address or pickup details; subtotal, fee, total in whole IQD; idempotency key and request fingerprint), `OrderItem` (title, subcategory names, list and unit price, quantity, line total, production mode, preparation time; no pictures) and `OrderEvent` (the timeline). Database triggers refuse any change to the copied values, items and events; only statuses move.
 
@@ -217,9 +217,9 @@ Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Cash on del
 |---|---|
 | `POST orders/preview/` `{fulfillment, address, payment_method="cod"}` | What would be ordered now: items with prices, fee, total. Reads only |
 | `POST orders/` with header `Idempotency-Key` (16 to 64 letters, digits, `-`, `_`) and `{fulfillment, address, payment_method, items: [{product, quantity, unit_price_iqd}], delivery_fee_iqd, total_iqd}` | `201` with the order. The same key and payload: `200` with the first order, even though the cart is empty by then |
-| `POST orders/<id>/cancel/` | The Customer's pending order: cancelled, payment voided, stock released. Repeating it changes nothing. No screen calls it yet |
+| `POST orders/<id>/cancel/` | The Customer's pending order: cancelled, payment voided (refunded if paid), stock released. Repeating it changes nothing. No screen calls it yet |
 
-Errors: `409` `cart_empty`, `cart_changed` (products or quantities differ), `price_changed` (any unit price, the fee or the total differs), `shop_cannot_accept_orders`, `order_limit` (10 in progress), `unpaid_limit` (3 unpaid simulated), `idempotency_conflict`, `invalid_transition`; `400 checkout_blocked` with `items.<product>` codes (`not_available`, `unavailable`, `out_of_stock`, `insufficient_stock`, `own_product`); `400` field codes `delivery_unavailable`, `pickup_unavailable` (`fulfillment`), `required`, `unknown_address`, `not_allowed` (`address`), `unavailable` (`payment_method`). Delivery needs one of the account's addresses; pickup has no fee, and its details are copied but not returned before confirmation (which does not exist yet).
+Errors: `409` `cart_empty`, `attempt_abandoned`, `cart_changed` (products or quantities differ), `price_changed` (any unit price, the fee or the total differs), `shop_cannot_accept_orders`, `order_limit` (10 in progress), `unpaid_limit` (3 unpaid simulated), `idempotency_conflict`, `invalid_transition`; `400 checkout_blocked` with `items.<product>` codes (`not_available`, `unavailable`, `out_of_stock`, `insufficient_stock`, `own_product`, `pending_limit`); `400` field codes `delivery_unavailable`, `pickup_unavailable` (`fulfillment`), `required`, `unknown_address`, `not_allowed` (`address`). Delivery needs one of the account's addresses; pickup has no fee, and its details are copied but not returned before confirmation (which does not exist yet).
 
 **Transaction and locks.** Placing locks, in order: the cart; the Customer's and Artisan's accounts; the shop; the products; their categories; their subcategories (each group by ascending id). Every rule is read **after the last lock**, which is the serialisation point; the order, reservations, items and first event are then written and the cart emptied, or nothing is. Accounts, categories and subcategories are locked `FOR SHARE`, so checkouts do not queue on them. The cart lock serialises one account's repeats and limit counts.
 
@@ -233,9 +233,32 @@ Errors: `409` `cart_empty`, `cart_changed` (products or quantities differ), `pri
 | Address changes | account | Same |
 | Cancel, release, consume | order, then products | Checkout never locks an existing order, so no cycle |
 
-**Lost answers.** Before sending, the app saves the key and request (ids, quantities, prices, fee, total; no names, phones or addresses) in secure storage under the account's id, and deletes it on a definite answer. Signing in to that account, also after a restart, offers "Check again", which repeats the request: the server returns the order it already made, or places it if the first request never arrived. Another account never sees it. Clearing the app's data loses it.
-
 **Reserved stock.** `release_stock` and `consume_stock` act only on an order whose `stock_state` is `held` (the caller holds the order lock); the database ties that state to the status. Consumption has no caller until fulfilment exists.
+
+## Payment, expiry and recovery (Phase 8.4)
+
+**API** (owner only; another account's order is `404`):
+
+| Request | Result |
+|---|---|
+| `GET orders/<id>/` | The order, with `expires_at` (or null) and `cancel_reason` |
+| `POST orders/<id>/pay/` `{outcome: success\|decline}` | Simulated payment of a pending simulated order. No other field is accepted; no card data exists. Repeating an outcome changes nothing; a declined order can be retried. `409 order_expired`, or `invalid_transition` (cash, cancelled, or declining a paid order) |
+| `GET orders/lookup/` + `Idempotency-Key` | The order that key made, else `404`. Creates nothing; waits for a placement still in progress |
+| `POST orders/abandon/` + `Idempotency-Key` | The order if one exists; otherwise `204` and the key can never make one (`409 attempt_abandoned`) |
+
+**Rules.** Fulfilment status and payment status are separate. A simulated order cannot be confirmed or later unless paid (database constraint, and `can_confirm`); cancelling a paid one records `refunded`; `settle_cod` is ready for the delivery action. At most **50 pending ready-made units of one product** per Customer across their pending orders (`pending_limit`).
+
+**Deadlines:** unpaid or declined simulated orders 30 minutes after creation (a retry gets no extra time); paid simulated orders 24 hours after the successful payment; cash orders 24 hours after creation. Confirmed orders never expire. Expiry cancels with reason `payment_expired` or `confirmation_expired`, voids the payment (a paid one is recorded `refunded`), records an event with no actor and releases the stock once.
+
+**When expiry happens.** Lazily, before stock is judged: cart read, add and raise; checkout preview and placement (the cart's products and the Customer's own orders); the public product page; the Artisan's product read and edit; order read; payment and cancellation. Product lists and the `available` filter do not trigger it. Globally and safely repeatable: `python manage.py expire_orders`. **Deployment requirement:** schedule it (for example every few minutes); nothing schedules it yet. The product views in `artisans` call `orders` through a local import, the one place that dependency runs backwards.
+
+**Locks.** Expiry, payment and cancellation lock the order, then (to move stock) its products by id, and re-check under the lock. Each expired order has its own transaction, run **before** checkout takes any lock, never inside it. Lookup and abandon lock the cart, as placement does.
+
+**Rolling back.** `orders` 0004 makes `migrate orders 0002` safe: it sets the payment history, the system events and the abandoned keys aside in `orders_kept_*` tables, and migrating forward puts them back. While rolled back, expired orders remain but their expiry events are hidden. Reverse 0004 together with 0003: reversing 0004 alone also sets the events aside, so expired orders show no reason until it is applied again.
+
+**Limitation.** After leaving the payment screen the Customer cannot return to an unfinished payment; that comes with My Orders (Stage 8.5). The order expires on its own.
+
+**Lost answers.** Before sending, the app saves the key and request (ids, quantities, prices, fee, total, payment method; no names, phones or addresses) in secure storage under the account's id. "Check status" only looks up. If nothing is found the Customer may send it again (checked against current data) or give it up, which retires the key on the server first. Another account never sees it.
 
 ## Specialty rules
 
