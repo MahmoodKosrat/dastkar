@@ -23,6 +23,7 @@ T _actionLabel(String action) => switch (action) {
   'selling_restored' => T.actionSellingRestored,
   'product_removed' => T.actionProductRemoved,
   'product_restored' => T.actionProductRestored,
+  'order_cancelled' => T.actionOrderCancelled,
   final String a when a.startsWith('attribute_') => T.actionAttribute,
   _ => T.actionUpdated,
 };
@@ -182,6 +183,7 @@ const _filterActions = [
   'selling_restored',
   'product_removed',
   'product_restored',
+  'order_cancelled',
 ];
 
 final _date = RegExp(r'^\d{4}-\d{2}-\d{2}$');

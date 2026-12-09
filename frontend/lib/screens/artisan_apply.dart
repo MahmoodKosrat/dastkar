@@ -14,6 +14,7 @@ import '../picker.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'orders.dart';
 import 'entry.dart';
 import 'specialties.dart';
 
@@ -1186,6 +1187,22 @@ class ApplyCard extends StatelessWidget {
           InkWell(
             onTap: () => _open(context, ApplicationStatusScreen(session: session)),
             child: Notice(context.tr(T.newDecision), tone: Tone.saffron, icon: Icons.notifications_active_outlined),
+          ),
+        if (me.unreadOrders > 0)
+          InkWell(
+            onTap: () async {
+              await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => OrdersScreen(session: session)));
+              onChanged();
+            },
+            child: Notice(context.tr(T.ordNewUpdates, me.unreadOrders), tone: Tone.saffron, icon: Icons.receipt_long_outlined),
+          ),
+        if (me.unreadShopOrders > 0)
+          InkWell(
+            onTap: () async {
+              await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => OrdersScreen(session: session, artisan: true)));
+              onChanged();
+            },
+            child: Notice(context.tr(T.ordNewShopUpdates, me.unreadShopOrders), tone: Tone.saffron, icon: Icons.storefront_outlined),
           ),
         if (open)
           InfoCard(

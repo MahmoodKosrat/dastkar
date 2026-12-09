@@ -27,6 +27,10 @@ Map<String, Object?> overviewJson({int pending = 2, int restricted = 1, bool emp
     'categories': node(5, 1, 1),
     'subcategories': node(30, 4, 3),
     'attributes': node(30, 2, 2),
+    'orders': {
+      'total': n(10), 'pending': n(2), 'active': n(3), 'delivered': n(3), 'cancelled': n(1), 'rejected': n(1),
+      'delivered_value_iqd': n(87500), 'needs_attention': n(1),
+    },
     'favorites': {'products': n(6), 'shops': n(2)},
     'attention': empty
         ? <Object?>[]

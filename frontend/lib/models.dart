@@ -558,12 +558,18 @@ class ArtisanMe {
               json['application'] as Map<String, dynamic>,
             ),
       canApply = json['can_apply'] as bool,
-      unread = json['unread_notifications'] as int;
+      unread = json['unread_notifications'] as int,
+      unreadOrders = json['unread_order_notices'] as int? ?? 0,
+      unreadShopOrders = json['unread_shop_order_notices'] as int? ?? 0;
 
   final ArtisanProfile? profile;
   final ArtisanApplication? application;
   final bool canApply;
   final int unread;
+
+  /// Order updates not yet seen: as a Customer, and as the shop's owner.
+  final int unreadOrders;
+  final int unreadShopOrders;
 }
 
 /// A row of the reviewers' application list.
@@ -1263,6 +1269,7 @@ class OrderSummary {
       ],
       shopName = (json['shop'] as Map<String, dynamic>?)?['business_name'] as String? ?? '',
       customerName = json['customer_name'] as String?,
+      stuckReason = json['stuck_reason'] as String? ?? '',
       area = _place(json['area'], const ['city', 'district']),
       actions = [for (final a in json['actions'] as List<dynamic>? ?? const []) a as String],
       pickup = json['fulfillment'] == 'pickup',
@@ -1295,6 +1302,9 @@ class OrderSummary {
 
   /// Only in the shop's view of an order: who ordered, where roughly, and what the server allows.
   final String? customerName;
+
+  /// Administration only: why nobody can finish this order (empty when someone can).
+  final String stuckReason;
   final List<String> area;
   final List<String> actions;
   final bool pickup;

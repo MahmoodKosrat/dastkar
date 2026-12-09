@@ -493,11 +493,13 @@ void main() {
               T.profile,
             ];
             for (final label in labels) {
+              await tester.ensureVisible(menu(tester, label.text(language))); // the menu scrolls on a short screen
               await tester.tap(menu(tester, label.text(language)));
               await tester.pumpAndSettle();
               expect(tester.takeException(), isNull, reason: '$roles $label');
             }
             if (roles.contains('super_admin')) {
+              await tester.ensureVisible(menu(tester, T.users.text(language))); // the menu scrolls on a short screen
               await tester.tap(menu(tester, T.users.text(language)));
               await tester.pumpAndSettle();
               await tapText(

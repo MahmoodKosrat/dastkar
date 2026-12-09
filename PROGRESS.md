@@ -1,6 +1,6 @@
 # Dastkar progress
 
-**State at 9 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete, approved and committed as `38f5486`; Stage 8.2 (cart, addresses, inventory foundation) is complete and owner-approved; Stage 8.3 (checkout and order creation) is complete and owner-approved; Stage 8.4 (payment and reservation safety) is complete and owner-approved; Stage 8.5 (Customer order management) is complete and owner-approved; Stage 8.6 (Artisan order management) is complete and owner-approved; Stage 8.7 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
+**State at 9 December 2026:** Phase 0 (Artisan terminology) approved and pushed; commit `972379f` is its end point on `main` of the private repository `MahmoodKosrat/dastkar`. **Phase 1 (dynamic categories and subcategories) is complete, approved by the owner and pushed; the real development database holds the 7 seeded categories and 37 subcategories (all active).** **Phase 3 (Artisan shops and Artisan Studio) is complete, approved and committed as `6661663`; Phase 4 (product publishing and dynamic attributes) is complete and owner-approved; Phase 5 (customer marketplace and discovery) is complete, approved and committed as `16d8797`; Phase 6 (Super Admin control center) is complete, approved and committed as `b488557`; Phase 7 (integration and security review) is complete, approved and committed as `38f5486`; Stage 8.2 (cart, addresses, inventory foundation) is complete and owner-approved; Stage 8.3 (checkout and order creation) is complete and owner-approved; Stage 8.4 (payment and reservation safety) is complete and owner-approved; Stage 8.5 (Customer order management) is complete and owner-approved; Stage 8.6 (Artisan order management) is complete and owner-approved; Stage 8.7 (administration and order notices) is complete and owner-approved; Stage 8.8 has not started.** **Phase 2 (Artisan registration, specialties and approval) is complete, approved by the owner, migrated on the development database and committed as `2fc6f54`.** Other marketplace features are not built. Next steps: [ROADMAP.md](ROADMAP.md). Rules for sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Built so far
 
@@ -19,6 +19,17 @@
 
 Not built at that point (later phases built some of these, see the sections below): shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
 
+## Phase 8.7: Order administration and notices (completed)
+
+Approved by the owner on 9 December 2026. Reference: [docs/artisans.md](docs/artisans.md#order-administration-and-notices-phase-87). One state-only migration, `accounts` 0010 (a new audit action choice; no SQL), applied to the real database after a verified backup (`dastkar-20261209-193443.dump`): 3 accounts, 3 audit entries unchanged.
+
+- **Backend:** Super Admin order list and details (search by number; status, payment, shop and date filters; stuck orders), exceptional cancellation with audit entry, order statistics in the overview, and in-app notices for order events through the existing `Notification` rows.
+- **Flutter:** Orders section for the Super Admin (list, filters, details, cancellation), order statistics and an attention entry in the overview, order-update notices on the Customer home and in Artisan Studio.
+- **Tests (9 December):** Django 533 passed; Flutter 258 passed, 2 skipped; live HTTP workflow 24 of 24; security E2E 236 of 236; integrity 10 PASS.
+- **Rehearsal exception (owner-approved):** `accounts` 0010 was applied after a verified backup but without a restored-copy rehearsal, because `sqlmigrate` shows it executes no SQL (a state-only choices change). Stage 8.8 verification must re-check that `sqlmigrate accounts 0010` is still a no-op, that the migration applies and reverses on a restored copy of the database, and that the real database's row counts match.
+- **Rules:** only the Super Admin (not an Admin with every permission); no phone or street address in administrative responses; delivered value is the sum of delivered order totals, not revenue.
+- **Limitations:** no notification centre (a counter leads to the orders screens); notices are in-app only, no push; the admin list and overview expire overdue orders first because nothing schedules `expire_orders`; the admin sees the reasons Artisans wrote as written; pickup and made-to-order live workflows stay for 8.8.
+
 ## Phase 8.6: Artisan order management (completed)
 
 Approved by the owner on 9 December 2026. Reference: [docs/artisans.md](docs/artisans.md#shop-orders-phase-86). No migration.
@@ -28,7 +39,7 @@ Approved by the owner on 9 December 2026. Reference: [docs/artisans.md](docs/art
 - **Earlier full regression (9 December, before the shop-closure correction):** Django 510 passed; Flutter 248 passed, 2 skipped; live checkout-to-fulfillment run passed; security E2E 229 of 229; integrity 10 PASS.
 - **Final targeted verification (after the correction):** Django `orders` 117 passed, `check` and `makemigrations --check` clean, Flutter analyze clean, four affected Flutter files 73 passed. The full suites, live run and security run were not repeated.
 - **Rule (owner-confirmed 9 December):** closing the shop or vacation mode stops new checkouts, not confirming or fulfilling existing orders; restricted Artisans cannot confirm but may reject, finish or cancel.
-- **Required in Stage 8.7:** Super Admin cancellation of confirmed orders whose Artisan is suspended or lost the role.
+- **Resolved in Stage 8.7:** Super Admin cancellation of confirmed orders whose Artisan is suspended or lost the role.
 - **Deferred to Stage 8.8:** full pickup and made-to-order live workflows.
 - **Limitations:** the Artisan gets no Customer phone for pickup orders, and the name shown for them is the account's current name, not a copy; confirmed orders of a suspended account or removed role stay held until 8.7; no notifications; no emulator, phone or iOS run.
 

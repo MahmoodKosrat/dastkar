@@ -676,3 +676,21 @@ Covered: ownership and roles, every wrong step, delivery against pickup, unpaid,
 After these runs one Flutter test was added (a shop rejection on the Customer's screen) and the 8.5 pickup test was changed to use a real confirmation; `orders_test.dart` (10) and `orders.test_history` (9) were rerun and passed.
 
 **Correction (9 December): closed and vacation shops may confirm existing orders.** Only a restriction now blocks confirming (`selling_restricted`); checkout still refuses new orders for closed, vacation and restricted shops. `orders.test_fulfillment` (20, including closed and vacation shops, restriction, unpaid and expired orders and the restriction race), the affected Flutter files and Flutter analyze were rerun; results: Django `orders` 117 passed, `check` and `makemigrations --check` clean, Flutter analyze clean, `artisan_orders_test`, `orders_test`, `app_test` and `shop_test` 73 passed. The live workflow and security run above were not repeated; the earlier full-suite count (510) predates this change.
+
+## Phase 8.7: Order administration and notices (9 December 2026)
+
+Approved by the owner on 9 December 2026. The migration rehearsal exception (below) is carried into the Stage 8.8 verification.
+
+| Run | Result |
+|---|---|
+| Django, full suite, run alone | **533 passed** (22 new in `orders/test_administration.py`) |
+| `manage.py check`, `makemigrations --check` | No issues, no changes |
+| Flutter `analyze`, `test` | No issues; **258 passed, 2 skipped** (new `admin_orders_test.dart`; the overview fixture, the Artisan Studio entry list and the menu-tapping test updated) |
+| Migration `accounts` 0010 (state only: `sqlmigrate` emits no SQL) | Backup `dastkar-20261209-193443.dump` verified; applied to the real database: 3 accounts and 3 audit entries unchanged. No restored-copy rehearsal, because nothing executes (owner-approved exception; to be re-checked in Stage 8.8) |
+| Live workflow over HTTP, disposable `dastkar_demo_p87` (dropped) | 24 of 24 checks: paid order, shop confirms, notices counted, Artisan suspended and locked out, order shown as stuck, Super Admin cancels with a reason, refund, repeat changes nothing, audit entry, privacy, statistics, notices marked read per audience |
+| `e2e/security_e2e.py`, same database | **236 of 236** (7 new) |
+| `e2e/integrity.sql` | 10 PASS |
+
+Covered: Super Admin only (an Admin with every permission refused); no phone, street address or email in administrative responses; search, filters and dates; suspended Artisan and removed role leaving an order stuck, then cancelled with release and refund; reasons, repeats, audit entries, and a rollback leaving no event or notice; interleavings of the cancellation with the Artisan's completion, payment, expiry and the Customer's cancellation, and four cancellations at once; who is notified of each event, no notice for repeats, order numbers only; review-decision and order notices kept apart; statistics and constant query counts.
+
+**Not run:** `live_api_test`, `live_ui_test`, the Android emulator, a physical phone, iOS, pickup and made-to-order live workflows (Stage 8.8).

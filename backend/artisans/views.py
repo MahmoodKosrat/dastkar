@@ -68,7 +68,7 @@ class MeView(APIView):
                 "application": _data(request, app) if app else None,
                 "can_apply": profile is None
                 and not Application.objects.filter(user=user, status__in=Application.OPEN).exists(),
-                "unread_notifications": Notification.objects.filter(user=user, read_at=None).count(),
+                **_unread(user),
                 "terms": s.TERMS,
             }
         )
@@ -267,17 +267,36 @@ class SpecialtyRequestsView(APIView):
         return Response([s.request_data(r) for r in made], status=201)
 
 
+SCOPES = {"orders": Q(kind__startswith="order_"), "shop_orders": Q(kind__startswith="shop_order_")}
+
+
+def _scoped(user, scope):
+    """`scope` is orders (the Customer's), shop_orders (the shop owner's) or, by default, the review decisions."""
+    rows = Notification.objects.filter(user=user)
+    if scope not in SCOPES:
+        return rows.exclude(SCOPES["orders"] | SCOPES["shop_orders"])
+    return rows.filter(SCOPES[scope])
+
+
+def _unread(user):
+    return {
+        "unread_notifications": _scoped(user, "").filter(read_at=None).count(),
+        "unread_order_notices": _scoped(user, "orders").filter(read_at=None).count(),
+        "unread_shop_order_notices": _scoped(user, "shop_orders").filter(read_at=None).count(),
+    }
+
+
 class NotificationsView(APIView):
     permission_classes = [IsCustomer]
 
     def get(self, request):
-        rows = Notification.objects.filter(user=request.user)[:50]
+        rows = _scoped(request.user, request.query_params.get("scope", ""))[:50]
         return Response(
             [{"id": n.pk, "kind": n.kind, "message": n.message, "created_at": n.created_at, "read": bool(n.read_at)} for n in rows]
         )
 
     def post(self, request):
-        Notification.objects.filter(user=request.user, read_at=None).update(read_at=timezone.now())
+        _scoped(request.user, request.query_params.get("scope", "")).filter(read_at=None).update(read_at=timezone.now())
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

@@ -27,6 +27,7 @@ class Server {
   Completer<void>? gate;
   DateTime? expiresAt;
   final calls = <String>[];
+  final reads = <String>[];
 
   Map<String, Object?> order() => {
     'id': 7,
@@ -58,6 +59,10 @@ class Server {
 
   Future<http.Response> call(http.Request r) async {
     final path = r.url.path;
+    if (path == '/api/artisans/notifications/') {
+      reads.add(r.url.query);
+      return http.Response('', 204);
+    }
     if (!path.startsWith('/api/orders/')) {
       return path == '/api/auth/logout/' ? http.Response('', 204) : failure('not_found', 404);
     }
@@ -106,6 +111,12 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(server.calls, ['GET orders/?state=active']); // the list is read again
+  });
+
+  testWidgets('opening My Orders marks only the Customer order updates as seen', (tester) async {
+    final server = Server();
+    await start(tester, server);
+    expect(server.reads, ['scope=orders']);
   });
 
   testWidgets('loading, error with retry, then empty', (tester) async {

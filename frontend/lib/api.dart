@@ -582,6 +582,38 @@ class ApiClient {
     OrderSummary.fromJson,
   );
 
+  Future<Paged<OrderSummary>> adminOrders({
+    String search = '',
+    String? status,
+    String? payment,
+    int? shop,
+    bool attention = false,
+    String? from,
+    String? to,
+    int page = 1,
+  }) async => _paged(
+    await _send(
+      'GET',
+      'admin/orders/',
+      query: {
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        'status': ?status,
+        'payment_status': ?payment,
+        if (shop != null) 'shop': '$shop',
+        if (attention) 'attention': '1',
+        'from': ?from,
+        'to': ?to,
+        if (page > 1) 'page': '$page',
+      },
+    ),
+    OrderSummary.fromJson,
+  );
+
+  Future<OrderSummary> adminOrder(int id) => _order('GET', 'admin/orders/$id/');
+
+  Future<OrderSummary> adminCancelOrder(int id, String reason) =>
+      _order('POST', 'admin/orders/$id/cancel/', body: {'reason': reason});
+
   Future<OrderSummary> shopOrder(int id) => _order('GET', 'artisans/orders/$id/');
 
   Future<OrderSummary> shopOrderAction(int id, String action, [String? reason]) =>
@@ -704,8 +736,10 @@ class ApiClient {
   Future<Product> restoreProduct(int id) async =>
       _product(await _send('POST', 'admin/artisans/products/$id/restore/'));
 
-  Future<void> markNotificationsRead() =>
-      _send('POST', 'artisans/notifications/');
+  /// [scope]: orders (as a Customer), shop_orders (as the shop's owner); none: review decisions.
+  Future<void> markNotificationsRead({String? scope}) async {
+    await _send('POST', 'artisans/notifications/', query: {'scope': ?scope});
+  }
 
   // --- Artisan applications (reviewers) ---------------------------------------
 

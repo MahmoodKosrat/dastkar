@@ -259,6 +259,15 @@ check("admin lists shop orders", call("GET", "artisans/orders/", None, a_token)[
 check("customer confirms an order", call("POST", "artisans/orders/1/confirm/", {}, c_token)[0], 403)
 check("artisan confirms an unknown order", call("POST", "artisans/orders/999999/confirm/", {}, ap_token)[0], 404)
 
+# Phase 8.7: administration.
+check("guest lists admin orders", call("GET", "admin/orders/")[0], 401)
+check("customer lists admin orders", call("GET", "admin/orders/", None, c_token)[0], 403)
+check("limited admin lists admin orders", call("GET", "admin/orders/", None, a_token)[0], 403)
+check("limited admin cancels an order", call("POST", "admin/orders/1/cancel/", {"reason": "x"}, a_token)[0], 403)
+check("unknown order filter", call("GET", "admin/orders/?status=nope", None, r_token)[0], 400)
+check("cancelling an unknown order", call("POST", "admin/orders/999999/cancel/", {"reason": "x"}, r_token)[0], 404)
+check("cancelling without a reason", call("POST", "admin/orders/999999/cancel/", {}, r_token)[0], 400)
+
 # Phase 7: review additions.
 check("garbage token", call("GET", "auth/me/", None, "garbage")[0], 401)
 check("page size is capped", len(call("GET", "products/?page_size=100000")[1]["results"]) <= 100, True)

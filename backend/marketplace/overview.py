@@ -16,6 +16,7 @@ from artisans.models import Application, BusinessProfile, Product, SpecialtyRequ
 from artisans.products import public_products
 from artisans.shop import public_profiles
 from catalog.models import AttributeDefinition, Category, Subcategory
+from orders import administration, checkout
 
 from .models import FavoriteProduct, FavoriteShop
 
@@ -69,7 +70,7 @@ def overview():
         changes_requested=Count("id", filter=Q(status="changes_requested")),
     )
     requests = SpecialtyRequest.objects.filter(status="pending").count()
-    acc, prod = accounts(), products()
+    acc, prod, orders = accounts(), products(), administration.statistics()
     attention = [
         {"key": "pending_applications", "count": apps["pending"]},
         {"key": "pending_specialty_requests", "count": requests},
@@ -77,6 +78,7 @@ def overview():
         {"key": "suspended_accounts", "count": acc["suspended"]},
         {"key": "published_not_visible", "count": prod["published_not_visible"]},
         {"key": "approved_shops_not_public", "count": shops["approved"] - shops["public"]},
+        {"key": "stuck_orders", "count": orders["needs_attention"]},
     ]
     return {
         "accounts": acc,
@@ -91,6 +93,7 @@ def overview():
             inactive=Count("id", filter=Q(is_active=False, archived_at=None)),
             archived=Count("id", filter=~Q(archived_at=None)),
         ),
+        "orders": orders,
         "favorites": {"products": FavoriteProduct.objects.count(), "shops": FavoriteShop.objects.count()},
         "attention": [a for a in attention if a["count"] > 0],
     }
@@ -100,5 +103,6 @@ class OverviewView(APIView):
     permission_classes = [IsSuperAdmin]
 
     def get(self, request):
+        checkout.expire_overdue()  # the statistics must not count holds that already lapsed
         recent = AuditLog.objects.select_related("actor", "target")[:5]
         return Response({**overview(), "recent": AuditLogSerializer(recent, many=True).data})

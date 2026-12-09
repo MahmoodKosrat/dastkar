@@ -207,7 +207,7 @@ Every change locks one row of the account (the user for addresses, the cart for 
 
 ## Checkout and orders (Phase 8.3)
 
-Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Payment is cash on delivery or a labelled simulation ([below](#payment-expiry-and-recovery-phase-84)). No notices or administration yet; the shop's actions are [below](#shop-orders-phase-86).
+Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Payment is cash on delivery or a labelled simulation ([below](#payment-expiry-and-recovery-phase-84)). The shop's actions are [below](#shop-orders-phase-86); administration and notices are in [Phase 8.7](#order-administration-and-notices-phase-87).
 
 **Records.** `Order` (number `DK-000001` from the id; customer, shop and its name and phone; `status`, `payment_status` and `stock_state` separately; delivery address or pickup details; subtotal, fee, total in whole IQD; idempotency key and request fingerprint), `OrderItem` (title, subcategory names, list and unit price, quantity, line total, production mode, preparation time; no pictures) and `OrderEvent` (the timeline). Database triggers refuse any change to the copied values, items and events; only statuses move.
 
@@ -289,11 +289,44 @@ Code: `backend/orders/fulfillment.py`; Flutter `screens/orders.dart`. An active 
 
 **Money and stock.** Reject and cancel release stock once and record `voided` or `refunded`. Complete consumes ready-made stock once and marks cash paid. Made-to-order lines hold no stock.
 
-**Stuck orders.** A confirmed order never expires. If its Artisan is suspended or loses the role, nobody can finish it: **Stage 8.7 must let the Super Admin cancel such orders** (releasing stock and refunding a paid simulation).
+**Stuck orders.** A confirmed order never expires. If its Artisan is suspended or loses the role, nobody can finish it; the Super Admin cancels it ([8.7](#order-administration-and-notices-phase-87)).
 
 **What the shop sees.** Pending, rejected and cancelled: a name (the recipient, or for pickup the account's name) and the delivery city and district. Confirmed to delivered: the recipient, phone and address copied into the order. Never the account's email or phone. For pickup the shop gets no phone; the Customer has the shop's.
 
 **Locks.** An action locks the order; confirming then locks the Artisan's account and the shop `FOR SHARE` (the same order as checkout) and reads the restriction after that; nothing that holds those locks waits for an existing order; completing, rejecting and cancelling lock the products by id. Overdue orders of the shop are expired before reads.
+
+## Order administration and notices (Phase 8.7)
+
+Code: `backend/orders/administration.py`, `checkout.record_event`; Flutter `screens/orders_admin.dart`, `orders.dart`. **Super Admin only**: an Admin holding every permission gets `403`.
+
+| Request | Result |
+|---|---|
+| `GET admin/orders/?search=&status=&payment_status=&shop=&from=&to=&attention=1&page=` | All orders, newest first. `search` is an order number (`DK-000012`, `dk-12` or `12`), anything else finds nothing; dates are `YYYY-MM-DD` business days (Baghdad); unknown values are `400` |
+| `GET admin/orders/<id>/` | One order: shop, customer name, delivery city and district, items, totals, payment, timeline (`by`: customer, shop, admin or system), `stuck`, `stuck_reason`, `actions` |
+| `POST admin/orders/<id>/cancel/` `{reason}` | Exceptional cancellation, any order not finished. `reason` is required (500 characters) |
+
+**Privacy.** Never a phone number, street address, pickup address, email, idempotency key or fingerprint.
+
+**Stuck.** Confirmed, preparing, out for delivery or ready, and the Artisan's account is suspended, inactive or deleted, or has lost the role. A restricted Artisan can still finish, and a pending order expires by itself, so neither is stuck.
+
+**Cancelling.** Reuses `checkout._close`: stock released once, a paid simulated payment refunded, status, payment and timeline updated, and an `order_cancelled` audit entry (`object_type=order`, status, payment status and reason) written in the same transaction. Repeating it, or cancelling an order already cancelled, changes nothing; delivered and rejected orders are `409 invalid_transition`; an overdue pending order is expired instead (`409 order_expired`). No other request changes a status. It locks the order, then the products, never an account or shop, so it cannot cycle with payment, expiry, the shop's steps or the Customer's cancellation; none of the racing ones can run twice.
+
+**Statistics** (`orders` in the overview, two aggregates): total, pending, active, delivered, cancelled, rejected, `delivered_value_iqd` (the sum of the totals of delivered orders, delivery fees included; **not platform revenue**; cancelled, rejected and refunded orders are not in it) and `needs_attention` (stuck orders, also an overview attention entry).
+
+**Notices.** `checkout.record_event` is the only way a timeline entry is written, and it writes the notices in the same transaction: a rollback removes them and a repeated request, which makes no event, makes none. The message is the order number only. Kinds `order_*` are the Customer's, `shop_order_*` the shop owner's (the same account may hold both):
+
+| Event | Notified |
+|---|---|
+| Placed, payment succeeded | shop: `shop_order_placed`, `shop_order_paid` |
+| Confirmed, preparing, out, ready, delivered, rejected, cancelled by the shop | Customer: `order_confirmed`, `order_preparing`, `order_out`, `order_ready`, `order_delivered`, `order_rejected`, `order_cancelled` |
+| Cancelled by the Customer | shop: `shop_order_cancelled` |
+| Expired | both: `order_expired`, `shop_order_expired` |
+| Cancelled by the Super Admin | both: `order_admin_cancelled`, `shop_order_admin` |
+| Payment refunded | Customer: `order_refunded` |
+
+A declined payment notifies nobody. `artisans/me` has `unread_order_notices` and `unread_shop_order_notices` besides `unread_notifications` (review decisions only); `artisans/notifications/?scope=orders|shop_orders` lists and marks one audience, with no scope only review decisions. The app shows a counter on the Customer home and in Artisan Studio that opens My Orders or Shop orders, which marks that audience read.
+
+**Overdue orders.** The admin list, details, cancellation and the overview expire overdue orders first (nothing schedules `expire_orders` yet).
 
 ## Specialty rules
 

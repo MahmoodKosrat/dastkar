@@ -264,6 +264,7 @@ class AuditLog(models.Model):
         ATTRIBUTE_RESTORED = "attribute_restored"
         PRODUCT_REMOVED = "product_removed"
         PRODUCT_RESTORED = "product_restored"
+        ORDER_CANCELLED = "order_cancelled"  # by the Super Admin, exceptionally
 
     # PROTECT: an account with history is deactivated, not deleted.
     actor = models.ForeignKey(

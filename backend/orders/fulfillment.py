@@ -15,7 +15,7 @@ from artisans.models import BusinessProfile
 from artisans.shop import my_profile
 
 from . import checkout
-from .models import Order, OrderEvent
+from .models import Order
 from .services import Conflict, fail
 
 TARGET = {
@@ -83,10 +83,10 @@ def _apply(user, order, action, target, reason):
     order.status = target
     order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
     changed = order.payment_status != paid_before
-    OrderEvent.objects.create(
-        order=order, actor=user, from_status=was, to_status=target,
+    checkout.record_event(
+        order, user, was, target,
         from_payment=paid_before if changed else "", to_payment=order.payment_status if changed else "",
-    )  # fmt: skip
+    )
 
 
 def order_data(order, unrestricted):

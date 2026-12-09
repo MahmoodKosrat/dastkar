@@ -22,6 +22,7 @@ T _attention(String key) => switch (key) {
   'restricted_artisans' => T.attnRestrictedArtisans,
   'suspended_accounts' => T.attnSuspendedAccounts,
   'published_not_visible' => T.attnPublishedNotVisible,
+  'stuck_orders' => T.attnStuckOrders,
   _ => T.attnApprovedShopsNotPublic,
 };
 
@@ -30,6 +31,7 @@ T _attention(String key) => switch (key) {
   'restricted_artisans' => ('shops', {'filter': 'restricted'}),
   'suspended_accounts' => ('users', {'status': 'suspended'}),
   'published_not_visible' => ('products', {'status': 'published', 'visible': 'false'}),
+  'stuck_orders' => ('orders', {'attention': '1'}),
   _ => ('shops', {'filter': 'notpublic'}),
 };
 
@@ -151,6 +153,16 @@ class _OverviewViewState extends State<OverviewView> {
               for (final code in ['draft', 'published', 'hidden', 'archived', 'removed'])
                 stat(context.tr(statusTag(code)), byStatus(code), onTap: () => widget.nav('products', {'status': code})),
             ]),
+            group(context.tr(T.adminOrders), [
+              stat(context.tr(T.ovOrdersTotal), o.n('orders.total'), onTap: () => widget.nav('orders')),
+              stat(context.tr(T.ordPending), o.n('orders.pending'), tone: Tone.saffron, onTap: () => widget.nav('orders', {'status': 'pending'})),
+              stat(context.tr(T.ordActive), o.n('orders.active'), onTap: () => widget.nav('orders', {'status': 'confirmed'})),
+              stat(context.tr(T.ordDelivered), o.n('orders.delivered'), tone: Tone.success, onTap: () => widget.nav('orders', {'status': 'delivered'})),
+              stat(context.tr(T.ordCancelledState), o.n('orders.cancelled'), onTap: () => widget.nav('orders', {'status': 'cancelled'})),
+              stat(context.tr(T.ordRejected), o.n('orders.rejected'), onTap: () => widget.nav('orders', {'status': 'rejected'})),
+              stat(context.tr(T.ovNeedsAttention), o.n('orders.needs_attention'), tone: Tone.saffron, onTap: () => widget.nav('orders', {'attention': '1'})),
+              stat(context.tr(T.ovDeliveredValue), o.n('orders.delivered_value_iqd')),
+            ], note: context.tr(T.ovOrdersNote)),
             group(context.tr(T.ovCatalogTitle), [
               stat(context.tr(T.ovCategories), o.n('categories.total'), onTap: () => widget.nav('categories')),
               stat('${context.tr(T.ovCategories)} · ${context.tr(T.active)}', o.n('categories.active')),

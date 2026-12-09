@@ -23,7 +23,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ErrorDetail, PermissionDenied, ValidationError
 
 from accounts.models import User
-from artisans.models import BusinessProfile, Product
+from artisans.models import BusinessProfile, Notification, Product
 from artisans.products import public_products
 from artisans.shop import can_accept_orders
 from catalog.models import Category, Subcategory
@@ -77,6 +77,52 @@ def consume_stock(order):
     _settle(order, "consumed", ["reserved_quantity", "stock_quantity"])
 
 
+# --- The timeline and its notices ---------------------------------------------------------------------
+
+CUSTOMER_KIND = {
+    "confirmed": "order_confirmed", "preparing": "order_preparing", "out_for_delivery": "order_out",
+    "ready_for_pickup": "order_ready", "delivered": "order_delivered", "rejected": "order_rejected",
+}  # fmt: skip
+
+
+def actor_role(order, actor_id):
+    """Who acted: ids are compared, never flags, because flags change over time."""
+    if actor_id is None:
+        return "system"
+    if actor_id == order.customer_id:
+        return "customer"
+    return "shop" if actor_id == order.shop.user_id else "admin"
+
+
+def record_event(order, actor, from_status, to_status, reason="", from_payment="", to_payment=""):
+    """The only way an order's timeline grows. The notices come from the event, in its transaction:
+    a rollback removes them and a repeated request, which makes no event, makes none. They hold the
+    order number only (kinds `order_*` are for the Customer, `shop_order_*` for the shop's owner)."""
+    event = OrderEvent.objects.create(
+        order=order, actor=actor, from_status=from_status, to_status=to_status, reason=reason,
+        from_payment=from_payment, to_payment=to_payment,
+    )  # fmt: skip
+    customer, shop = order.customer_id, order.shop.user_id
+    if not from_status:
+        notes = [(shop, "shop_order_placed")]
+    elif to_status == from_status:  # a payment step
+        notes = [(shop, "shop_order_paid")] if to_payment == "paid" else []
+    elif to_status == "cancelled":
+        notes = {
+            "system": [(customer, "order_expired"), (shop, "shop_order_expired")],
+            "customer": [(shop, "shop_order_cancelled")],
+            "shop": [(customer, "order_cancelled")],
+            "admin": [(customer, "order_admin_cancelled"), (shop, "shop_order_admin")],
+        }[actor_role(order, event.actor_id)]
+    else:
+        notes = [(customer, CUSTOMER_KIND[to_status])]
+    if to_payment == "refunded":
+        notes.append((customer, "order_refunded"))
+    for user_id, kind in notes:
+        Notification.objects.create(user_id=user_id, kind=kind, message=order.number)
+    return event
+
+
 # --- Deadlines, cancellation and payment -------------------------------------------------------------
 
 
@@ -105,10 +151,7 @@ def _close(order, actor, reason, status="cancelled"):
     order.status = status
     order.payment_status = "refunded" if before == "paid" else "voided"
     order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
-    OrderEvent.objects.create(
-        order=order, actor=actor, from_status=was, to_status=status, reason=reason,
-        from_payment=before, to_payment=order.payment_status,
-    )  # fmt: skip
+    record_event(order, actor, was, status, reason, before, order.payment_status)
 
 
 def _expire(order):
@@ -181,11 +224,10 @@ def pay(user, pk, outcome):
             if before != wanted:
                 order.payment_status = wanted
                 order.save(update_fields=["payment_status", "updated_at"])
-                OrderEvent.objects.create(
-                    order=order, actor=user, from_status="pending", to_status="pending",
-                    reason="payment_succeeded" if wanted == "paid" else "payment_declined",
-                    from_payment=before, to_payment=wanted,
-                )  # fmt: skip
+                record_event(
+                    order, user, "pending", "pending", "payment_succeeded" if wanted == "paid" else "payment_declined",
+                    before, wanted,
+                )
             return order
     if order.events.filter(to_status="cancelled", actor=None).exists():  # not by its text: the shop writes reasons
         raise Conflict("This order expired.", code="order_expired")
@@ -379,7 +421,7 @@ def place(user, key, data):
         )  # fmt: skip
         if product.production_mode == "ready_made":
             Product.objects.filter(pk=product.pk).update(reserved_quantity=F("reserved_quantity") + quantity)
-    OrderEvent.objects.create(order=order, actor=user, to_status="pending", to_payment=order.payment_status)
+    record_event(order, user, "", "pending", to_payment=order.payment_status)
     CartItem.objects.filter(cart=cart).delete()
     Cart.objects.filter(pk=cart.pk).update(updated_at=order.created_at)
     return order, True
@@ -406,7 +448,7 @@ def _timeline(order):
     """What happened, without saying which account did it."""
     return [
         {"at": e.created_at, "from_status": e.from_status, "status": e.to_status, "payment_status": e.to_payment,
-         "reason": e.reason, "by": "system" if e.actor_id is None else "customer" if e.actor_id == order.customer_id else "shop"}
+         "reason": e.reason, "by": actor_role(order, e.actor_id)}
         for e in order.events.all()
     ]  # fmt: skip
 

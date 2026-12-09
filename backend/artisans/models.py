@@ -340,7 +340,8 @@ class SpecialtyRequest(models.Model):
 
 
 class Notification(models.Model):
-    """In-app notice of a review decision. Only application and specialty decisions."""
+    """In-app notice. Review and moderation decisions; `order_*` kinds are the Customer's order updates and
+    `shop_order_*` the shop owner's. The message of an order notice is only its number."""
 
     user = models.ForeignKey(User, models.CASCADE, related_name="artisan_notifications")
     kind = models.CharField(max_length=30)

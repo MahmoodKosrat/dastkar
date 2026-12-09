@@ -23,7 +23,7 @@ String _when(DateTime t) {
   return ltr('${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}');
 }
 
-T _status(String? status) => switch (status) {
+T orderStatus(String? status) => switch (status) {
   'confirmed' => T.ordConfirmed,
   'preparing' => T.ordPreparing,
   'out_for_delivery' => T.ordOut,
@@ -34,7 +34,7 @@ T _status(String? status) => switch (status) {
   _ => T.ordPending,
 };
 
-T _payment(String? status, bool simulated) => switch (status) {
+T orderPayment(String? status, bool simulated) => switch (status) {
   'paid' => simulated ? T.coPaid : T.ordPaidCash,
   'failed' => T.coDeclined,
   'refunded' => T.coRefunded,
@@ -55,6 +55,7 @@ String _closed(BuildContext context, String status, String by, String reason, bo
     final what = context.tr(status == 'rejected' ? T.ordShopRejected : T.ordShopCancelled);
     return '$what\n${context.tr(T.auditReason)}: $reason';
   }
+  if (by == 'admin') return '${context.tr(T.ordAdminCancelled)}\n${context.tr(T.auditReason)}: $reason';
   if (by == 'customer' && artisan) return context.tr(T.ordCustomerCancelled);
   return context.tr(_cancelled(reason));
 }
@@ -69,11 +70,28 @@ T _actionLabel(String action, bool pickup) => switch (action) {
   _ => T.ordCancel,
 };
 
-class OrdersScreen extends StatelessWidget {
+class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key, required this.session, this.artisan = false});
 
   final Session session;
   final bool artisan;
+
+  @override
+  State<OrdersScreen> createState() => _OrdersScreenState();
+}
+
+class _OrdersScreenState extends State<OrdersScreen> {
+  Session get session => widget.session;
+  bool get artisan => widget.artisan;
+
+  @override
+  void initState() {
+    super.initState();
+    // Opening the list is seeing the updates; only this account's, only this audience's.
+    if (session.user != null) {
+      unawaited(session.api.markNotificationsRead(scope: artisan ? 'shop_orders' : 'orders').catchError((_) {}));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -194,7 +212,7 @@ class _OrderListState extends State<_OrderList> {
                           if (_loading && _items.isEmpty) const Skeleton(),
                           if (_error != null) ErrorState(_error!, onRetry: () => _load(_items.isEmpty ? 1 : _page + 1)),
                           for (final order in _items)
-                            _OrderCard(order, artisan: widget.artisan, onTap: () => _open(order)),
+                            OrderCard(order, artisan: widget.artisan, onTap: () => _open(order)),
                           if (!_loading && _error == null && _items.isEmpty)
                             MessageState(
                               icon: Icons.receipt_long_outlined,
@@ -218,8 +236,8 @@ class _OrderListState extends State<_OrderList> {
   );
 }
 
-class _OrderCard extends StatelessWidget {
-  const _OrderCard(this.order, {required this.artisan, required this.onTap});
+class OrderCard extends StatelessWidget {
+  const OrderCard(this.order, {super.key, required this.artisan, required this.onTap});
 
   final OrderSummary order;
   final bool artisan;
@@ -244,8 +262,9 @@ class _OrderCard extends StatelessWidget {
                   Text(ltr(order.number!)),
                 ],
               ),
-              Text(context.tr(_status(order.status)), style: styles.titleSmall?.copyWith(color: Palette.primary)),
-              if (artisan || order.canPay) Text(context.tr(_payment(order.paymentStatus, order.simulated))),
+              if (artisan && order.shopName.isNotEmpty) Text(order.shopName, style: styles.bodySmall),
+              Text(context.tr(orderStatus(order.status)), style: styles.titleSmall?.copyWith(color: Palette.primary)),
+              if (artisan || order.canPay) Text(context.tr(orderPayment(order.paymentStatus, order.simulated))),
               Row(
                 spacing: 12,
                 children: [
@@ -264,11 +283,14 @@ class _OrderCard extends StatelessWidget {
 /// One order. Right after checkout [placed] is the server's answer; otherwise it is loaded.
 /// With [artisan], it is the shop's view of an order it received.
 class OrderScreen extends StatefulWidget {
-  const OrderScreen({super.key, required this.session, required this.id, this.placed, this.artisan = false});
+  const OrderScreen({super.key, required this.session, required this.id, this.placed, this.artisan = false, this.admin = false});
 
   final Session session;
   final int id;
   final bool artisan;
+
+  /// The Super Admin's view: no contact details, and one step, cancelling.
+  final bool admin;
   final OrderSummary? placed;
 
   @override
@@ -279,7 +301,12 @@ class _OrderScreenState extends State<OrderScreen> {
   Session get session => widget.session;
   late final int? _user = session.user?.id;
   late OrderSummary? _order = widget.placed;
-  Future<OrderSummary> _fetch() => widget.artisan ? session.api.shopOrder(widget.id) : session.api.order(widget.id);
+  bool get _shopSide => widget.artisan || widget.admin;
+  Future<OrderSummary> _fetch() => widget.admin
+      ? session.api.adminOrder(widget.id)
+      : widget.artisan
+      ? session.api.shopOrder(widget.id)
+      : session.api.order(widget.id);
   bool _busy = false; // a payment or cancellation is on its way
   int _asked = 0; // only the newest answer is applied
   T? _message;
@@ -353,7 +380,7 @@ class _OrderScreenState extends State<OrderScreen> {
         if (error.status == 409) {
           message = switch (error.code) {
             'selling_restricted' => T.ordRestricted,
-            'invalid_transition' when widget.artisan => T.ordChanged,
+            'invalid_transition' when _shopSide => T.ordChanged,
             _ => null, // the order itself explains it
           };
         }
@@ -390,7 +417,7 @@ class _OrderScreenState extends State<OrderScreen> {
     final label = context.tr(_actionLabel(action, order.pickup));
     String? reason;
     if (action == 'reject' || action == 'cancel') {
-      reason = await showDialog<String>(context: context, builder: (_) => _ReasonDialog(label));
+      reason = await showDialog<String>(context: context, builder: (_) => ReasonDialog(label));
       if (reason == null) return;
     } else {
       final yes = await confirm(
@@ -404,7 +431,12 @@ class _OrderScreenState extends State<OrderScreen> {
       if (!yes) return;
     }
     if (mounted && session.user?.id == _user) {
-      await _act(() => session.api.shopOrderAction(widget.id, action, reason), T.ordActionFailed);
+      await _act(
+        () => widget.admin
+            ? session.api.adminCancelOrder(widget.id, reason!)
+            : session.api.shopOrderAction(widget.id, action, reason),
+        T.ordActionFailed,
+      );
     }
   }
 
@@ -443,7 +475,7 @@ class _OrderScreenState extends State<OrderScreen> {
 
   List<Widget> _details(BuildContext context, OrderSummary order) {
     final styles = Theme.of(context).textTheme;
-    final artisan = widget.artisan;
+    final artisan = _shopSide;
     final ended = order.status == 'cancelled' || order.status == 'rejected';
     final closing = order.timeline.where((e) => e.status == order.status).firstOrNull;
     final delivered = order.address.isNotEmpty ? order.address : order.area;
@@ -460,8 +492,8 @@ class _OrderScreenState extends State<OrderScreen> {
         Notice.success(context.tr(T.coPlaced)),
       Text(ltr(order.number!), style: styles.headlineSmall, textAlign: TextAlign.center),
       if (order.createdAt != null) Text(_when(order.createdAt!), textAlign: TextAlign.center),
-      Text(context.tr(_status(order.status)), style: styles.titleMedium, textAlign: TextAlign.center),
-      Text(context.tr(_payment(order.paymentStatus, order.simulated)), style: styles.titleMedium, textAlign: TextAlign.center),
+      Text(context.tr(orderStatus(order.status)), style: styles.titleMedium, textAlign: TextAlign.center),
+      Text(context.tr(orderPayment(order.paymentStatus, order.simulated)), style: styles.titleMedium, textAlign: TextAlign.center),
       if (order.expiresAt != null)
         Notice(
           context.tr(
@@ -474,13 +506,16 @@ class _OrderScreenState extends State<OrderScreen> {
         ),
       if (!artisan && order.status == 'pending' && !order.canPay)
         Text(context.tr(order.pickup ? T.coPickupLater : T.coWaiting), textAlign: TextAlign.center),
-      if (artisan && order.status == 'pending' && !unpaid && !order.actions.contains('confirm'))
+      if (order.stuckReason.isNotEmpty)
+        Notice.error(context.tr(order.stuckReason == 'role_removed' ? T.ordStuckRole : T.ordStuckSuspended)),
+      if (widget.artisan && order.status == 'pending' && !unpaid && !order.actions.contains('confirm'))
         Notice(context.tr(T.ordRestricted), tone: Tone.saffron),
       if (_message != null) Notice.error(context.tr(_message!)),
       OrderTotals(order, simulated: order.simulated),
-      if (place.isNotEmpty || order.shopPhone != null)
+      if (place.isNotEmpty || order.shopPhone != null || widget.admin)
         Section(
           children: [
+            if (widget.admin) Text(order.shopName),
             if (order.shopPhone != null) Text('${order.shopName}  ${ltr(order.shopPhone!)}'),
             if (place.isNotEmpty) Text(context.tr(order.pickup ? T.ordPickup : T.ordAddress), style: styles.titleMedium),
             for (final line in place) Text(line),
@@ -533,28 +568,28 @@ class _OrderScreenState extends State<OrderScreen> {
     if (e.fromStatus.isEmpty) return context.tr(T.ordPlacedEvent);
     if (e.status == 'cancelled' || e.status == 'rejected') {
       final refund = e.paymentStatus == 'refunded' ? '\n${context.tr(T.coRefunded)}' : '';
-      return '${_closed(context, e.status, e.by, e.reason, widget.artisan)}$refund';
+      return '${_closed(context, e.status, e.by, e.reason, _shopSide)}$refund';
     }
-    final paid = context.tr(_payment(e.paymentStatus, _order!.simulated));
+    final paid = context.tr(orderPayment(e.paymentStatus, _order!.simulated));
     if (e.fromStatus == e.status) {
       // Not the current-state text: "you can try again" would be wrong in a history.
       return e.paymentStatus == 'failed' ? context.tr(T.ordDeclinedEvent) : paid;
     }
-    return e.paymentStatus == 'paid' ? '${context.tr(_status(e.status))}\n$paid' : context.tr(_status(e.status));
+    return e.paymentStatus == 'paid' ? '${context.tr(orderStatus(e.status))}\n$paid' : context.tr(orderStatus(e.status));
   }
 }
 
 /// Asks why; the Customer reads it. Owns its field, so closing it is safe.
-class _ReasonDialog extends StatefulWidget {
-  const _ReasonDialog(this.action);
+class ReasonDialog extends StatefulWidget {
+  const ReasonDialog(this.action, {super.key});
 
   final String action;
 
   @override
-  State<_ReasonDialog> createState() => _ReasonDialogState();
+  State<ReasonDialog> createState() => ReasonDialogState();
 }
 
-class _ReasonDialogState extends State<_ReasonDialog> {
+class ReasonDialogState extends State<ReasonDialog> {
   final _reason = TextEditingController();
   bool _empty = false;
 

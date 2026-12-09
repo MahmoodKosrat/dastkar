@@ -157,7 +157,7 @@ class OrdersView(CartMixin):
         if state not in ("", "active", "past"):
             services.fail("state", "invalid", "Use active or past.")
         checkout.expire_overdue(customer=request.user)
-        rows = Order.objects.filter(customer=request.user).prefetch_related("items", "events")  # newest first
+        rows = Order.objects.filter(customer=request.user).select_related("shop").prefetch_related("items", "events")  # newest first
         if state:
             ended = Q(status__in=Order.TERMINAL)
             rows = rows.filter(ended if state == "past" else ~ended)
@@ -222,14 +222,14 @@ class ShopOrders(APIView):
         return profile
 
     def one(self, request, pk, profile):
-        order = get_object_or_404(Order.objects.select_related("customer"), pk=pk, shop=profile)
+        order = get_object_or_404(Order.objects.select_related("customer", "shop"), pk=pk, shop=profile)
         return Response(fulfillment.order_data(order, not profile.restricted_at))
 
 
 class ShopOrderListView(ShopOrders):
     def get(self, request):
         profile = self.shop(request)
-        rows = Order.objects.filter(shop=profile).select_related("customer").prefetch_related("items", "events")
+        rows = Order.objects.filter(shop=profile).select_related("customer", "shop").prefetch_related("items", "events")
         for name, allowed in (("state", STATES), ("status", Order.Status.values)):
             value = request.query_params.get(name, "")
             if value:
