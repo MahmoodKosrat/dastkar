@@ -745,3 +745,28 @@ A verification and hardening stage: the whole order lifecycle was read for autho
 **Not verified:** a physical phone, iOS, tablets, and the emulator at a small screen size.
 
 **Does Phase 8 meet its documented acceptance criteria?** Yes for what was in scope: a single-shop cart, delivery and pickup, cash on delivery and clearly labelled simulated payment, server-side totals and snapshots, reservations released and consumed once, expiry, Customer and Artisan order management with histories, administration, notices and the audit trail all work end to end in three languages. The open items are deployment (scheduling `expire_orders` every five minutes) and the decisions listed under limitations.
+
+## Phase 9.2: Custom orders foundation (10 December 2026)
+
+Backend only; owner-approved 10 December 2026 (with Stage 9.1). The 592-test result below is the last full regression; the final verification afterwards ran only the 61 `customorders` tests. Concurrent-upload and orphan-cleanup verification is carried into Stage 9.7. Nothing is exposed over HTTP, so no live, emulator or Flutter test applies.
+
+| Run | Result |
+|---|---|
+| Django, full suite, run alone | **592 passed** (535 before; 57 new in `customorders`) |
+| `manage.py check`, `makemigrations --check` | No issues, no changes |
+| New tests | `tests.py` (database rules by raw writes, each refused for its own reason; amount limits against the order columns; conversion key), `test_services.py` (transitions, repeats, permissions, validation, limits, deadlines, stale drafts), `test_images.py` (re-encoding, EXIF and appended payloads, SVG/PDF/GIF/truncated/oversize refusals, access matrix, cleanup after commit, rollback, sweep scope and list-only command), `test_concurrency.py` (parallel drafts, submissions, pictures, double-tap quotation, decline against withdraw, expiry by many callers, writers waiting for a held submission or quotation) |
+| Backup before the migration | `dastkar-20261210-012125.dump`, restored by `scripts/backup-db.ps1` (3 accounts, 3 audit entries, 48 migrations) |
+| Rehearsal on a restored copy (`dastkar_demo_rehearse9`, behind `require_disposable.py`, since dropped) | `customorders` 0001 applied: 6 triggers, 6 functions, 4 tables. Row hashes of every other table identical, except `django_content_type` (+4) and `auth_permission` (+16), which Django adds for the new models and does not remove on reverse. Reverse to zero left 0 triggers, 0 functions, 0 tables; reapply restored them |
+| Real database | Migrated afterwards, see the final verification below. Tests used temporary media folders; the real ones were not touched |
+
+**Not tested:** any HTTP path, notices, Flutter, conversion into an order, the Super Admin view. The lock-order tests show writers wait for a held request; the absence of a cycle rests on the order being a subsequence of checkout's, whose order Phase 8 verified. The scheduled command was run only through tests.
+
+### Phase 9.2 final verification (10 December 2026)
+
+| Item | Result |
+|---|---|
+| File-removal safety | `--delete-orphans` now needs the folder paired with the database (`--pair-media`, a marker with the database oid and name); unpaired, foreign-marker and disposable-database-on-the-real-folder cases delete nothing, and a young file or a row committed after the listing is kept. 4 new tests in `DeletionSafetyTests`, 2 existing ones adapted. `customorders` alone: **61 passed** (the 592-test full run was not repeated; this change touches only `customorders`) |
+| Backup | `dastkar-20261210-014509.dump`, restored by `scripts/backup-db.ps1` (3 accounts, 3 audit entries, 48 migrations) |
+| Real database migrated | `customorders` 0001 applied; 49 migrations. Row counts and hashes of every other table identical before and after, except `django_content_type` (32 to 36) and `auth_permission` (132 to 148). 4 tables, 6 triggers, 21 constraints, 8 indexes present; 0 requests. `manage.py check` and `makemigrations --check` clean |
+
+**Remaining limits:** no endpoint, notice, Flutter screen or conversion yet; the real database is not paired for file removal; `expire_orders` and `expire_custom_requests` are both unscheduled and must run every five minutes before deployment.
