@@ -15,4 +15,7 @@ urlpatterns = [
     path("orders/<int:pk>/", v.OrderView.as_view()),
     path("orders/<int:pk>/pay/", v.PayView.as_view()),
     path("orders/<int:pk>/cancel/", v.CancelView.as_view()),
+    path("artisans/orders/", v.ShopOrderListView.as_view()),
+    path("artisans/orders/<int:pk>/", v.ShopOrderView.as_view()),
+    path("artisans/orders/<int:pk>/<str:action>/", v.ShopOrderActionView.as_view()),
 ]

@@ -207,7 +207,7 @@ Every change locks one row of the account (the user for addresses, the cart for 
 
 ## Checkout and orders (Phase 8.3)
 
-Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Payment is cash on delivery or a labelled simulation ([below](#payment-expiry-and-recovery-phase-84)). No Artisan actions, notices or administration yet.
+Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Payment is cash on delivery or a labelled simulation ([below](#payment-expiry-and-recovery-phase-84)). No notices or administration yet; the shop's actions are [below](#shop-orders-phase-86).
 
 **Records.** `Order` (number `DK-000001` from the id; customer, shop and its name and phone; `status`, `payment_status` and `stock_state` separately; delivery address or pickup details; subtotal, fee, total in whole IQD; idempotency key and request fingerprint), `OrderItem` (title, subcategory names, list and unit price, quantity, line total, production mode, preparation time; no pictures) and `OrderEvent` (the timeline). Database triggers refuse any change to the copied values, items and events; only statuses move.
 
@@ -219,7 +219,7 @@ Code: `backend/orders/checkout.py`; Flutter `screens/checkout.dart`. Payment is 
 | `POST orders/` with header `Idempotency-Key` (16 to 64 letters, digits, `-`, `_`) and `{fulfillment, address, payment_method, items: [{product, quantity, unit_price_iqd}], delivery_fee_iqd, total_iqd}` | `201` with the order. The same key and payload: `200` with the first order, even though the cart is empty by then |
 | `POST orders/<id>/cancel/` | The Customer's pending order: cancelled, payment voided (refunded if paid), stock released. Repeating it changes nothing |
 
-Errors: `409` `cart_empty`, `attempt_abandoned`, `cart_changed` (products or quantities differ), `price_changed` (any unit price, the fee or the total differs), `shop_cannot_accept_orders`, `order_limit` (10 in progress), `unpaid_limit` (3 unpaid simulated), `idempotency_conflict`, `invalid_transition`; `400 checkout_blocked` with `items.<product>` codes (`not_available`, `unavailable`, `out_of_stock`, `insufficient_stock`, `own_product`, `pending_limit`); `400` field codes `delivery_unavailable`, `pickup_unavailable` (`fulfillment`), `required`, `unknown_address`, `not_allowed` (`address`). Delivery needs one of the account's addresses; pickup has no fee, and its details are copied but not returned before confirmation (which does not exist yet).
+Errors: `409` `cart_empty`, `attempt_abandoned`, `cart_changed` (products or quantities differ), `price_changed` (any unit price, the fee or the total differs), `shop_cannot_accept_orders`, `order_limit` (10 in progress), `unpaid_limit` (3 unpaid simulated), `idempotency_conflict`, `invalid_transition`; `400 checkout_blocked` with `items.<product>` codes (`not_available`, `unavailable`, `out_of_stock`, `insufficient_stock`, `own_product`, `pending_limit`); `400` field codes `delivery_unavailable`, `pickup_unavailable` (`fulfillment`), `required`, `unknown_address`, `not_allowed` (`address`). Delivery needs one of the account's addresses; pickup has no fee, and its details are copied but not returned before confirmation.
 
 **Transaction and locks.** Placing locks, in order: the cart; the Customer's and Artisan's accounts; the shop; the products; their categories; their subcategories (each group by ascending id). Every rule is read **after the last lock**, which is the serialisation point; the order, reservations, items and first event are then written and the cart emptied, or nothing is. Accounts, categories and subcategories are locked `FOR SHARE`, so checkouts do not queue on them. The cart lock serialises one account's repeats and limit counts.
 
@@ -233,7 +233,7 @@ Errors: `409` `cart_empty`, `attempt_abandoned`, `cart_changed` (products or qua
 | Address changes | account | Same |
 | Cancel, release, consume | order, then products | Checkout never locks an existing order, so no cycle |
 
-**Reserved stock.** `release_stock` and `consume_stock` act only on an order whose `stock_state` is `held` (the caller holds the order lock); the database ties that state to the status. Consumption has no caller until fulfilment exists.
+**Reserved stock.** `release_stock` and `consume_stock` act only on an order whose `stock_state` is `held` (the caller holds the order lock); the database ties that state to the status. Completing an order consumes it.
 
 ## Payment, expiry and recovery (Phase 8.4)
 
@@ -246,7 +246,7 @@ Errors: `409` `cart_empty`, `attempt_abandoned`, `cart_changed` (products or qua
 | `GET orders/lookup/` + `Idempotency-Key` | The order that key made, else `404`. Creates nothing; waits for a placement still in progress |
 | `POST orders/abandon/` + `Idempotency-Key` | The order if one exists; otherwise `204` and the key can never make one (`409 attempt_abandoned`) |
 
-**Rules.** Fulfilment status and payment status are separate. A simulated order cannot be confirmed or later unless paid (database constraint, and `can_confirm`); cancelling a paid one records `refunded`; `settle_cod` is ready for the delivery action. At most **50 pending ready-made units of one product** per Customer across their pending orders (`pending_limit`).
+**Rules.** Fulfilment status and payment status are separate. A simulated order cannot be confirmed or later unless paid (database constraint, and `can_confirm`); cancelling a paid one records `refunded`; `settle_cod` marks cash paid on completion. At most **50 pending ready-made units of one product** per Customer across their pending orders (`pending_limit`).
 
 **Deadlines:** unpaid or declined simulated orders 30 minutes after creation (a retry gets no extra time); paid simulated orders 24 hours after the successful payment; cash orders 24 hours after creation. Confirmed orders never expire. Expiry cancels with reason `payment_expired` or `confirmation_expired`, voids the payment (a paid one is recorded `refunded`), records an event with no actor and releases the stock once.
 
@@ -272,6 +272,28 @@ Every order answer (list, detail, place, pay, cancel, lookup, abandon) has the c
 The app shows payment and cancel buttons only from `can_pay` and `can_cancel`, reads the order again after a refused or unanswered action and when its deadline passes, and ignores answers meant for a previous account. Code: `frontend/lib/screens/orders.dart`.
 
 `deadline` reads `order.events.all()`: lock and fetch an order before judging it (`_overdue`, `can_confirm`); never prefetch it first.
+
+## Shop orders (Phase 8.6)
+
+Code: `backend/orders/fulfillment.py`; Flutter `screens/orders.dart`. An active Artisan with an approved profile, and only its own shop; another shop's order is `404`.
+
+| Request | Result |
+|---|---|
+| `GET artisans/orders/?state=new\|active\|past&status=&page=` | The shop's orders, newest first. `new` is pending, `active` confirmed to out or ready, `past` terminal |
+| `GET artisans/orders/<id>/` | One order with `actions`, what may be done now |
+| `POST artisans/orders/<id>/<action>/` | `confirm`, `prepare`, `dispatch`, `ready`, `complete` (no body), `reject`, `cancel` (`{reason}`, required, 500 characters, shown to the Customer) |
+
+**Transitions.** pending: confirm or reject. confirmed: prepare. preparing: dispatch (delivery) or ready (pickup). out for delivery or ready: complete. Anything confirmed and not finished may be cancelled (this is also how a failed delivery ends). Repeating a step the Artisan already took changes nothing; any other is `409 invalid_transition`.
+
+**Confirming** needs an unrestricted shop (`409 selling_restricted`), a paid simulated payment or cash (`payment_required`) and a deadline not passed (the order is expired, `order_expired`). Closing the shop or vacation mode stops new checkouts only (`shop_cannot_accept_orders` at placement); orders already placed may still be confirmed and fulfilled. A restricted shop may still reject, and finish or cancel what it had confirmed.
+
+**Money and stock.** Reject and cancel release stock once and record `voided` or `refunded`. Complete consumes ready-made stock once and marks cash paid. Made-to-order lines hold no stock.
+
+**Stuck orders.** A confirmed order never expires. If its Artisan is suspended or loses the role, nobody can finish it: **Stage 8.7 must let the Super Admin cancel such orders** (releasing stock and refunding a paid simulation).
+
+**What the shop sees.** Pending, rejected and cancelled: a name (the recipient, or for pickup the account's name) and the delivery city and district. Confirmed to delivered: the recipient, phone and address copied into the order. Never the account's email or phone. For pickup the shop gets no phone; the Customer has the shop's.
+
+**Locks.** An action locks the order; confirming then locks the Artisan's account and the shop `FOR SHARE` (the same order as checkout) and reads the restriction after that; nothing that holds those locks waits for an existing order; completing, rejecting and cancelling lock the products by id. Overdue orders of the shop are expired before reads.
 
 ## Specialty rules
 

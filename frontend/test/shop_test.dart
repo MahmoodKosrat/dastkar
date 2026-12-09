@@ -134,13 +134,13 @@ void main() {
       expect(textLike('43%'), findsOneWidget);
       for (final label in [
         'View public shop', 'Edit shop profile', 'Manage portfolio', 'Contact and location', 'Working hours',
-        'Delivery and pickup', 'Business policies', 'Vacation mode and availability',
+        'Delivery and pickup', 'Business policies', 'Vacation mode and availability', 'Shop orders',
       ]) {
         await tester.ensureVisible(find.text(label));
         expect(find.text(label), findsOneWidget, reason: label);
       }
       expect(find.textContaining('revenue'), findsNothing);
-      expect(find.textContaining('orders'), findsNothing);
+      expect(find.textContaining('orders'), findsOneWidget); // the entry only, no order figures
     });
 
     testWidgets('a hidden shop says so and cannot be previewed publicly', (tester) async {

@@ -269,7 +269,7 @@ class OrderTotals extends StatelessWidget {
     );
     return Section(
       children: [
-        Text(order.shopName, style: styles.titleMedium),
+        Text(order.customerName ?? order.shopName, style: styles.titleMedium),
         for (final i in order.items)
           row('${i.title}\n${ltr('${i.quantity}')} × ${iqd(context, i.unitPrice)}', iqd(context, i.lineTotal)),
         row(context.tr(T.cartSubtotal), iqd(context, order.subtotal)),

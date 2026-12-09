@@ -21,6 +21,7 @@ class Server {
   String payment;
   String reason;
   bool simulated = true;
+  String by = 'system';
   bool empty = false;
   bool down = false;
   Completer<void>? gate;
@@ -50,8 +51,8 @@ class Server {
     'total_iqd': 20500,
     'timeline': [
       {'at': '2026-12-01T10:00:00Z', 'from_status': '', 'status': 'pending', 'payment_status': 'unpaid', 'reason': '', 'by': 'customer'},
-      if (status == 'cancelled')
-        {'at': '2026-12-02T10:00:00Z', 'from_status': 'pending', 'status': 'cancelled', 'payment_status': payment, 'reason': reason, 'by': 'system'},
+      if (status == 'cancelled' || status == 'rejected')
+        {'at': '2026-12-02T10:00:00Z', 'from_status': 'pending', 'status': status, 'payment_status': payment, 'reason': reason, 'by': by},
     ],
   };
 
@@ -173,6 +174,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('DK-000007'), findsNothing);
     expect(find.text('House 4'), findsNothing);
+  });
+
+  testWidgets('a rejection by the shop is shown with its reason', (tester) async {
+    final server = Server(status: 'rejected', payment: 'voided', reason: 'No clay')..by = 'shop';
+    await start(tester, server, screen: (s) => OrderScreen(session: s, id: 7));
+    expect(find.textContaining('The shop rejected this order.'), findsWidgets);
+    expect(find.textContaining('No clay'), findsWidgets);
+    expect(find.text('Cancel order'), findsNothing);
+    expect(find.text('Simulate successful payment'), findsNothing);
   });
 
   testWidgets('a list answer for the previous account is not shown', (tester) async {

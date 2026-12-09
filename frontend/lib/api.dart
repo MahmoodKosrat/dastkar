@@ -576,6 +576,17 @@ class ApiClient {
 
   Future<OrderSummary> cancelOrder(int id) => _order('POST', 'orders/$id/cancel/');
 
+  /// The orders the signed-in Artisan's shop received; [state] is new, active or past.
+  Future<Paged<OrderSummary>> shopOrders(String state, {int page = 1}) async => _paged(
+    await _send('GET', 'artisans/orders/', query: {'state': state, if (page > 1) 'page': '$page'}),
+    OrderSummary.fromJson,
+  );
+
+  Future<OrderSummary> shopOrder(int id) => _order('GET', 'artisans/orders/$id/');
+
+  Future<OrderSummary> shopOrderAction(int id, String action, [String? reason]) =>
+      _order('POST', 'artisans/orders/$id/$action/', body: reason == null ? const {} : {'reason': reason});
+
   /// Simulated payment: `success` or `decline`. Repeating it changes nothing.
   Future<OrderSummary> payOrder(int id, String outcome) =>
       _order('POST', 'orders/$id/pay/', body: {'outcome': outcome});

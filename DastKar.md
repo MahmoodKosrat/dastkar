@@ -527,7 +527,7 @@ Confirmed by the owner through the approved phases. Details: [PROGRESS.md](PROGR
 
 ### Ordering decisions (approved 7 December 2026)
 
-Approved by the owner for Phase 8; where they differ from sections 5.5, 5.8 or 12, these apply. Built in stages: the inventory foundation, addresses, cart, checkout, simulated payment and expiry exist; order management does not.
+Approved by the owner for Phase 8; where they differ from sections 5.5, 5.8 or 12, these apply. Built in stages: the inventory foundation, addresses, cart, checkout, simulated payment, expiry, Customer order management and Artisan fulfillment exist; order administration does not.
 
 - Single-shop cart; whole IQD; at most 50 units a line, 30 lines, 5 saved addresses. Cart additions reserve nothing.
 - Ready-made stock is reserved at order placement (`reserved_quantity`), released on rejection or cancellation and consumed at fulfillment; made-to-order uses preparation time only.

@@ -252,6 +252,13 @@ check("unknown order state", call("GET", "orders/?state=everyone", None, c_token
 check("an unknown parameter does not widen the list", call("GET", "orders/?customer=1", None, c_token)[1]["count"], 0)
 check("reading an unknown order", call("GET", "orders/999999/", None, c_token)[0], 404)
 
+# Phase 8.6: shop orders.
+check("guest lists shop orders", call("GET", "artisans/orders/")[0], 401)
+check("customer lists shop orders", call("GET", "artisans/orders/", None, c_token)[0], 403)
+check("admin lists shop orders", call("GET", "artisans/orders/", None, a_token)[0], 403)
+check("customer confirms an order", call("POST", "artisans/orders/1/confirm/", {}, c_token)[0], 403)
+check("artisan confirms an unknown order", call("POST", "artisans/orders/999999/confirm/", {}, ap_token)[0], 404)
+
 # Phase 7: review additions.
 check("garbage token", call("GET", "auth/me/", None, "garbage")[0], 401)
 check("page size is capped", len(call("GET", "products/?page_size=100000")[1]["results"]) <= 100, True)

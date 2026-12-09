@@ -2,17 +2,19 @@
 Artisans and Drivers; staff are refused). Another account's address is a 404."""
 
 from django.db.models import Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User
-from accounts.permissions import IsCustomer
+from accounts.permissions import IsApprovedArtisan, IsCustomer
 from accounts.serializers import PhoneNumberField, StrictSerializer
 from accounts.views import Pagination
+from artisans.shop import my_profile
 
-from . import checkout, services
+from . import checkout, fulfillment, services
 from .models import MAX_LINES, MAX_QUANTITY, Address, CartItem, Order
 
 
@@ -202,3 +204,61 @@ class AbandonView(Mine):
         checkout.expire_overdue(customer=request.user)
         order = checkout.abandon(request.user, _key(request))
         return Response(checkout.order_data(order)) if order else Response(status=204)
+
+
+# --- The shop's side ----------------------------------------------------------------------------------
+
+STATES = {"new": ["pending"], "active": ["confirmed", "preparing", "out_for_delivery", "ready_for_pickup"], "past": list(Order.TERMINAL)}
+
+
+class ShopOrders(APIView):
+    """The signed-in Artisan's own shop; another shop's order is a 404."""
+
+    permission_classes = [IsApprovedArtisan]
+
+    def shop(self, request):
+        profile = my_profile(request.user)
+        checkout.expire_overdue(shop=profile)
+        return profile
+
+    def one(self, request, pk, profile):
+        order = get_object_or_404(Order.objects.select_related("customer"), pk=pk, shop=profile)
+        return Response(fulfillment.order_data(order, not profile.restricted_at))
+
+
+class ShopOrderListView(ShopOrders):
+    def get(self, request):
+        profile = self.shop(request)
+        rows = Order.objects.filter(shop=profile).select_related("customer").prefetch_related("items", "events")
+        for name, allowed in (("state", STATES), ("status", Order.Status.values)):
+            value = request.query_params.get(name, "")
+            if value:
+                if value not in allowed:
+                    services.fail(name, "invalid", "Unknown filter.")
+                rows = rows.filter(status__in=allowed[value] if name == "state" else [value])
+        paginator = Pagination()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        unrestricted = not profile.restricted_at
+        return paginator.get_paginated_response([fulfillment.order_data(o, unrestricted) for o in page])
+
+
+class ShopOrderView(ShopOrders):
+    def get(self, request, pk):
+        return self.one(request, pk, self.shop(request))
+
+
+class _NoFields(StrictSerializer):
+    pass
+
+
+class _Reason(StrictSerializer):
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+
+
+class ShopOrderActionView(ShopOrders):
+    def post(self, request, pk, action):
+        if action not in fulfillment.TARGET:
+            raise Http404
+        data = _valid(_Reason if action in fulfillment.NEEDS_REASON else _NoFields, request.data)
+        fulfillment.act(request.user, pk, action, data.get("reason", ""))
+        return self.one(request, pk, my_profile(request.user))

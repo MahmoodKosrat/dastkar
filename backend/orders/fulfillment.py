@@ -1,0 +1,113 @@
+"""What the Artisan does with the shop's orders.
+
+An action locks the order first, then (only to confirm) the Artisan's account and shop FOR SHARE,
+as checkout does, or (to move stock) the products. Nothing that holds an account, shop or product
+lock ever waits for an existing order, so there is no cycle. `allowed_actions` is both what the
+app is told and what is enforced.
+"""
+
+from django.db import transaction
+from django.db.models import prefetch_related_objects
+from django.shortcuts import get_object_or_404
+
+from accounts.models import User
+from artisans.models import BusinessProfile
+from artisans.shop import my_profile
+
+from . import checkout
+from .models import Order, OrderEvent
+from .services import Conflict, fail
+
+TARGET = {
+    "confirm": "confirmed", "reject": "rejected", "prepare": "preparing", "dispatch": "out_for_delivery",
+    "ready": "ready_for_pickup", "complete": "delivered", "cancel": "cancelled",
+}  # fmt: skip
+NEEDS_REASON = ("reject", "cancel")
+CONTACT_VISIBLE = ("confirmed", "preparing", "out_for_delivery", "ready_for_pickup", "delivered")
+
+
+def allowed_actions(order, unrestricted):
+    """Closing the shop or going on vacation stops new checkouts, not the fulfilment of orders already
+    placed. A restricted shop confirms nothing, but may still reject, and finish or cancel what it
+    had confirmed."""
+    status = order.status
+    if status == "pending":
+        if checkout._overdue(order):
+            return []
+        return (["confirm"] if unrestricted and checkout.can_confirm(order) else []) + ["reject"]
+    if status == "confirmed":
+        return ["prepare", "cancel"]
+    if status == "preparing":
+        return ["ready" if order.fulfillment == "pickup" else "dispatch", "cancel"]
+    if status in ("out_for_delivery", "ready_for_pickup"):
+        return ["complete", "cancel"]
+    return []
+
+
+def act(user, pk, action, reason=""):
+    """One step on the shop's own order. Repeating a step already taken changes nothing."""
+    target = TARGET[action]
+    with transaction.atomic():
+        order = get_object_or_404(Order.objects.select_for_update(), pk=pk, shop=my_profile(user))
+        if order.status == target and order.events.filter(to_status=target, actor=user).exists():
+            return order
+        if checkout._overdue(order):
+            checkout._expire(order)  # committed here; the refusal is raised outside the transaction
+        else:
+            _apply(user, order, action, target, reason)
+            return order
+    raise Conflict("This order expired.", code="order_expired")
+
+
+def _apply(user, order, action, target, reason):
+    unrestricted = True
+    if action == "confirm":
+        checkout._share(User, [user.pk])
+        checkout._share(BusinessProfile, [order.shop_id])
+        unrestricted = not BusinessProfile.objects.values_list("restricted_at", flat=True).get(pk=order.shop_id)  # after the locks
+    if action not in allowed_actions(order, unrestricted):
+        if action == "confirm" and order.status == "pending":
+            if not unrestricted:
+                raise Conflict("Selling is restricted for this shop.", code="selling_restricted")
+            raise Conflict("This order has not been paid.", code="payment_required")
+        raise Conflict("This order cannot do that now.", code="invalid_transition")
+    if action in NEEDS_REASON:
+        if not reason:
+            fail("reason", "required", "Say why.")
+        checkout._close(order, user, reason, target)
+        return
+    was, paid_before = order.status, order.payment_status
+    if action == "complete":
+        checkout.consume_stock(order)
+        checkout.settle_cod(order)
+    order.status = target
+    order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
+    changed = order.payment_status != paid_before
+    OrderEvent.objects.create(
+        order=order, actor=user, from_status=was, to_status=target,
+        from_payment=paid_before if changed else "", to_payment=order.payment_status if changed else "",
+    )  # fmt: skip
+
+
+def order_data(order, unrestricted):
+    """For the shop that received the order: never the account's email or phone. Before
+    confirmation, and after a rejection or cancellation, only a name and the delivery area."""
+    prefetch_related_objects([order], "items", "events")
+    delivery = order.fulfillment == "delivery"
+    return {
+        "id": order.pk, "number": order.number, "status": order.status, "payment_method": order.payment_method,
+        "payment_status": order.payment_status, "fulfillment": order.fulfillment, "created_at": order.created_at,
+        "expires_at": checkout.deadline(order), "cancel_reason": checkout._cancel_reason(order),
+        "actions": allowed_actions(order, unrestricted),
+        "customer_name": order.recipient_name if delivery else order.customer.full_name,
+        "area": {"city": order.city, "district": order.district} if delivery else None,
+        "address": {f: getattr(order, f) for f in checkout.ADDRESS_FIELDS}
+        if delivery and order.status in CONTACT_VISIBLE else None,
+        "items": [
+            {"product": i.product_id, "title": i.title, "quantity": i.quantity, "unit_price_iqd": i.unit_price_iqd,
+             "line_total_iqd": i.line_total_iqd}
+            for i in order.items.all()
+        ],
+        "subtotal_iqd": order.subtotal_iqd, "delivery_fee_iqd": order.delivery_fee_iqd, "total_iqd": order.total_iqd,
+        "timeline": checkout._timeline(order),
+    }  # fmt: skip

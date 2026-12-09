@@ -1231,13 +1231,15 @@ class OrderEventRow {
       fromStatus = json['from_status'] as String,
       status = json['status'] as String,
       paymentStatus = json['payment_status'] as String,
-      reason = json['reason'] as String;
+      reason = json['reason'] as String,
+      by = json['by'] as String;
 
   final DateTime at;
   final String fromStatus;
   final String status;
   final String paymentStatus;
   final String reason;
+  final String by;
 }
 
 /// A checkout review, or the placed order (which has an [id] and a [number]).
@@ -1253,13 +1255,16 @@ class OrderSummary {
       canPay = json['can_pay'] == true,
       canCancel = json['can_cancel'] == true,
       createdAt = DateTime.tryParse(json['created_at'] as String? ?? '')?.toLocal(),
-      shopPhone = (json['shop'] as Map<String, dynamic>)['phone'] as String?,
+      shopPhone = (json['shop'] as Map<String, dynamic>?)?['phone'] as String?,
       address = _place(json['address'], const ['recipient_name', 'phone', 'city', 'district', 'details']),
       pickupPlace = _place(json['pickup'], const ['city', 'district', 'address', 'instructions']),
       timeline = [
         for (final e in json['timeline'] as List<dynamic>? ?? const []) OrderEventRow.fromJson(e as Map<String, dynamic>),
       ],
-      shopName = (json['shop'] as Map<String, dynamic>)['business_name'] as String,
+      shopName = (json['shop'] as Map<String, dynamic>?)?['business_name'] as String? ?? '',
+      customerName = json['customer_name'] as String?,
+      area = _place(json['area'], const ['city', 'district']),
+      actions = [for (final a in json['actions'] as List<dynamic>? ?? const []) a as String],
       pickup = json['fulfillment'] == 'pickup',
       items = [for (final i in json['items'] as List<dynamic>) OrderLine.fromJson(i as Map<String, dynamic>)],
       subtotal = json['subtotal_iqd'] as int,
@@ -1287,6 +1292,11 @@ class OrderSummary {
   final List<String> pickupPlace;
   final List<OrderEventRow> timeline;
   final String shopName;
+
+  /// Only in the shop's view of an order: who ordered, where roughly, and what the server allows.
+  final String? customerName;
+  final List<String> area;
+  final List<String> actions;
   final bool pickup;
   final List<OrderLine> items;
   final int subtotal;

@@ -655,3 +655,24 @@ Covered: ownership (another account gets `404`), newest-first pages and filters,
 After these runs only a timeline label (Flutter analyze and tests rerun, same result), documentation and the wording of one security check changed.
 
 **Limitations:** returning from an order reloads only the first page of the list; several accounts can still hold stock until their deadlines; nothing schedules `expire_orders` yet; the new Kurdish and Arabic texts are drafts.
+
+## Phase 8.6: Artisan order management (9 December 2026)
+
+Approved by the owner on 9 December 2026. The table below is the full regression before the shop-closure correction; the final targeted verification is at the end of this section.
+
+| Run | Result |
+|---|---|
+| Django, full suite, run alone | **510 passed** (19 new in `orders/test_fulfillment.py`) |
+| `manage.py check`, `makemigrations --check` | No issues, no changes (no migration in this stage) |
+| Flutter `analyze`, `test` | No issues; **248 passed, 2 skipped** (new `artisan_orders_test.dart`; one studio assertion updated for the new entry) |
+| Live workflow through the Flutter client, disposable `dastkar_demo_p86` | Passed: cash order delivered (stock 3 to 2, paid), order rejected (stock released), paid order cancelled by the shop (refunded), Customer list matching |
+| `e2e/security_e2e.py`, same database | **229 of 229** (5 new) |
+| `e2e/integrity.sql` | 10 PASS |
+
+Covered: ownership and roles, every wrong step, delivery against pickup, unpaid, expired and restricted confirmation, reasons, repeats, stock and money, privacy before and after confirmation, constant query count; interleavings of confirmation with Customer cancellation, expiry, payment and restriction; four simultaneous completions.
+
+**Not run:** `live_api_test`, `live_ui_test`, the Android emulator, a physical phone, iOS. Pickup fulfillment and made-to-order lines were not part of the live workflow (deferred to Stage 8.8).
+
+After these runs one Flutter test was added (a shop rejection on the Customer's screen) and the 8.5 pickup test was changed to use a real confirmation; `orders_test.dart` (10) and `orders.test_history` (9) were rerun and passed.
+
+**Correction (9 December): closed and vacation shops may confirm existing orders.** Only a restriction now blocks confirming (`selling_restricted`); checkout still refuses new orders for closed, vacation and restricted shops. `orders.test_fulfillment` (20, including closed and vacation shops, restriction, unpaid and expired orders and the restriction race), the affected Flutter files and Flutter analyze were rerun; results: Django `orders` 117 passed, `check` and `makemigrations --check` clean, Flutter analyze clean, `artisan_orders_test`, `orders_test`, `app_test` and `shop_test` 73 passed. The live workflow and security run above were not repeated; the earlier full-suite count (510) predates this change.

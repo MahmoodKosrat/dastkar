@@ -8,7 +8,7 @@ from artisans.test_products import PRODUCTS
 
 from . import test_checkout as tc  # module imports, so their tests are not collected again
 from . import test_payments as tp
-from .models import Order, OrderEvent
+from .models import OrderEvent
 
 
 class HistoryTests(tp.Case):
@@ -110,7 +110,7 @@ class HistoryTests(tp.Case):
     def test_pickup_details_appear_only_once_confirmed(self):
         pk = self.order("cod")
         self.assertIsNone(self.get(pk).json()["pickup"])
-        Order.objects.filter(pk=pk).update(status="confirmed")  # no confirmation action exists yet
+        self.assertEqual(self.call("post", f"/api/artisans/orders/{pk}/confirm/", self.artisan).status_code, 200)
         body = self.get(pk).json()
         self.assertEqual(body["pickup"]["instructions"], "Ring twice")
         self.assertEqual((body["can_cancel"], body["expires_at"]), (False, None))

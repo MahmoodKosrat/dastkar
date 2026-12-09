@@ -98,15 +98,15 @@ def _overdue(order):
     return due is not None and timezone.now() >= due
 
 
-def _close(order, actor, reason):
-    """Cancels a locked pending order: stock released, payment voided or refunded, recorded."""
+def _close(order, actor, reason, status="cancelled"):
+    """Cancels or rejects a locked order: stock released, payment voided or refunded, recorded."""
     release_stock(order)
-    before = order.payment_status
-    order.status = "cancelled"
+    before, was = order.payment_status, order.status
+    order.status = status
     order.payment_status = "refunded" if before == "paid" else "voided"
     order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
     OrderEvent.objects.create(
-        order=order, actor=actor, from_status="pending", to_status="cancelled", reason=reason,
+        order=order, actor=actor, from_status=was, to_status=status, reason=reason,
         from_payment=before, to_payment=order.payment_status,
     )  # fmt: skip
 
@@ -116,9 +116,9 @@ def _expire(order):
     _close(order, None, "payment_expired" if unpaid else "confirmation_expired")
 
 
-def expire_overdue(product_ids=None, customer=None):
-    """Expires overdue orders holding these products or placed by this Customer (all, with
-    neither). Each order has its own transaction and is checked again under its lock, so any
+def expire_overdue(product_ids=None, customer=None, shop=None):
+    """Expires overdue orders holding these products, placed by this Customer or received by this
+    shop (all, with none). Each order has its own transaction and is checked again under its lock, so any
     number of callers release it once. Never call this inside another transaction."""
     now = timezone.now()
     rows = Order.objects.filter(status="pending").filter(
@@ -126,12 +126,14 @@ def expire_overdue(product_ids=None, customer=None):
         | Q(payment_method="simulated", payment_status__in=UNPAID, created_at__lte=now - PAY_WITHIN)
         | Q(payment_method="simulated", payment_status="paid", events__to_payment="paid", events__created_at__lte=now - CONFIRM_WITHIN)
     )
-    if product_ids is not None or customer is not None:
+    if product_ids is not None or customer is not None or shop is not None:
         scope = Q(pk__in=[])
         if product_ids is not None:
             scope |= Q(items__product_id__in=product_ids)
         if customer is not None:
             scope |= Q(customer=customer)
+        if shop is not None:
+            scope |= Q(shop=shop)
         rows = rows.filter(scope)
     expired = 0
     for pk in sorted(set(rows.values_list("pk", flat=True))):
@@ -185,18 +187,18 @@ def pay(user, pk, outcome):
                     from_payment=before, to_payment=wanted,
                 )  # fmt: skip
             return order
-    if _cancel_reason(order).endswith("_expired"):
+    if order.events.filter(to_status="cancelled", actor=None).exists():  # not by its text: the shop writes reasons
         raise Conflict("This order expired.", code="order_expired")
     raise Conflict("This order can no longer be paid.", code="invalid_transition")
 
 
 def can_confirm(order):
-    """The guard for the Artisan's confirmation (a later stage), on a locked order."""
+    """The guard for the Artisan's confirmation, on a locked order."""
     return order.status == "pending" and not _overdue(order) and (order.payment_method == "cod" or order.payment_status == "paid")
 
 
 def settle_cod(order):
-    """For the delivery action (a later stage): cash was collected. The caller saves the order."""
+    """Delivered or collected: cash was received. The caller saves the order."""
     if order.payment_method == "cod" and order.payment_status == "unpaid":
         order.payment_status = "paid"
 
@@ -384,9 +386,10 @@ def place(user, key, data):
 
 
 def _cancel_reason(order):
-    if order.status != "cancelled":
+    """Why it was cancelled or rejected; the timeline says by whom."""
+    if order.status not in ("cancelled", "rejected"):
         return ""
-    return next((e.reason for e in order.events.all() if e.to_status == "cancelled"), "")
+    return next((e.reason for e in order.events.all() if e.to_status == order.status), "")
 
 
 def _pickup(order):
