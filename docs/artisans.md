@@ -250,7 +250,7 @@ Errors: `409` `cart_empty`, `attempt_abandoned`, `cart_changed` (products or qua
 
 **Deadlines:** unpaid or declined simulated orders 30 minutes after creation (a retry gets no extra time); paid simulated orders 24 hours after the successful payment; cash orders 24 hours after creation. Confirmed orders never expire. Expiry cancels with reason `payment_expired` or `confirmation_expired`, voids the payment (a paid one is recorded `refunded`), records an event with no actor and releases the stock once.
 
-**When expiry happens.** Lazily, before stock is judged: cart read, add and raise; checkout preview and placement (the cart's products and the Customer's own orders); the public product page; the Artisan's product read and edit; order list and read; lookup and abandon; payment and cancellation. Product lists and the `available` filter do not trigger it. Globally and safely repeatable: `python manage.py expire_orders`. **Deployment requirement:** schedule it (for example every few minutes); nothing schedules it yet. The product views in `artisans` call `orders` through a local import, the one place that dependency runs backwards.
+**When expiry happens.** Lazily, before stock is judged: cart read, add and raise; checkout preview and placement (the cart's products and the Customer's own orders); the public product page; the Artisan's product read and edit; order list and read; lookup and abandon; payment and cancellation. Product lists and the `available` filter do not trigger it. Globally and safely repeatable: `python manage.py expire_orders`. **Deployment requirement:** schedule it **every five minutes**; nothing schedules it yet. Until it is scheduled, a hold that lapsed keeps stock out of product lists and the `available` filter until something touches that product or Customer. The product views in `artisans` call `orders` through a local import, the one place that dependency runs backwards. A guest opening a product page can therefore cause these writes: each overdue order is expired once, by one indexed query per page view, so a guest cannot multiply the work.
 
 **Locks.** Expiry, payment and cancellation lock the order, then (to move stock) its products by id, and re-check under the lock. Each expired order has its own transaction, run **before** checkout takes any lock, never inside it. Lookup and abandon lock the cart, as placement does.
 
@@ -326,7 +326,7 @@ Code: `backend/orders/administration.py`, `checkout.record_event`; Flutter `scre
 
 A declined payment notifies nobody. `artisans/me` has `unread_order_notices` and `unread_shop_order_notices` besides `unread_notifications` (review decisions only); `artisans/notifications/?scope=orders|shop_orders` lists and marks one audience, with no scope only review decisions. The app shows a counter on the Customer home and in Artisan Studio that opens My Orders or Shop orders, which marks that audience read.
 
-**Overdue orders.** The admin list, details, cancellation and the overview expire overdue orders first (nothing schedules `expire_orders` yet).
+**Overdue orders.** The admin list, details, cancellation and the overview expire overdue orders first, at most 200 per request (oldest first), so one request never does unbounded work; the scheduled command has no limit.
 
 ## Specialty rules
 

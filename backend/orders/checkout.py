@@ -159,10 +159,11 @@ def _expire(order):
     _close(order, None, "payment_expired" if unpaid else "confirmation_expired")
 
 
-def expire_overdue(product_ids=None, customer=None, shop=None):
+def expire_overdue(product_ids=None, customer=None, shop=None, limit=None):
     """Expires overdue orders holding these products, placed by this Customer or received by this
     shop (all, with none). Each order has its own transaction and is checked again under its lock, so any
-    number of callers release it once. Never call this inside another transaction."""
+    number of callers release it once. `limit` bounds the work of one request (the oldest first);
+    the scheduled command has none. Never call this inside another transaction."""
     now = timezone.now()
     rows = Order.objects.filter(status="pending").filter(
         Q(payment_method="cod", created_at__lte=now - CONFIRM_WITHIN)
@@ -179,7 +180,7 @@ def expire_overdue(product_ids=None, customer=None, shop=None):
             scope |= Q(shop=shop)
         rows = rows.filter(scope)
     expired = 0
-    for pk in sorted(set(rows.values_list("pk", flat=True))):
+    for pk in sorted(set(rows.values_list("pk", flat=True)))[:limit]:
         with transaction.atomic():
             order = Order.objects.select_for_update().get(pk=pk)
             if _overdue(order):

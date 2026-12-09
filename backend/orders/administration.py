@@ -31,6 +31,7 @@ ACTIVE = ("confirmed", "preparing", "out_for_delivery", "ready_for_pickup")
 # Confirmed, not finished, and nobody can finish it: the Artisan is suspended or deleted, or lost the role.
 # (A restricted Artisan can still finish; a pending order expires on its own.)
 STUCK = Q(status__in=ACTIVE) & (Q(shop__user__is_active=False) | Q(shop__user__is_artisan=False) | Q(shop__user__is_staff=True))
+EXPIRE_AT_MOST = 200  # one administrator request never does unbounded work
 PAYMENT = ("unpaid", "paid", "failed", "voided", "refunded")
 NUMBER = re.compile(r"\s*(?:dk-?)?0*(\d{1,9})\s*", re.I)
 
@@ -130,7 +131,7 @@ class AdminOrders(APIView):
 
 class AdminOrderListView(AdminOrders):
     def get(self, request):
-        checkout.expire_overdue()  # nothing schedules it yet: the oldest holds are released when someone looks
+        checkout.expire_overdue(limit=EXPIRE_AT_MOST)  # until `expire_orders` is scheduled, whoever looks releases some
         q = request.query_params
         rows = Order.objects.select_related("customer", "shop__user").prefetch_related("items", "events")
         for name, allowed in (("status", Order.Status.values), ("payment_status", PAYMENT)):
@@ -158,7 +159,7 @@ class AdminOrderListView(AdminOrders):
 
 class AdminOrderView(AdminOrders):
     def get(self, request, pk):
-        checkout.expire_overdue()
+        checkout.expire_overdue(limit=EXPIRE_AT_MOST)
         return self.one(pk)
 
 
@@ -166,6 +167,6 @@ class AdminOrderCancelView(AdminOrders):
     def post(self, request, pk):
         s = _Reason(data=request.data)
         s.is_valid(raise_exception=True)
-        checkout.expire_overdue()
+        checkout.expire_overdue(limit=EXPIRE_AT_MOST)
         cancel(request.user, pk, s.validated_data["reason"])
         return self.one(pk)

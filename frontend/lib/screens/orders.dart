@@ -176,7 +176,31 @@ class _OrderListState extends State<_OrderList> {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => OrderScreen(session: session, id: order.id!, artisan: widget.artisan)),
     );
-    if (mounted && session.user?.id == _user) await _load(1);
+    if (mounted && session.user?.id == _user) await _refresh(order);
+  }
+
+  bool _belongs(OrderSummary o) => switch (widget.state) {
+    'new' => o.status == 'pending',
+    'past' => const ['delivered', 'rejected', 'cancelled'].contains(o.status),
+    _ => !const ['delivered', 'rejected', 'cancelled'].contains(o.status) && (!widget.artisan || o.status != 'pending'),
+  };
+
+  /// Back from an order: only that order is read again, so the pages already loaded and the
+  /// scroll position stay. It leaves the list when it no longer belongs to this tab.
+  Future<void> _refresh(OrderSummary order) async {
+    final asked = ++_asked;
+    try {
+      final fresh = await (widget.artisan ? session.api.shopOrder(order.id!) : session.api.order(order.id!));
+      if (!mounted || asked != _asked || session.user?.id != _user) return;
+      setState(() {
+        final at = _items.indexWhere((o) => o.id == order.id);
+        if (at < 0) return;
+        _items = [..._items]..removeAt(at);
+        if (_belongs(fresh)) _items.insert(at, fresh);
+      });
+    } on ApiError {
+      if (mounted && session.user?.id == _user) await _load(1); // gone or refused: start again
+    }
   }
 
   @override

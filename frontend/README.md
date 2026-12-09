@@ -17,6 +17,7 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `lib/screens/overview.dart`, `shops_admin.dart` | Super Admin overview with navigable cards; Artisan shops oversight |
 | `lib/screens/cart.dart`, `addresses.dart`, `lib/cart.dart` | Cart badge, Add to cart, cart screen, saved addresses; the shared cart store |
 | `lib/screens/checkout.dart` | Checkout; recovery of an unanswered submission (held by the cart store) |
+| `integration_test/orders_emulator_test.dart`, `orders_restart_emulator_test.dart` | Phase 8 on a device: cart to delivery in each language for the Customer, Artisan and Super Admin; checkout recovery across a real app restart (run twice, `--no-uninstall` for the first) |
 | `lib/screens/orders_admin.dart` | Super Admin: all orders with search and filters (the order screen opens in administration mode) |
 | `lib/screens/orders.dart` | My Orders, Shop orders and the order screen (also the checkout result): payment simulation, cancellation, the shop's steps, history |
 | `lib/screens/marketplace.dart`, `lib/favorites.dart` | Marketplace home section, product list with search, filters and sorting, product cards, hearts and the Favorites screen; the shared favorites store |

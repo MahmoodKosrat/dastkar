@@ -103,6 +103,6 @@ class OverviewView(APIView):
     permission_classes = [IsSuperAdmin]
 
     def get(self, request):
-        checkout.expire_overdue()  # the statistics must not count holds that already lapsed
+        checkout.expire_overdue(limit=administration.EXPIRE_AT_MOST)  # the statistics must not count holds that already lapsed
         recent = AuditLog.objects.select_related("actor", "target")[:5]
         return Response({**overview(), "recent": AuditLogSerializer(recent, many=True).data})

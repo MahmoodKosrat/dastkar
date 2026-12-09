@@ -356,3 +356,20 @@ class AdminRaceTests(TransactionTestCase):
         self.assertEqual(OrderEvent.objects.filter(to_status="cancelled").count(), 1)
         self.assertEqual(AuditLog.objects.filter(action="order_cancelled").count(), 1)
         self.assertEqual(sorted(Notification.objects.values_list("kind", flat=True)), ["order_admin_cancelled", "shop_order_admin", "shop_order_placed"])
+
+
+class ExpiryLimitTests(tp.Case):
+    def test_a_request_expires_at_most_its_limit_oldest_first(self):
+        self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 20})
+        made = []
+        for n in range(3):
+            self.add(self.pid, 1)
+            quote = self.preview("pickup").json()
+            body = {**self.choice("pickup"), **tc.reviewed(quote)}
+            made.append(self.place(body, key=f"key-000000000000000{n}").json()["id"])
+        with tp.later(made[-1], hours=25):
+            self.assertEqual(checkout.expire_overdue(limit=2), 2)
+            self.assertEqual(list(Order.objects.filter(status="cancelled").order_by("pk").values_list("pk", flat=True)), made[:2])
+            self.assertEqual(checkout.expire_overdue(limit=2), 1)
+            self.assertEqual(checkout.expire_overdue(), 0)
+        tp.assert_stock_matches_orders(self)

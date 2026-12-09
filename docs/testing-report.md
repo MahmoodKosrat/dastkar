@@ -694,3 +694,54 @@ Approved by the owner on 9 December 2026. The migration rehearsal exception (bel
 Covered: Super Admin only (an Admin with every permission refused); no phone, street address or email in administrative responses; search, filters and dates; suspended Artisan and removed role leaving an order stuck, then cancelled with release and refund; reasons, repeats, audit entries, and a rollback leaving no event or notice; interleavings of the cancellation with the Artisan's completion, payment, expiry and the Customer's cancellation, and four cancellations at once; who is notified of each event, no notice for repeats, order numbers only; review-decision and order notices kept apart; statistics and constant query counts.
 
 **Not run:** `live_api_test`, `live_ui_test`, the Android emulator, a physical phone, iOS, pickup and made-to-order live workflows (Stage 8.8).
+
+## Phase 8.8: Phase 8 integration and security review (9 December 2026)
+
+Approved by the owner on 9 December 2026, which completes Phase 8. The limitations and the deployment requirement (scheduling `expire_orders` every five minutes) below stay open.
+
+A verification and hardening stage: the whole order lifecycle was read for authorization, forgery, races, stock, payment, notices and snapshots, then exercised.
+
+**Findings**
+
+| Severity | Finding | Result |
+|---|---|---|
+| Critical, High | None found | The code review and 320 randomly chosen lifecycle steps found no broken invariant |
+| Medium | One administrator request (list, details, cancellation, overview) could expire any number of overdue orders, each in its own transaction | Fixed: at most 200 per request, oldest first; the scheduled command has no limit. Test: `ExpiryLimitTests` |
+| Low | Back from an order, My Orders reloaded only its first page: loaded pages and the scroll position were lost (the deferred item from 8.5) | Fixed: only the opened order is read again and it leaves the tab if it moved. Test: `orders_test.dart` |
+| Low, accepted | A guest opening a product page can cause expiry writes, and product lists show a lapsed hold until something touches the product or the Customer | One indexed query per page view; each order expires once, so a guest cannot multiply the work. Staleness ends with the five-minute schedule, which is a deployment requirement |
+| Info | Sign-in and registration limits are per address, so shared test addresses (the emulator) reach them quickly | Scripts restart the disposable server between suites |
+
+**Final regression**
+
+| Run | Result |
+|---|---|
+| Django, full suite, run alone | **535 passed** (new: `orders/test_invariants.py`, `ExpiryLimitTests`) |
+| `manage.py check`, `makemigrations --check` | No issues, no changes |
+| Flutter `analyze`, `test` | No issues; **259 passed, 2 skipped** |
+| `e2e/security_e2e.py` (disposable `dastkar_demo_p89`, which held the Phase 8 orders) | **236 of 236** |
+| `e2e/integrity.sql` (same database) | 10 PASS |
+| `live_api_test`, `live_ui_test` | Passed |
+| `e2e/orders_e2e.py` (new, 10 workflows) | **180 of 180** on a fresh database. A first run on another database failed 2 checks that were mistakes in the script (read notices counted as unread) and were fixed; a repeat run on a used database fails 2 checks that assume an empty database |
+
+`orders_e2e.py` covers: ready-made cash delivery; simulated payment with pickup; a made-to-order product; a declined payment then a successful retry; Customer cancellation, Artisan rejection and Artisan cancellation; expiry of an unpaid, a paid-unconfirmed and a cash order (the clock is moved only inside the script); administrative cancellation after suspension and after role removal; a lost checkout response with lookup, retry, abandonment and a refused abandoned key; forged prices and statuses; cross-account access; and the notices, stock, payment, timeline, audit entries and privacy after each step. Order snapshots and events were also confirmed to refuse rewriting.
+
+**Android emulator** (`Medium_Phone_API_37.0`, debug build, disposable server)
+
+| Workflow | Result |
+|---|---|
+| `orders_emulator_test.dart`: cart, simulated checkout, declined then successful payment, a cash order cancelled from My Orders, the Artisan taking an order from new to delivered, the Customer's notice, the Super Admin finding an order by number without contact details; with account switching | Passed in English, then in Kurdish and Arabic (right to left; no overflow or render error) |
+| `orders_restart_emulator_test.dart`: the server makes the order, the app never sees the answer; the app process is stopped; a new process restores the sign-in and the unanswered order, "Check status" finds the order, and exactly one exists | Passed (two launches, the first kept with `--no-uninstall`) |
+
+**Migrations and the database**
+
+| Check | Result |
+|---|---|
+| `sqlmigrate accounts 0010` | Only `BEGIN; COMMIT;` (no SQL) |
+| Disposable database with 26 orders, 97 events, 2 abandoned keys, 19 audit entries and 118 notices | `accounts` to 0009 and back, `orders` to 0002 (61 events and 2 abandoned keys set aside) and forward: row hashes of orders, items, events, abandoned keys, audit entries and notices identical |
+| Fresh verified backup of the real database restored into a throwaway database | `accounts` 0010 and `orders` 0003/0004 reversed and reapplied: audit entries and accounts identical, 48 migrations, no model changes pending |
+| Real database after the whole stage | 3 accounts, 3 audit entries, 48 migrations, 0 orders, 37 subcategories, no `orders_kept_*` tables |
+| Clean-up | All `dastkar_demo_*` databases dropped, port 8001 free, no files in the real media folders |
+
+**Not verified:** a physical phone, iOS, tablets, and the emulator at a small screen size.
+
+**Does Phase 8 meet its documented acceptance criteria?** Yes for what was in scope: a single-shop cart, delivery and pickup, cash on delivery and clearly labelled simulated payment, server-side totals and snapshots, reservations released and consumed once, expiry, Customer and Artisan order management with histories, administration, notices and the audit trail all work end to end in three languages. The open items are deployment (scheduling `expire_orders` every five minutes) and the decisions listed under limitations.

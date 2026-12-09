@@ -110,13 +110,28 @@ void main() {
     server.calls.clear();
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(server.calls, ['GET orders/?state=active']); // the list is read again
+    expect(server.calls, ['GET orders/7/']); // only that order is read again
   });
 
   testWidgets('opening My Orders marks only the Customer order updates as seen', (tester) async {
     final server = Server();
     await start(tester, server);
     expect(server.reads, ['scope=orders']);
+  });
+
+  testWidgets('back from an order keeps the list and drops an order that moved to the other tab', (tester) async {
+    final server = Server();
+    await start(tester, server);
+    await tapText(tester, 'Hawler Clay');
+    await tapText(tester, 'Cancel order');
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(FilledButton, 'Cancel order')));
+    await tester.pumpAndSettle();
+    server.calls.clear();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(server.calls, ['GET orders/7/']); // not the whole list again
+    expect(find.text('Hawler Clay'), findsNothing);
+    expect(find.text('No orders in progress'), findsOneWidget); // dropped without reloading the list
   });
 
   testWidgets('loading, error with retry, then empty', (tester) async {
