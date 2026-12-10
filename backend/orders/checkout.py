@@ -5,8 +5,9 @@ Artisan's accounts, the shop, the products, their categories and their subcatego
 ascending id). Every rule is read after the last lock: that is the serialisation point. A writer
 that changes any of these rows either committed before it (and is seen) or waits for the order.
 Accounts, categories and subcategories are locked FOR SHARE, so checkouts do not queue on them.
-Changing an existing order (cancel, pay, expire) locks the order and then its products; checkout
-never locks one. So expiry never runs inside a checkout: callers run `expire_overdue` first, each
+Changing an existing order (cancel, pay, expire) locks the order and then its products; a successful
+payment of a custom order instead takes, after the order, the accounts, shop, category and subcategory
+FOR SHARE (as confirming does) to confirm it. Checkout and conversion never lock an existing order. So expiry never runs inside a checkout: callers run `expire_overdue` first, each
 order in its own transaction.
 """
 
@@ -23,6 +24,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ErrorDetail, PermissionDenied, ValidationError
 
 from accounts.models import User
+from artisans.eligibility import publishing_eligibility
 from artisans.models import BusinessProfile, Notification, Product
 from artisans.products import public_products
 from artisans.shop import can_accept_orders
@@ -223,16 +225,46 @@ def pay(user, pk, outcome):
             if before == "paid" and wanted == "failed":
                 raise Conflict("This order is already paid.", code="invalid_transition")
             if before != wanted:
+                custom = custom_line(order) if wanted == "paid" else None
+                if custom:
+                    _check_custom_seller(order, custom)  # refuses before anything is written
                 order.payment_status = wanted
                 order.save(update_fields=["payment_status", "updated_at"])
                 record_event(
                     order, user, "pending", "pending", "payment_succeeded" if wanted == "paid" else "payment_declined",
                     before, wanted,
                 )
+                if custom:  # paid and confirmed in one transaction
+                    order.status = "confirmed"
+                    order.save(update_fields=["status", "updated_at"])
+                    record_event(order, None, "pending", "confirmed")
             return order
+        elif outcome == "success" and order.payment_status == "paid" and custom_line(order):
+            return order  # confirmed when it was paid: a repeat changes nothing
     if order.events.filter(to_status="cancelled", actor=None).exists():  # not by its text: the shop writes reasons
         raise Conflict("This order expired.", code="order_expired")
     raise Conflict("This order can no longer be paid.", code="invalid_transition")
+
+
+def custom_line(order):
+    """The custom line of an order made from a quotation, or None for an ordinary order."""
+    return next((i for i in order.items.all() if i.production_mode == "custom"), None)
+
+
+def _check_custom_seller(order, line):
+    """A custom order paid online is confirmed in the payment's transaction (Phase 9.5), so the shop must still
+    be allowed to sell what was agreed. After the order, the accounts, shop, category and subcategory are
+    locked FOR SHARE (the order the shop's confirmation uses) and the rules are read after them. If the shop
+    may not, the payment is refused (409 with the reason) and nothing is written: the order stays unpaid and
+    pending, with its deadline, retry and cancellation unchanged."""
+    owner, sub = order.shop.user_id, line.custom["subcategory"]
+    _share(User, {order.customer_id, owner})
+    _share(BusinessProfile, {order.shop_id})
+    _share(Category, set(Subcategory.objects.filter(pk=sub).values_list("category_id", flat=True)))
+    _share(Subcategory, {sub})
+    allowed = publishing_eligibility(User.objects.get(pk=owner), Subcategory.objects.filter(pk=sub).first())
+    if not allowed.eligible:
+        raise Conflict("This shop cannot take the order now.", code=allowed.reasons[0])
 
 
 def can_confirm(order):
@@ -312,6 +344,14 @@ def _quote(user, items, profile, fulfillment, address):
             lines.append((product, item.quantity))
     if problems:
         raise Blocked(problems)
+    snapshot, fee = delivery_terms(user, profile, fulfillment, address)
+    subtotal = sum(p.effective_price_iqd * q for p, q in lines)
+    return {"lines": lines, "address": snapshot, "subtotal": subtotal, "fee": fee, "total": subtotal + fee}
+
+
+def delivery_terms(user, profile, fulfillment, address):
+    """(address copy, fee) for delivery to one of the Customer's addresses or pickup, read now; raises
+    when the shop does not offer it. Shared by checkout and custom-order conversion."""
     if fulfillment == "delivery":
         if not profile.offers_delivery:
             fail("fulfillment", "delivery_unavailable", "This shop does not deliver.")
@@ -320,15 +360,34 @@ def _quote(user, items, profile, fulfillment, address):
         chosen = Address.objects.filter(pk=address, user=user).first()
         if chosen is None:  # another account's id looks like one that does not exist
             fail("address", "unknown_address", "Choose one of your addresses.")
-        snapshot, fee = {f: getattr(chosen, f) for f in ADDRESS_FIELDS}, profile.delivery_fee_iqd
-    else:
-        if not offers_pickup(profile):
-            fail("fulfillment", "pickup_unavailable", "This shop does not offer pickup.")
-        if address is not None:
-            fail("address", "not_allowed", "Pickup needs no address.")
-        snapshot, fee = {}, 0
-    subtotal = sum(p.effective_price_iqd * q for p, q in lines)
-    return {"lines": lines, "address": snapshot, "subtotal": subtotal, "fee": fee, "total": subtotal + fee}
+        return {f: getattr(chosen, f) for f in ADDRESS_FIELDS}, profile.delivery_fee_iqd
+    if not offers_pickup(profile):
+        fail("fulfillment", "pickup_unavailable", "This shop does not offer pickup.")
+    if address is not None:
+        fail("address", "not_allowed", "Pickup needs no address.")
+    return {}, 0
+
+
+def pickup_copy(profile, fulfillment):
+    """Where to collect, copied into a pickup order."""
+    if fulfillment != "pickup":
+        return {}
+    return {
+        "pickup_city": profile.city, "pickup_district": profile.district, "pickup_address": profile.address_detail,
+        "pickup_instructions": profile.pickup_instructions.strip(),
+    }  # fmt: skip
+
+
+def check_limits(user, payment_method):
+    """The caps on one Customer's orders in progress, ordinary and custom together. The caller holds the
+    Customer's cart lock, the one serialisation point, so two placements cannot pass a cap together."""
+    active = Order.objects.filter(customer=user).exclude(status__in=Order.TERMINAL)
+    if active.count() >= MAX_ACTIVE:
+        raise Conflict("Too many orders in progress.", code="order_limit")
+    if payment_method == "simulated" and active.filter(
+        payment_method="simulated", payment_status__in=UNPAID
+    ).count() >= MAX_UNPAID_SIMULATED:
+        raise Conflict("Too many unpaid orders.", code="unpaid_limit")
 
 
 def preview(user, fulfillment, address=None, payment_method="cod"):
@@ -382,13 +441,7 @@ def place(user, key, data):
     if AbandonedCheckout.objects.filter(user=user, key=key).exists():
         raise Conflict("This attempt was given up.", code="attempt_abandoned")
     items = _lines(user)
-    active = Order.objects.filter(customer=user).exclude(status__in=Order.TERMINAL)
-    if active.count() >= MAX_ACTIVE:
-        raise Conflict("Too many orders in progress.", code="order_limit")
-    if data["payment_method"] == "simulated" and active.filter(
-        payment_method="simulated", payment_status__in=UNPAID
-    ).count() >= MAX_UNPAID_SIMULATED:
-        raise Conflict("Too many unpaid orders.", code="unpaid_limit")
+    check_limits(user, data["payment_method"])
     shop_id = items[0].product.profile_id
     _share(User, {user.pk, BusinessProfile.objects.values_list("user_id", flat=True).get(pk=shop_id)})
     if not User.objects.filter(pk=user.pk, is_active=True, is_staff=False).exists():
@@ -400,17 +453,11 @@ def place(user, key, data):
     _share(Subcategory, subcategories)
     quote = _quote(user, items, profile, data["fulfillment"], data["address"])  # after the locks
     _check_reviewed(data, quote)
-    pickup = {}
-    if data["fulfillment"] == "pickup":
-        pickup = {
-            "pickup_city": profile.city, "pickup_district": profile.district, "pickup_address": profile.address_detail,
-            "pickup_instructions": profile.pickup_instructions.strip(),
-        }  # fmt: skip
     order = Order.objects.create(
         customer=user, shop=profile, shop_name=profile.business_name, shop_phone=profile.public_phone,
         payment_method=data["payment_method"], fulfillment=data["fulfillment"], subtotal_iqd=quote["subtotal"],
         delivery_fee_iqd=quote["fee"], total_iqd=quote["total"], idempotency_key=key, fingerprint=fingerprint,
-        **quote["address"], **pickup,
+        **quote["address"], **pickup_copy(profile, data["fulfillment"]),
     )  # fmt: skip
     for product, quantity in quote["lines"]:
         OrderItem.objects.create(
@@ -454,6 +501,17 @@ def _timeline(order):
     ]  # fmt: skip
 
 
+def items_data(order, pictures=True):
+    """The lines of any view of an order. A custom line has no product and carries `custom`, what was agreed;
+    `pictures` (reference picture ids, opened through the custom request) only for the Customer and the shop."""
+    return [
+        {"product": i.product_id, "title": i.title, "quantity": i.quantity, "unit_price_iqd": i.unit_price_iqd,
+         "line_total_iqd": i.line_total_iqd,
+         "custom": None if i.custom is None else {k: v for k, v in i.custom.items() if pictures or k != "images"}}
+        for i in order.items.all()
+    ]  # fmt: skip
+
+
 def order_data(order):
     """For the Customer who placed it. Lists prefetch `items` and `events`; then this queries nothing."""
     prefetch_related_objects([order], "items", "events")
@@ -467,10 +525,6 @@ def order_data(order):
         "expires_at": deadline(order), "cancel_reason": _cancel_reason(order),
         "shop": {"business_name": order.shop_name, "phone": order.shop_phone},
         "address": {f: getattr(order, f) for f in ADDRESS_FIELDS} if order.fulfillment == "delivery" else None,
-        "items": [
-            {"product": i.product_id, "title": i.title, "quantity": i.quantity, "unit_price_iqd": i.unit_price_iqd,
-             "line_total_iqd": i.line_total_iqd}
-            for i in order.items.all()
-        ],
+        "custom": custom_line(order) is not None, "items": items_data(order),
         "subtotal_iqd": order.subtotal_iqd, "delivery_fee_iqd": order.delivery_fee_iqd, "total_iqd": order.total_iqd,
     }  # fmt: skip

@@ -16,7 +16,9 @@ from accounts.permissions import IsCustomer
 from accounts.views import Pagination
 from artisans.shop import public_profiles
 from dastkar.images import reject
+from orders import checkout
 from orders.administration import EXPIRE_AT_MOST
+from orders.models import Order
 from orders.services import fail
 
 from . import images, services
@@ -39,7 +41,13 @@ def _by(request, actor_id):
 
 
 def customer_actions(r):
-    return ["decline_quote"] if r.status == "quoted" else []
+    return ["accept_quote", "decline_quote"] if r.status == "quoted" else []
+
+
+def _order(r):
+    """The order made from an accepted quotation (from the prefetched quotations: no query)."""
+    made = next((q.order_id for q in r.quotes.all() if q.order_id), None)
+    return {"id": made, "number": Order(pk=made).number} if made else None
 
 
 def request_data(r, http, actions=None):
@@ -58,7 +66,7 @@ def request_data(r, http, actions=None):
         "created_at": r.created_at, "submitted_at": r.submitted_at, "expires_at": r.expires_at,
         "decided_at": r.decided_at, "decline_reason": r.decline_reason,
         "can_edit": r.status == "draft", "can_withdraw": r.status in CustomRequest.OPEN,
-        "actions": customer_actions(r) if actions is None else actions,
+        "actions": customer_actions(r) if actions is None else actions, "order": _order(r),
         "images": [{"id": i.pk, "position": i.position, "url": http.build_absolute_uri(f"{base}{i.pk}/")} for i in r.images.all()],
         "quotes": [
             {"id": q.pk, "revision": q.revision, "status": q.status, "unit_price_iqd": q.unit_price_iqd, "quantity": q.quantity,
@@ -158,6 +166,21 @@ class DeclineQuoteView(Mine):
         _only(http.data, ["note"])
         services.decline_quote(http.user, pk, quote_id, http.data.get("note", ""))
         return self.one(http, pk)
+
+
+class AcceptPreviewView(Mine):
+    """What accepting this quotation would make now: `{fulfillment, address?, payment_method}`. Reads only."""
+
+    def post(self, http, pk, quote_id):
+        return Response(services.accept_preview(http.user, pk, quote_id, http.data))
+
+
+class AcceptView(Mine):
+    """Accepts with what the Customer reviewed; `201` with the order, `200` with the first order on a repeat."""
+
+    def post(self, http, pk, quote_id):
+        order, created = services.accept_quote(http.user, pk, quote_id, http.data)
+        return Response(checkout.order_data(order), status=201 if created else 200)
 
 
 class ImageUploadView(Mine):

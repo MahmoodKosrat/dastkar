@@ -1227,17 +1227,52 @@ class Address {
 
 class OrderLine {
   OrderLine.fromJson(Map<String, dynamic> json)
-    : product = json['product'] as int,
+    : product = json['product'] as int?,
       title = json['title'] as String,
       quantity = json['quantity'] as int,
       unitPrice = json['unit_price_iqd'] as int,
-      lineTotal = json['line_total_iqd'] as int;
+      lineTotal = json['line_total_iqd'] as int,
+      custom = json['custom'] == null ? null : AgreedTerms.fromJson(json['custom'] as Map<String, dynamic>);
 
-  final int product;
+  /// Null on the line of a custom order, which has no catalog product.
+  final int? product;
   final String title;
   final int quantity;
   final int unitPrice;
   final int lineTotal;
+  final AgreedTerms? custom;
+}
+
+/// What was agreed for a custom order: the request as submitted and the accepted quotation, copied
+/// when it was accepted. [images] are reference picture ids (none in the administration's view).
+class AgreedTerms {
+  AgreedTerms.fromJson(Map<String, dynamic> json)
+    : request = json['request'] as int,
+      requestNumber = json['request_number'] as String,
+      revision = json['revision'] as int,
+      description = json['description'] as String,
+      instructions = json['instructions'] as String? ?? '',
+      budget = json['budget_iqd'] as int?,
+      preferredDate = json['preferred_date'] as String?,
+      inspiration = (json['inspiration'] as Map<String, dynamic>?)?['title'] as String?,
+      completionDays = json['completion_days'] as int,
+      terms = json['terms'] as String? ?? '',
+      images = [for (final i in json['images'] as List<dynamic>? ?? const []) i as int];
+
+  final int request;
+  final String requestNumber;
+  final int revision;
+  final String description;
+  final String instructions;
+  final int? budget;
+  final String? preferredDate;
+  final String? inspiration;
+  final int completionDays;
+  final String terms;
+  final List<int> images;
+
+  /// The protected address of one reference picture; only the Customer and the shop may open it.
+  String imageUrl(String apiBase, int image) => '$apiBase/custom/requests/$request/images/$image/';
 }
 
 /// One entry of an order's timeline; [by] is customer, shop or system.
@@ -1283,6 +1318,8 @@ class OrderSummary {
       area = _place(json['area'], const ['city', 'district']),
       actions = [for (final a in json['actions'] as List<dynamic>? ?? const []) a as String],
       pickup = json['fulfillment'] == 'pickup',
+      custom = json['custom'] == true,
+      startsAs = json['starts_as'] as String?,
       items = [for (final i in json['items'] as List<dynamic>) OrderLine.fromJson(i as Map<String, dynamic>)],
       subtotal = json['subtotal_iqd'] as int,
       deliveryFee = json['delivery_fee_iqd'] as int,
@@ -1318,6 +1355,12 @@ class OrderSummary {
   final List<String> area;
   final List<String> actions;
   final bool pickup;
+
+  /// Made from an accepted custom quotation: one line, no catalog product.
+  final bool custom;
+
+  /// Only in the review of an acceptance: `confirmed` (cash) or `pending` (until paid).
+  final String? startsAs;
   final List<OrderLine> items;
   final int subtotal;
   final int deliveryFee;
@@ -1404,6 +1447,8 @@ class CustomRequestData {
       canEdit = json['can_edit'] as bool,
       canWithdraw = json['can_withdraw'] as bool,
       actions = [for (final a in json['actions'] as List<dynamic>? ?? const []) a as String],
+      orderId = (json['order'] as Map<String, dynamic>?)?['id'] as int?,
+      orderNumber = (json['order'] as Map<String, dynamic>?)?['number'] as String?,
       expectedRevision = json['expected_revision'] as int? ?? 0,
       versionsLeft = json['versions_left'] as int? ?? 0,
       defaultValidDays = (json['rules'] as Map<String, dynamic>?)?['default_valid_days'] as int? ?? 3,
@@ -1438,9 +1483,13 @@ class CustomRequestData {
   final bool canEdit;
   final bool canWithdraw;
 
-  /// What the server would accept now: `decline_quote` for the Customer; `quote`, `withdraw_quote`
+  /// What the server would accept now: `accept_quote` and `decline_quote` for the Customer; `quote`, `withdraw_quote`
   /// and `decline` for the shop.
   final List<String> actions;
+
+  /// The order made from the accepted quotation, once there is one.
+  final int? orderId;
+  final String? orderNumber;
 
   /// The shop's view only: versions sent so far (sent back with a new one) and the rules of the form.
   final int expectedRevision;

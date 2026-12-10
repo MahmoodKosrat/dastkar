@@ -18,6 +18,8 @@ from artisans.tests import picture, upload
 from catalog import services as catalog
 from catalog.models import Category, Subcategory
 
+from orders.models import Order
+
 from . import images, services
 from .models import CustomRequest, Quote, RequestImage
 from .tests import QUOTE
@@ -150,6 +152,153 @@ class TransitionTests(RaceCase):
         self.assertConsistent()
 
 
+PICKUP = {"fulfillment": "pickup", "address": None, "payment_method": "cod", "unit_price_iqd": 25000, "quantity": 2,
+          "delivery_fee_iqd": 0, "total_iqd": 50000}  # fmt: skip
+
+
+class ConversionRaceTests(RaceCase):
+    """Accepting a quotation against everything that can change it at the same moment."""
+
+    def setUp(self):
+        super().setUp()
+        BusinessProfile.objects.filter(pk=self.shop.pk).update(offers_pickup=True, pickup_instructions="Ring")
+
+    def accept(self, user, request, quote, **changes):
+        return lambda: services.accept_quote(user, request.pk, quote.pk, {**PICKUP, **changes})
+
+    def assertOneOutcome(self, request, results, codes):
+        """Either the order was made (and the other change refused or harmless) or the other change won."""
+        self.assertConsistent()
+        request = CustomRequest.objects.get(pk=request.pk)
+        made = Order.objects.filter(idempotency_key__startswith="custom:", customer=request.customer)
+        self.assertEqual(made.count(), 1 if request.status == "ordered" else 0, results)
+        self.assertLessEqual(len(self.failures(results)), 1, results)
+        for failure in self.failures(results):
+            self.assertTrue(any(code in str(failure.get_codes()) for code in codes), failure.get_codes())
+
+    def test_a_double_tap_makes_one_order(self):
+        me = account("customer")
+        request, quote = self.quoted(me)
+        results = self.run_threads(*[self.accept(me, request, quote) for _ in range(4)])
+        self.assertEqual(sorted(created for _, created in results), [False, False, False, True], results)
+        self.assertEqual(len({order.pk for order, _ in results}), 1)
+        self.assertEqual(Order.objects.count(), 1)
+
+    def test_two_devices_with_different_choices_make_one_order(self):
+        me = account("customer")
+        request, quote = self.quoted(me)
+        results = self.run_threads(self.accept(me, request, quote), self.accept(me, request, quote, payment_method="simulated"))
+        self.assertEqual(Order.objects.count(), 1, results)
+        self.assertTrue(all("idempotency_conflict" in str(e.get_codes()) for e in self.failures(results)), results)
+
+    def test_against_everything_that_changes_the_quotation(self):
+        for name, other, codes in (
+            ("revision", lambda r, q, me: services.offer_quote(self.user, r.pk, QUOTE, 1), ["quote_changed", "request_ordered"]),
+            ("withdrawal", lambda r, q, me: services.withdraw_quote(self.user, r.pk, q.pk), ["quote_withdrawn", "request_ordered"]),
+            ("customer", lambda r, q, me: services.withdraw(me, r.pk), ["request_withdrawn", "request_ordered"]),
+            ("decline", lambda r, q, me: services.decline_request(self.user, r.pk, "No"), ["request_declined", "request_ordered"]),
+            ("expiry", lambda r, q, me: services.expire_overdue(now=r.expires_at + timedelta(seconds=1)), ["request_expired"]),
+        ):  # fmt: skip
+            for _ in range(2):
+                me = account("customer")
+                request, quote = self.quoted(me)
+                results = self.run_threads(self.accept(me, request, quote), lambda: other(request, quote, me))
+                self.assertOneOutcome(request, results, codes)
+
+    def test_against_a_restriction_or_a_suspension(self):
+        boss = User.objects.get(pk=self.boss.pk)
+        for writer, code in (
+            (lambda: artisan_services.set_restriction(boss, self.shop.pk, "x"), "selling_restricted"),
+            (lambda: accounts.change_account(boss, self.user.pk, AuditLog.Action.ACCOUNT_UPDATED, {"status": "suspended"}), "inactive_account"),
+        ):  # fmt: skip
+            me = account("customer")
+            request, quote = self.quoted(me)
+            results = self.run_threads(self.accept(me, request, quote), writer)
+            self.assertOneOutcome(request, results, [code])
+            BusinessProfile.objects.filter(pk=self.shop.pk).update(restricted_at=None, restriction_reason="")
+            User.objects.filter(pk=self.user.pk).update(is_active=True, suspended_at=None)
+
+    def test_ordinary_checkout_and_acceptance_share_the_cap(self):
+        from unittest import mock
+
+        from django.utils import timezone
+
+        from artisans.models import Product, ProductImage
+        from orders import checkout
+        from orders import services as cart
+
+        product = Product.objects.create(
+            profile=self.shop, subcategory=self.sub, title="T", description="D", price_iqd=100, stock_quantity=5,
+            status="published", published_at=timezone.now(),
+        )  # fmt: skip
+        ProductImage.objects.create(product=product, image="x.jpg", is_cover=True)
+        body = {"fulfillment": "pickup", "address": None, "payment_method": "cod", "delivery_fee_iqd": 0, "total_iqd": 100,
+                "items": [{"product": product.pk, "quantity": 1, "unit_price_iqd": 100}]}  # fmt: skip
+        for _ in range(3):
+            me = account("customer")
+            request, quote = self.quoted(me)
+            cart.add_item(me, product.pk, 1)
+            with mock.patch.object(checkout, "MAX_ACTIVE", 1):
+                results = self.run_threads(self.accept(me, request, quote), lambda: checkout.place(me, "key-0000000000000001", body))
+            self.assertEqual(Order.objects.filter(customer=me).count(), 1, results)
+            self.assertEqual([str(f.get_codes()) for f in self.failures(results)], ["order_limit"])
+
+
+class ConversionMigrationTests(RaceCase):
+    def test_reversing_the_conversion_migrations_keeps_every_order(self):
+        """orders 0005 and customorders 0002 set aside the custom lines and the quotation links, and bring them back."""
+        from django.db.migrations.executor import MigrationExecutor
+        from django.utils import timezone
+
+        from artisans.models import Product, ProductImage
+        from orders import checkout
+        from orders import services as cart
+        from orders.models import OrderItem
+
+        BusinessProfile.objects.filter(pk=self.shop.pk).update(offers_pickup=True, pickup_instructions="Ring")
+        product = Product.objects.create(
+            profile=self.shop, subcategory=self.sub, title="T", description="D", price_iqd=100, stock_quantity=5,
+            status="published", published_at=timezone.now(),
+        )  # fmt: skip
+        ProductImage.objects.create(product=product, image="x.jpg", is_cover=True)
+        me = account("customer")
+        cart.add_item(me, product.pk, 1)
+        checkout.place(me, "key-0000000000000001", {
+            "fulfillment": "pickup", "address": None, "payment_method": "cod", "delivery_fee_iqd": 0, "total_iqd": 100,
+            "items": [{"product": product.pk, "quantity": 1, "unit_price_iqd": 100}],
+        })  # fmt: skip
+        request, quote = self.quoted(me)
+        services.accept_quote(me, request.pk, quote.pk, PICKUP)
+        items = list(OrderItem.objects.order_by("id").values())
+        quotes = list(Quote.objects.order_by("id").values())
+        orders = list(Order.objects.order_by("id").values("id", "status", "total_iqd"))
+
+        def migrate(*target):
+            executor = MigrationExecutor(connection)
+            executor.migrate(list(target) or executor.loader.graph.leaf_nodes())
+
+        self.addCleanup(migrate)
+        for _ in range(2):
+            migrate(("orders", "0004_keep_history_on_reversal"))
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT product_id FROM orders_orderitem ORDER BY id")
+                self.assertEqual(cursor.fetchall(), [(product.pk,)])  # the ordinary line is untouched
+                cursor.execute("SELECT count(*) FROM orders_kept_custom_item")
+                self.assertEqual(cursor.fetchone(), (1,))
+                cursor.execute("SELECT quote_id, order_id FROM customorders_kept_quote_order")
+                self.assertEqual(cursor.fetchall(), [(quote.pk, quotes[0]["order_id"])])
+                cursor.execute("SELECT id, status, total_iqd FROM orders_order ORDER BY id")
+                self.assertEqual(cursor.fetchall(), [tuple(o.values()) for o in orders])  # no order is lost
+            migrate()
+            self.assertEqual(list(OrderItem.objects.order_by("id").values()), items)
+            self.assertEqual(list(Quote.objects.order_by("id").values()), quotes)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT to_regclass('orders_kept_custom_item'), to_regclass('customorders_kept_quote_order')")
+                self.assertEqual(cursor.fetchone(), (None, None))
+        with self.assertRaisesRegex(Exception, "closed quotation"):  # the guard is on again
+            Quote.objects.filter(pk=quote.pk).update(order=None)
+
+
 class LockOrderTests(RaceCase):
     """A submission is held open; every writer of a row it read must wait for it, then finish.
     A deadlock would end in a timeout or an error, not in two finished transactions."""
@@ -232,6 +381,16 @@ class LockOrderTests(RaceCase):
             self.assertNotIsInstance(second, Exception, (name, second))
             self.tearDownRules()
 
+    def test_an_acceptance_makes_every_rule_writer_wait(self):
+        BusinessProfile.objects.filter(pk=self.shop.pk).update(offers_pickup=True, pickup_instructions="Ring")
+        for name, writer in self.writers().items():
+            me = account("customer")
+            request, quote = self.quoted(me)
+            first, second = self.hold(lambda: services.accept_quote(me, request.pk, quote.pk, PICKUP)[0], writer)
+            self.assertEqual(first.status, "confirmed", (name, first))
+            self.assertNotIsInstance(second, Exception, (name, second))
+            self.tearDownRules()
+
     def test_a_writer_first_stops_a_later_submission(self):
         boss = User.objects.get(pk=self.boss.pk)
         me = account("customer")
@@ -241,3 +400,122 @@ class LockOrderTests(RaceCase):
             services.submit(me, draft.pk)
         self.assertIn("selling_restricted", str(caught.exception.get_codes()))
         self.assertEqual(CustomRequest.objects.get(pk=draft.pk).status, "draft")
+
+
+class PaymentRaceTests(RaceCase):
+    """Deterministic: `hold` keeps the first transaction open until the second is seen waiting on a lock."""
+
+    hold = LockOrderTests.hold
+
+    def setUp(self):
+        super().setUp()
+        BusinessProfile.objects.filter(pk=self.shop.pk).update(offers_pickup=True, pickup_instructions="Ring")
+
+    def unpaid(self):
+        """A simulated custom order, pending and unpaid, and its Customer."""
+        me = account("customer")
+        request, quote = self.quoted(me)
+        order, _ = services.accept_quote(me, request.pk, quote.pk, {**PICKUP, "payment_method": "simulated"})
+        return me, order
+
+    def state(self, order):
+        from orders.models import OrderEvent
+
+        o = Order.objects.get(pk=order.pk)
+        return o.status, o.payment_status, OrderEvent.objects.filter(order=o).count()
+
+    def writers(self):
+        boss, action = User.objects.get(pk=self.boss.pk), AuditLog.Action.ACCOUNT_UPDATED
+        return {
+            "selling_restricted": lambda: artisan_services.set_restriction(boss, self.shop.pk, "x"),
+            "inactive_account": lambda: accounts.change_account(boss, self.user.pk, action, {"status": "suspended"}),
+            "not_artisan": lambda: accounts.change_account(boss, self.user.pk, action, {"is_artisan": False}),
+        }
+
+    def restore(self):
+        BusinessProfile.objects.filter(pk=self.shop.pk).update(restricted_at=None, restriction_reason="")
+        User.objects.filter(pk=self.user.pk).update(is_active=True, is_artisan=True, suspended_at=None)
+
+    def test_a_payment_first_confirms_and_the_writer_waits(self):
+        from orders import checkout
+
+        for name, writer in self.writers().items():
+            me, order = self.unpaid()
+            paid, written = self.hold(lambda: checkout.pay(me, order.pk, "success"), writer)
+            self.assertNotIsInstance(written, Exception, (name, written))
+            self.assertEqual(self.state(order), ("confirmed", "paid", 3), name)  # placed, paid, confirmed together
+            self.restore()
+
+    def test_a_writer_first_makes_the_payment_wait_then_refuses_it(self):
+        from orders import checkout
+
+        for name, writer in self.writers().items():
+            me, order = self.unpaid()
+            _, refused = self.hold(writer, lambda: checkout.pay(me, order.pk, "success"))
+            self.assertIn(name, str(getattr(refused, "get_codes", lambda: refused)()), name)
+            self.assertEqual(self.state(order), ("pending", "unpaid", 1), name)  # never newly paid, still pending
+            self.restore()
+            self.assertEqual(checkout.pay(me, order.pk, "success").status, "confirmed")  # a later retry may pay
+
+    def test_payment_against_the_shops_rejection(self):
+        from orders import checkout, fulfillment
+
+        me, order = self.unpaid()
+        paid, rejected = self.hold(lambda: checkout.pay(me, order.pk, "success"), lambda: fulfillment.act(self.user, order.pk, "reject", "No"))
+        self.assertIn("invalid_transition", str(rejected.get_codes()))
+        self.assertEqual(self.state(order)[:2], ("confirmed", "paid"))
+        me, order = self.unpaid()
+        _, refused = self.hold(lambda: fulfillment.act(self.user, order.pk, "reject", "No"), lambda: checkout.pay(me, order.pk, "success"))
+        self.assertIn("invalid_transition", str(refused.get_codes()))
+        self.assertEqual(self.state(order)[:2], ("rejected", "voided"))
+
+
+class BoundaryTests(RaceCase):
+    """The clock is set exactly at a deadline, and a microsecond before it, for both racing callers."""
+
+    def setUp(self):
+        super().setUp()
+        BusinessProfile.objects.filter(pk=self.shop.pk).update(offers_pickup=True, pickup_instructions="Ring")
+
+    def at(self, moment):
+        from unittest import mock
+
+        return mock.patch("django.utils.timezone.now", return_value=moment)
+
+    def test_payment_at_its_deadline(self):
+        from orders import checkout
+
+        for shift, outcome in ((timedelta(microseconds=-1), ("confirmed", "paid")), (timedelta(0), ("cancelled", "voided"))):
+            me = account("customer")
+            request, quote = self.quoted(me)
+            order, _ = services.accept_quote(me, request.pk, quote.pk, {**PICKUP, "payment_method": "simulated"})
+            due = checkout.deadline(Order.objects.get(pk=order.pk))
+            with self.at(due + shift):
+                results = self.run_threads(lambda: checkout.pay(me, order.pk, "success"), lambda: checkout.expire_overdue())
+            o = Order.objects.get(pk=order.pk)
+            self.assertEqual((o.status, o.payment_status), outcome, results)
+            if shift:
+                self.assertIn(0, results)  # nothing was due
+                self.assertFalse(self.failures(results), results)
+            else:
+                self.assertEqual([str(f.get_codes()) for f in self.failures(results)], ["order_expired"])
+
+    def test_acceptance_at_the_quotations_and_the_requests_deadline(self):
+        for field, code in (("valid_until", "quote_expired"), ("expires_at", "request_expired")):
+            for shift in (timedelta(microseconds=-1), timedelta(0)):
+                me = account("customer")
+                request = self.submitted(me)
+                # the request's own deadline: a quotation valid as long as the request (clamped); else 3 days
+                quote = services.offer_quote(self.user, request.pk, {**QUOTE, "valid_days": 14 if field == "expires_at" else 3}, 0)
+                deadline = getattr(quote if field == "valid_until" else CustomRequest.objects.get(pk=request.pk), field)
+                with self.at(deadline + shift):
+                    results = self.run_threads(
+                        lambda: services.accept_quote(me, request.pk, quote.pk, PICKUP), lambda: services.expire_overdue()
+                    )
+                made = Order.objects.filter(customer=me).count()
+                if shift:
+                    self.assertEqual((made, CustomRequest.objects.get(pk=request.pk).status), (1, "ordered"), results)
+                else:
+                    self.assertEqual(made, 0, results)
+                    self.assertEqual([str(f.get_codes()) for f in self.failures(results)], [code])
+                self.assertConsistent()

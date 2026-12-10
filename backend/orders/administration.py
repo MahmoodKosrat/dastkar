@@ -73,11 +73,7 @@ def order_data(order):
         "shop": {"id": order.shop_id, "business_name": order.shop_name},
         "customer_name": order.customer.full_name,
         "area": {"city": order.city, "district": order.district} if delivery else None,
-        "items": [
-            {"product": i.product_id, "title": i.title, "quantity": i.quantity, "unit_price_iqd": i.unit_price_iqd,
-             "line_total_iqd": i.line_total_iqd}
-            for i in order.items.all()
-        ],
+        "custom": checkout.custom_line(order) is not None, "items": checkout.items_data(order, pictures=False),
         "subtotal_iqd": order.subtotal_iqd, "delivery_fee_iqd": order.delivery_fee_iqd, "total_iqd": order.total_iqd,
         "timeline": checkout._timeline(order),
         "stuck": bool(why), "stuck_reason": why,

@@ -3,7 +3,8 @@ database. Usage (from backend/, with the same environment as `scripts/demo-env.s
 custom_e2e.py <file containing the Super Admin password>
 
 Stage 9.4 added the shop's side: the same run quotes, revises, withdraws and declines through the shop's
-API. Time is moved only inside this process. Refuses anything but dastkar_demo_*."""
+API. Stage 9.5 turns quotations into orders (cash and simulated) and takes them through fulfilment,
+payment and cancellation. Time is moved only inside this process. Refuses anything but dastkar_demo_*."""
 
 import io
 import json
@@ -216,6 +217,64 @@ row = CustomRequest.objects.get(pk=late)
 check("a due deadline expires the request", services.lapse(late, now=row.expires_at + timedelta(seconds=1)), True)
 check("both sides are told once", (list(Notification.objects.filter(user_id=buyer_id, kind="custom_expired").values_list("message", flat=True)), kinds(maker_id)[-1]), ([row.number], "shop_custom_expired"))
 check("it shows as expired", call("GET", f"custom/requests/{late}/", None, buyer)[1]["status"], "expired")
+
+# --- Stage 9.5: a quotation becomes an order, with no stock and no catalog product
+from artisans.models import Product  # noqa: E402
+
+call("PATCH", "artisans/shop/", {"offers_delivery": True, "delivery_fee_iqd": 2500, "offers_pickup": True, "pickup_instructions": "Ring twice"}, maker)
+home = call("POST", "addresses/", {"recipient_name": "Buyer", "phone": f"07506{STAMP[-6:]}", "city": "Erbil", "district": "Ankawa", "details": "House 4"}, buyer)[1]["id"]
+check("an ordinary cart line waits", call("POST", "cart/items/", {"product": pid}, buyer)[0], 200)
+
+
+def quoted_request():
+    r = call("POST", "custom/requests/", FORM, buyer)[1]["id"]
+    call("POST", f"custom/requests/{r}/submit/", {}, buyer)
+    return r, call("POST", f"{SHOP}{r}/quote/", {**QUOTE, "expected_revision": 0}, maker)[1]["quotes"][0]["id"]
+
+
+deal, offer = quoted_request()
+ACCEPT = f"custom/requests/{deal}/quotes/{offer}/accept/"
+choice = {"fulfillment": "delivery", "address": home, "payment_method": "cod"}
+check("the Customer may accept", call("GET", f"custom/requests/{deal}/", None, buyer)[1]["actions"], ["accept_quote", "decline_quote"])
+s, review = call("POST", ACCEPT + "preview/", choice, buyer)
+check("the review: the agreed price and the shop's fee", (s, review["subtotal_iqd"], review["delivery_fee_iqd"], review["total_iqd"], review["starts_as"]), (200, 50000, 2500, 52500, "confirmed"))
+body = {**choice, "unit_price_iqd": 25000, "quantity": 2, "delivery_fee_iqd": 2500, "total_iqd": 52500}
+check("another account cannot accept", call("POST", ACCEPT, body, stranger)[0], 404)
+check("a forged price is refused", code(call("POST", ACCEPT, {**body, "unit_price_iqd": 1}, buyer)[1])[0], "quote_changed")
+check("a forged fee is refused", code(call("POST", ACCEPT, {**body, "delivery_fee_iqd": 0, "total_iqd": 50000}, buyer)[1])[0], "price_changed")
+check("a status cannot be sent", code(call("POST", ACCEPT, {**body, "status": "delivered"}, buyer)[1])[1].get("status"), ["unknown_field"])
+s, order = call("POST", ACCEPT, body, buyer)
+check("cash: the order starts confirmed", (s, order["status"], order["payment_status"], order["custom"], order["can_cancel"]), (201, "confirmed", "unpaid", True, False))
+check("its line has no product and carries the agreement", (order["items"][0]["product"], order["items"][0]["custom"]["terms"], order["items"][0]["custom"]["revision"]), (None, "Paint included", 1))
+check("a repeat returns the same order", (lambda r: (r[0], r[1]["id"]))(call("POST", ACCEPT, body, buyer)), (200, order["id"]))
+check("other choices conflict", code(call("POST", ACCEPT, {**body, "payment_method": "simulated"}, buyer)[1])[0], "idempotency_conflict")
+d = call("GET", f"custom/requests/{deal}/", None, buyer)[1]
+check("the request names its order", (d["status"], d["order"], d["actions"], d["quotes"][0]["status"]), ("ordered", {"id": order["id"], "number": order["number"]}, [], "accepted"))
+check("the cart is untouched", [i["product_id"] for i in call("GET", "cart/", None, buyer)[1]["items"]], [pid])
+check("the shop is told once", list(Notification.objects.filter(user_id=maker_id, message=order["number"]).values_list("kind", flat=True)), ["shop_order_placed"])
+check("the shop cannot revise it", code(call("POST", f"{SHOP}{deal}/quote/", {**QUOTE, "expected_revision": 1}, maker)[1])[0], "request_ordered")
+check("the Customer cannot cancel a confirmed order", code(call("POST", f"orders/{order['id']}/cancel/", {}, buyer)[1])[0], "invalid_transition")
+shop_view = call("GET", f"artisans/orders/{order['id']}/", None, maker)[1]
+check("the shop sees the custom order with its pictures", (shop_view["custom"], shop_view["actions"], len(shop_view["items"][0]["custom"]["images"])), (True, ["prepare", "cancel"], 0))
+for step in ("prepare", "dispatch", "complete"):
+    s, shop_view = call("POST", f"artisans/orders/{order['id']}/{step}/", {}, maker)
+check("fulfilled and settled in cash", (s, shop_view["status"], shop_view["payment_status"]), (200, "delivered", "paid"))
+check("no stock moved", Product.objects.values_list("stock_quantity", "reserved_quantity").get(pk=pid), (3, 0))
+admin_view = call("GET", f"admin/orders/{order['id']}/", None, root)[1]
+check("the Super Admin sees it without pictures", (admin_view["custom"], "images" in admin_view["items"][0]["custom"]), (True, False))
+
+deal2, offer2 = quoted_request()
+ACCEPT2 = f"custom/requests/{deal2}/quotes/{offer2}/accept/"
+s, order2 = call("POST", ACCEPT2, {"fulfillment": "pickup", "address": None, "payment_method": "simulated", "unit_price_iqd": 25000, "quantity": 2,
+                                   "delivery_fee_iqd": 0, "total_iqd": 50000}, buyer)  # fmt: skip
+check("simulated: pending until paid", (s, order2["status"], order2["payment_status"], order2["can_pay"]), (201, "pending", "unpaid", True))
+check("a decline keeps it pending", call("POST", f"orders/{order2['id']}/pay/", {"outcome": "decline"}, buyer)[1]["payment_status"], "failed")
+s, order2 = call("POST", f"orders/{order2['id']}/pay/", {"outcome": "success"}, buyer)
+check("a successful retry confirms it by itself", (order2["status"], order2["payment_status"], order2["timeline"][-1]["by"]), ("confirmed", "paid", "system"))
+s, order2 = call("POST", f"artisans/orders/{order2['id']}/cancel/", {"reason": "Kiln broke"}, maker)
+check("the shop's cancellation refunds", (order2["status"], order2["payment_status"]), ("cancelled", "refunded"))
+check("the request stays ordered", call("GET", f"custom/requests/{deal2}/", None, buyer)[1]["status"], "ordered")
+check("no stock moved at all", Product.objects.values_list("stock_quantity", "reserved_quantity").get(pk=pid), (3, 0))
 
 check("the real media folders were not touched", [files(f) for f in REAL], real_before)
 print(f"\n{passed} passed, {failed} failed")

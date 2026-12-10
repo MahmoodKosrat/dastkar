@@ -158,7 +158,7 @@ class CustomerDeclineTests(ShopCase):
         r = self.quote(rid).json()
         quote = r["quotes"][0]["id"]
         mine = self.call("get", f"{API}{rid}/", self.me).json()
-        self.assertEqual(mine["actions"], ["decline_quote"])
+        self.assertEqual(mine["actions"], ["accept_quote", "decline_quote"])
         r = self.call("post", f"{API}{rid}/quotes/{quote}/decline/", self.me, {"note": "A little lower, please"})
         self.assertEqual((r.status_code, r.json()["status"], r.json()["quotes"][0]["status"], r.json()["actions"]), (200, "submitted", "declined", []))
         self.assertEqual(r.json()["timeline"][-2]["note"], "A little lower, please")

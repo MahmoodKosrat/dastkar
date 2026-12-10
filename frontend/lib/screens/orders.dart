@@ -60,6 +60,9 @@ String _closed(BuildContext context, String status, String by, String reason, bo
   return context.tr(_cancelled(reason));
 }
 
+const _sellerCodes = {'selling_restricted', 'inactive_account', 'not_artisan', 'no_business_profile', 'specialty_not_approved',
+  'specialty_unavailable', 'no_available_specialty'};
+
 T _actionLabel(String action, bool pickup) => switch (action) {
   'confirm' => T.ordConfirm,
   'reject' => T.ordReject,
@@ -287,6 +290,7 @@ class OrderCard extends StatelessWidget {
                 ],
               ),
               if (artisan && order.shopName.isNotEmpty) Text(order.shopName, style: styles.bodySmall),
+              if (order.custom) const CustomOrderLabel(),
               Text(context.tr(orderStatus(order.status)), style: styles.titleSmall?.copyWith(color: Palette.primary)),
               if (artisan || order.canPay) Text(context.tr(orderPayment(order.paymentStatus, order.simulated))),
               Row(
@@ -302,6 +306,47 @@ class OrderCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Marks an order made from a custom quotation, everywhere an order is listed or shown.
+class CustomOrderLabel extends StatelessWidget {
+  const CustomOrderLabel({super.key});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    spacing: 6,
+    children: [
+      const Icon(Icons.brush_outlined, size: 16, color: Palette.primary),
+      Flexible(
+        child: Text(context.tr(T.ordCustom), style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Palette.primary)),
+      ),
+    ],
+  );
+}
+
+/// What was agreed for a custom order. Reference pictures are shown only when the view carries them (the
+/// Customer's and the shop's); they load through the protected request picture address.
+Widget agreedTerms(BuildContext context, AgreedTerms terms, ApiClient api) {
+  final styles = Theme.of(context).textTheme;
+  return Section(
+    title: context.tr(T.ordAgreed, terms.requestNumber),
+    children: [
+      Text(terms.description),
+      if (terms.instructions.isNotEmpty) Text('${context.tr(T.crInstructions)}: ${terms.instructions}'),
+      if (terms.budget != null) Text('${context.tr(T.crBudget)}: ${iqd(context, terms.budget!)}'),
+      if (terms.preferredDate != null) Text('${context.tr(T.crDate)}: ${ltr(terms.preferredDate!)}'),
+      if (terms.inspiration != null) Text(context.tr(T.crInspiration, terms.inspiration)),
+      Text(context.tr(T.crVersion, terms.revision), style: styles.titleSmall),
+      Text(context.tr(T.crDays, terms.completionDays)),
+      if (terms.terms.isNotEmpty) Text(terms.terms),
+      if (terms.images.isNotEmpty)
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [for (final i in terms.images) PrivateImage(terms.imageUrl(apiBaseUrl, i), api: api, size: 96)],
+        ),
+    ],
+  );
 }
 
 /// One order. Right after checkout [placed] is the server's answer; otherwise it is loaded.
@@ -403,6 +448,8 @@ class _OrderScreenState extends State<OrderScreen> {
         order = await _fetch();
         if (error.status == 409) {
           message = switch (error.code) {
+            // a custom order's payment refused because the shop may no longer sell what was agreed
+            _ when !_shopSide && _sellerCodes.contains(error.code) => T.caShopCannot,
             'selling_restricted' => T.ordRestricted,
             'invalid_transition' when _shopSide => T.ordChanged,
             _ => null, // the order itself explains it
@@ -515,6 +562,7 @@ class _OrderScreenState extends State<OrderScreen> {
       else if (widget.placed != null)
         Notice.success(context.tr(T.coPlaced)),
       Text(ltr(order.number!), style: styles.headlineSmall, textAlign: TextAlign.center),
+      if (order.custom) const Center(child: CustomOrderLabel()),
       if (order.createdAt != null) Text(_when(order.createdAt!), textAlign: TextAlign.center),
       Text(context.tr(orderStatus(order.status)), style: styles.titleMedium, textAlign: TextAlign.center),
       Text(context.tr(orderPayment(order.paymentStatus, order.simulated)), style: styles.titleMedium, textAlign: TextAlign.center),
@@ -536,6 +584,8 @@ class _OrderScreenState extends State<OrderScreen> {
         Notice(context.tr(T.ordRestricted), tone: Tone.saffron),
       if (_message != null) Notice.error(context.tr(_message!)),
       OrderTotals(order, simulated: order.simulated),
+      for (final line in order.items)
+        if (line.custom != null) agreedTerms(context, line.custom!, session.api),
       if (place.isNotEmpty || order.shopPhone != null || widget.admin)
         Section(
           children: [
@@ -589,7 +639,8 @@ class _OrderScreenState extends State<OrderScreen> {
   }
 
   String _event(BuildContext context, OrderEventRow e) {
-    if (e.fromStatus.isEmpty) return context.tr(T.ordPlacedEvent);
+    if (e.fromStatus.isEmpty) return context.tr(e.status == 'confirmed' ? T.ordPlacedConfirmedEvent : T.ordPlacedEvent);
+    if (e.status == 'confirmed' && e.by == 'system') return context.tr(T.ordAutoConfirmedEvent); // paid custom order
     if (e.status == 'cancelled' || e.status == 'rejected') {
       final refund = e.paymentStatus == 'refunded' ? '\n${context.tr(T.coRefunded)}' : '';
       return '${_closed(context, e.status, e.by, e.reason, _shopSide)}$refund';

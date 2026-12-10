@@ -103,11 +103,7 @@ def order_data(order, unrestricted):
         "area": {"city": order.city, "district": order.district} if delivery else None,
         "address": {f: getattr(order, f) for f in checkout.ADDRESS_FIELDS}
         if delivery and order.status in CONTACT_VISIBLE else None,
-        "items": [
-            {"product": i.product_id, "title": i.title, "quantity": i.quantity, "unit_price_iqd": i.unit_price_iqd,
-             "line_total_iqd": i.line_total_iqd}
-            for i in order.items.all()
-        ],
+        "custom": checkout.custom_line(order) is not None, "items": checkout.items_data(order),
         "subtotal_iqd": order.subtotal_iqd, "delivery_fee_iqd": order.delivery_fee_iqd, "total_iqd": order.total_iqd,
         "timeline": checkout._timeline(order),
     }  # fmt: skip

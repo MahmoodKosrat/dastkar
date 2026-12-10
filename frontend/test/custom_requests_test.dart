@@ -266,7 +266,7 @@ void main() {
     expect(server.calls, ['GET requests/5/', 'POST requests/5/submit/', 'GET requests/5/']);
   });
 
-  testWidgets('quotations are shown, newest first, without an accept button yet', (tester) async {
+  testWidgets('quotations are shown, newest first; accepting only when the server offers it', (tester) async {
     final server = Server()
       ..exists = true
       ..status = 'quoted'
@@ -276,8 +276,7 @@ void main() {
     expect(find.text('Version ${ltr('2')}'), findsOneWidget);
     expect(find.text('Replaced by a newer version'), findsOneWidget);
     expect(find.textContaining('50,000'), findsNWidgets(2));
-    expect(find.textContaining('later version of the app'), findsOneWidget);
-    expect(find.byType(FilledButton), findsNothing); // nothing to accept with yet
+    expect(find.byType(FilledButton), findsNothing); // this fake server lists only decline_quote
   });
 
   testWidgets('the Customer declines the quotation on offer with a note, once', (tester) async {

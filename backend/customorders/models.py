@@ -14,7 +14,7 @@ from django.db.models import F, Q
 from accounts.models import User
 from artisans.models import BusinessProfile, Product, private
 from catalog.models import Subcategory
-from orders.models import MAX_QUANTITY
+from orders.models import MAX_QUANTITY, Order
 
 REQUEST_LIFETIME = timedelta(days=14)
 MAX_QUOTE_VERSIONS = 5
@@ -45,7 +45,7 @@ class CustomRequest(models.Model):
         DECLINED = "declined"  # by the Artisan
         WITHDRAWN = "withdrawn"  # by the Customer
         EXPIRED = "expired"
-        ORDERED = "ordered"  # a quotation was accepted (a later stage)
+        ORDERED = "ordered"  # a quotation was accepted and became an order
 
     OPEN = ("submitted", "quoted")
     TERMINAL = ("declined", "withdrawn", "expired", "ordered")
@@ -124,7 +124,7 @@ class Quote(models.Model):
 
     class Status(models.TextChoices):
         OFFERED = "offered"
-        ACCEPTED = "accepted"  # a later stage
+        ACCEPTED = "accepted"  # turned into `order`
         DECLINED = "declined"  # by the Customer
         SUPERSEDED = "superseded"  # replaced by a newer version
         WITHDRAWN = "withdrawn"  # taken back, or its request was withdrawn or declined
@@ -140,11 +140,18 @@ class Quote(models.Model):
     status = models.CharField(max_length=10, choices=Status.choices, default="offered")
     decided_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # The order made from it: set exactly when it is accepted (migration 0002), never changed after.
+    order = models.OneToOneField(Order, models.PROTECT, null=True, blank=True, related_name="+")
 
     class Meta:
         ordering = ["revision"]
         indexes = [models.Index(fields=["valid_until"], condition=Q(status="offered"), name="custom_quote_expiry_idx")]
         constraints = [
+            models.CheckConstraint(
+                condition=Q(status="accepted", order__isnull=False) | (~Q(status="accepted") & Q(order__isnull=True)),
+                name="custom_quote_accepted_has_order",
+            ),
+            models.UniqueConstraint(fields=["request"], condition=Q(status="accepted"), name="custom_quote_one_accepted"),
             models.UniqueConstraint(fields=["request", "revision"], name="custom_quote_revision_unique"),
             models.UniqueConstraint(fields=["request"], condition=Q(status="offered"), name="custom_quote_one_offered"),
             models.CheckConstraint(condition=Q(status__in=QUOTE_STATES), name="custom_quote_status_valid"),

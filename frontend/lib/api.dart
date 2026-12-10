@@ -969,6 +969,16 @@ class ApiClient {
   Future<CustomRequestData> declineQuote(int id, int quoteId, String note) async =>
       _custom(await _send('POST', 'custom/requests/$id/quotes/$quoteId/decline/', body: {if (note.isNotEmpty) 'note': note}));
 
+  /// What accepting would make now (`fulfillment`, `address`, `payment_method`): the same shape as a
+  /// checkout review. Reads only.
+  Future<OrderSummary> previewAcceptQuote(int id, int quoteId, Map<String, Object?> choice) =>
+      _order('POST', 'custom/requests/$id/quotes/$quoteId/accept/preview/', body: choice);
+
+  /// Accepts with what the Customer reviewed. The server keys it by the quotation, so sending the same
+  /// body again returns the same order and can never make a second one.
+  Future<OrderSummary> acceptQuote(int id, int quoteId, Map<String, Object?> body) =>
+      _order('POST', 'custom/requests/$id/quotes/$quoteId/accept/', body: body);
+
   // --- Custom requests (the shop's) -------------------------------------------
 
   /// Requests to the signed-in Artisan's shop; [state] is new, quoted or closed.

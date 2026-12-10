@@ -145,22 +145,32 @@ class Order(models.Model):
 
 
 class OrderItem(models.Model):
+    """A catalog line (a product) or, for an order made from a custom quotation, the one custom line:
+    no product, `production_mode` "custom" (so it holds no stock) and `custom`, the agreed request and
+    quotation copied at acceptance. The database ties the three together and refuses any rewrite."""
+
     order = models.ForeignKey(Order, models.CASCADE, related_name="items")
-    product = models.ForeignKey(Product, models.PROTECT, related_name="+")
+    product = models.ForeignKey(Product, models.PROTECT, related_name="+", null=True)
     title = models.CharField(max_length=150)
     subcategory_names = models.JSONField()  # {"en", "ckb", "ar"}
     list_price_iqd = models.PositiveIntegerField()
     unit_price_iqd = models.PositiveIntegerField()
     quantity = models.PositiveSmallIntegerField()
     line_total_iqd = models.PositiveBigIntegerField()
-    production_mode = models.CharField(max_length=14)  # only ready_made lines hold stock
+    production_mode = models.CharField(max_length=14)  # only ready_made lines hold stock; custom: no product
     prep_time_value = models.PositiveSmallIntegerField(null=True)
     prep_time_unit = models.CharField(max_length=5, blank=True)
+    custom = models.JSONField(null=True)  # custom lines only: what was agreed (see customorders.services)
 
     class Meta:
         ordering = ["id"]
         constraints = [
             models.UniqueConstraint(fields=["order", "product"], name="order_product_unique"),
+            models.CheckConstraint(
+                condition=Q(production_mode="custom", product__isnull=True, custom__isnull=False)
+                | (~Q(production_mode="custom") & Q(product__isnull=False, custom__isnull=True)),
+                name="order_item_custom_shape",
+            ),
             models.CheckConstraint(condition=Q(quantity__gte=1, quantity__lte=MAX_QUANTITY), name="order_quantity_in_range"),
             models.CheckConstraint(condition=Q(line_total_iqd=F("unit_price_iqd") * F("quantity")), name="order_line_adds_up"),
         ]
@@ -170,7 +180,7 @@ class OrderEvent(models.Model):
     """The timeline: one row per status or payment change, never edited."""
 
     order = models.ForeignKey(Order, models.CASCADE, related_name="events")
-    actor = models.ForeignKey(User, models.PROTECT, related_name="+", null=True)  # null: expired by the system
+    actor = models.ForeignKey(User, models.PROTECT, related_name="+", null=True)  # null: the system (expiry, or a custom order confirmed by its payment)
     from_status = models.CharField(max_length=16, blank=True)
     to_status = models.CharField(max_length=16)
     reason = models.CharField(max_length=500, blank=True)

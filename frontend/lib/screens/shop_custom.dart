@@ -13,7 +13,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'custom_requests.dart';
-import 'orders.dart' show ReasonDialog;
+import 'orders.dart' show OrderScreen, ReasonDialog;
 import 'product_public.dart' show iqd;
 
 String shopCustomError(BuildContext context, ApiError e) =>
@@ -225,6 +225,14 @@ class _ShopCustomRequestScreenState extends State<ShopCustomRequestScreen> {
       if (r.status == 'declined' && r.declineReason.isNotEmpty) Notice(context.tr(T.crShopReason, r.declineReason)),
       if (_sent) Notice.success(context.tr(T.csSent)),
       if (_message != null) Notice.error(_message!),
+      if (r.orderId != null)
+        FilledButton.icon(
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => OrderScreen(session: session, id: r.orderId!, artisan: true)),
+          ),
+          icon: const Icon(Icons.receipt_long_outlined),
+          label: Text(context.tr(T.crViewOrder, r.orderNumber)),
+        ),
       ...requestDetails(context, r, session.api),
       if (open) Text(context.tr(T.csVersionsLeft, r.versionsLeft)),
       if (open && !r.actions.contains('quote')) Notice(context.tr(T.csCannotQuote), tone: Tone.saffron),

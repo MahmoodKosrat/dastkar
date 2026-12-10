@@ -1,6 +1,6 @@
 /// The Customer's custom requests: the request form, My custom requests and one request.
-/// What may be done comes from the server (`canEdit`, `canWithdraw`); it checks everything again.
-/// Accepting a quotation is a later stage.
+/// What may be done comes from the server (`canEdit`, `canWithdraw`, `actions`); it checks everything
+/// again. Accepting a quotation opens `custom_accept.dart`.
 library;
 
 import 'dart:async';
@@ -15,7 +15,9 @@ import '../picker.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'custom_accept.dart';
 import 'marketplace.dart' show signInPrompt;
+import 'orders.dart' show OrderScreen;
 import 'product_public.dart' show iqd;
 
 const maxPictures = 5;
@@ -91,7 +93,8 @@ String customError(BuildContext context, ApiError e) {
             .any((c) => _has(e, c)) || (e.fieldCodes['shop']?.contains('unknown') ?? false) =>
       T.crErrShop,
     _ when const ['not_a_draft', 'request_withdrawn', 'request_declined', 'invalid_transition', 'quote_changed', 'quote_expired',
-          'quote_withdrawn', 'quote_limit', 'request_expiring'].any((c) => _has(e, c)) => T.crErrChanged,
+          'quote_withdrawn', 'quote_limit', 'request_expiring', 'request_ordered', 'idempotency_conflict'].any((c) => _has(e, c)) =>
+      T.crErrChanged,
     _ => null,
   };
   return key == null ? errorText(context, e) : context.tr(key);
@@ -453,6 +456,14 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
       if (r.expiresAt != null && !r.closed) Notice(context.tr(T.crOpenUntil, _when(r.expiresAt!)), tone: Tone.saffron),
       if (r.canEdit) ...[Notice(context.tr(T.crFreezeNote)), Notice(context.tr(T.crPrivacy), tone: Tone.saffron)],
       if (_message != null) Notice.error(_message!),
+      if (r.orderId != null)
+        FilledButton.icon(
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => OrderScreen(session: session, id: r.orderId!)),
+          ),
+          icon: const Icon(Icons.receipt_long_outlined),
+          label: Text(context.tr(T.crViewOrder, r.orderNumber)),
+        ),
       ...requestDetails(context, r, session.api),
       if (r.canEdit) ...[
         BusyButton(label: context.tr(T.crSubmit), busy: _busy, onPressed: _submit),
@@ -468,7 +479,12 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
           title: context.tr(T.crQuotes),
           children: [
             for (final q in r.quotes) QuoteCard(q),
-            if (live != null) Notice(context.tr(T.crAcceptLater)),
+            if (live != null && r.actions.contains('accept_quote'))
+              FilledButton.icon(
+                onPressed: _busy ? null : () => _accept(r, live),
+                icon: const Icon(Icons.handshake_outlined),
+                label: Text(context.tr(T.crAccept)),
+              ),
             if (live != null && r.actions.contains('decline_quote'))
               OutlinedButton(onPressed: _busy ? null : () => _declineQuote(live), child: Text(context.tr(T.crDeclineQuote))),
           ],
@@ -485,6 +501,17 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
           children: [for (final e in r.timeline) Text('${_when(e.at)}\n${customEventText(context, e, shop: false)}')],
         ),
     ];
+  }
+
+  /// The acceptance screen answers with a message when the quotation stopped being on offer; whatever
+  /// happened there, the request is read again.
+  Future<void> _accept(CustomRequestData r, CustomQuote quote) async {
+    final message = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => AcceptQuoteScreen(session: session, request: r, quote: quote)),
+    );
+    if (!mounted || session.user?.id != _user) return;
+    await _load();
+    if (message != null && mounted) setState(() => _message = message);
   }
 
   Future<void> _declineQuote(CustomQuote quote) async {
