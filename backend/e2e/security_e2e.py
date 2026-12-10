@@ -293,6 +293,25 @@ check("audit cannot be written", call("DELETE", "admin/audit-logs/", None, r_tok
 check("shops list for a customer", call("GET", "admin/artisans/profiles/", None, c_token)[0], 403)
 check("shop edit by the Super Admin", call("PATCH", "admin/artisans/profiles/1/", {"business_name": "x"}, r_token)[0], 405)
 
+# Phase 9: custom requests, quotations, acceptance and their administration.
+for path in ("custom/requests/", "custom/shop/requests/", "admin/custom/requests/", "admin/custom/statistics/"):
+    check(f"{path} for a guest", call("GET", path)[0], 401)
+for token, who in ((c_token, "customer"), (ap_token, "Artisan"), (a_token, "Admin")):
+    check(f"custom administration for an {who}", call("GET", "admin/custom/requests/", None, token)[0], 403)
+check("the shop's requests for a customer", call("GET", "custom/shop/requests/", None, c_token)[0], 403)
+for token, who in ((a_token, "Admin"), (r_token, "Super Admin")):
+    check(f"the Customer API for the {who}", call("GET", "custom/requests/", None, token)[0], 403)
+check("a request cannot be created with a status", call("POST", "custom/requests/", {"status": "ordered", "title": "x"}, c_token)[0], 400)
+check("acceptance refuses a forged status", call("POST", "custom/requests/999999/quotes/1/accept/", {"fulfillment": "pickup", "status": "delivered"}, c_token)[0], 400)
+check("acceptance of somebody else's quotation", call("POST", "custom/requests/999999/quotes/1/accept/",
+      {"fulfillment": "pickup", "address": None, "payment_method": "cod", "unit_price_iqd": 1, "quantity": 1, "delivery_fee_iqd": 0, "total_iqd": 1}, c_token)[0], 404)  # fmt: skip
+check("a picture of somebody else's request", call("GET", "custom/requests/999999/images/1/", None, c_token)[0], 404)
+check("custom administration is read only", [call(m, "admin/custom/requests/1/", {}, r_token)[0] for m in ("POST", "PATCH", "DELETE")], [405] * 3)
+check("custom administration refuses drafts", call("GET", "admin/custom/requests/?status=draft", None, r_token)[0], 400)
+check("custom search is not a query", call("GET", "admin/custom/requests/?search=1%20OR%201=1", None, r_token)[1].get("count"), 0)
+status, stats = call("GET", "admin/custom/statistics/", None, r_token)
+check("custom statistics for the Super Admin", (status, set(stats) >= {"submitted", "decided", "conversion_rate"}), (200, True))
+
 # The Super Admin account itself.
 for method, path, body in [("PATCH", f"admin/users/{r_id}/", {"status": "suspended"}),
                            ("DELETE", f"admin/users/{r_id}/", None),

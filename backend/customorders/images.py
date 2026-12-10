@@ -87,7 +87,8 @@ def open_image(user, pk, image_id):
     if not user.is_active or user.is_staff:
         raise Http404
     owner = request.customer_id == user.pk
-    shop = request.status != "draft" and request.shop.user_id == user.pk
+    # the shop side needs the Artisan role too, as every shop endpoint does: a removed role reads nothing
+    shop = request.status != "draft" and request.shop.user_id == user.pk and user.is_artisan
     if not (owner or shop):
         raise Http404
     return get_object_or_404(request.images, pk=image_id).image

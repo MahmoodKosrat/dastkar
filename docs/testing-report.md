@@ -859,3 +859,36 @@ Owner-approved on 11 December 2026. No migration; the real database was not touc
 | Live workflow (`e2e/custom_e2e.py`, extended, disposable `dastkar_demo_p96`, since dropped) | **95 of 95**: the Stage 9.3 to 9.5 checks, then an Admin with every permission, a Customer and an Artisan refused; the list without drafts; search; status filter; `draft` refused; a request with a picture showing none of it, no contact detail or key; the picture closed to staff; the linked order; no write; statistics equal to the database counts; the overview's copy identical; real media folders untouched |
 
 **Notice audit:** every step of Stages 9.3 to 9.5 already notified the right side once, in its transaction, with the number only; no code changed. **Not tested:** the Android emulator, a physical phone, iOS and the gallery picker; concurrent uploads and orphan cleanup (Stage 9.7).
+
+## Phase 9.7: Phase 9 integration and security review (11 December 2026)
+
+Verification and hardening; completed and owner-approved on 11 December 2026, which completes Phase 9. No migration. The Django result is 677 of 678 in the first run (one test bug) and 678 of 678 in the final rerun, both recorded below.
+
+| Severity | Finding | Result |
+|---|---|---|
+| Critical, High, Medium | None found | Code review of the whole lifecycle; 600 random steps with invariants; race and boundary tests |
+| Low | The picture endpoint let the owner of the addressed shop open a submitted request's pictures after losing the Artisan role (every shop endpoint already refused) | Fixed in `images.open_image`; test `test_a_shop_owner_without_the_artisan_role_sees_nothing` |
+| Info, accepted | A commit that fails after an upload wrote its file leaves an orphan; rolling `customorders` past 0001 drops all custom-order data (an initial migration) | The sweep lists orphans; deletion needs pairing (still disabled on the real folder). The reversible rollback path is to `orders` 0004 / `customorders` 0001 |
+| Info, accepted | A lost acceptance answer is not persisted across a restart (unlike checkout) | Recovery is through the request, which names its order; verified on the emulator across a real restart |
+
+| Run | Result |
+|---|---|
+| New Django tests | `customorders/test_invariants.py` (seeded walk, 600 steps: requests, versions, declines, withdrawals, acceptance in cash and online, delivery and pickup, payments, refusals, shop steps, cancellations, administration, restrictions, clock jumps, ordinary orders alongside; after every step: one offered quotation exactly while quoted, one accepted exactly while ordered, revisions in order, terminal requests never change, each accepted quotation's order belongs to its request with one matching custom line and key, one order per accepted quotation, no paid pending custom order, no product-less ordinary line, stock and reservations equal to ordinary held and delivered units, timelines chained, one notice per order and per submission; reached ordered, declined, withdrawn, expired; delivered, cancelled, rejected custom orders; 20 ordinary orders; a refused payment). `PictureRaceTests` (6): uploads against submission, draft deletion and withdrawal, eight uploads keep five, the orphan sweep against uploads removes only an old orphan, deletion refused unpaired or paired elsewhere; every stored file has its row |
+| Django full suite, run alone | **678 tests: 677 passed, 1 failed**. The failure was a test bug (the date-filter test in `customorders/test_admin.py` took today's date in UTC while the filter counts Baghdad business days, and the run crossed midnight in Baghdad); fixed, and `customorders.test_admin` then passed (9). The full suite was then **rerun alone against the corrected code: 678 tests, all passed (OK, 1186 s)**; `manage.py check` and `makemigrations --check` clean |
+| Flutter `analyze`, `test` | No issues; **305 passed, 2 skipped** |
+| `security_e2e.py` (18 new Phase 9 checks; disposable `dastkar_demo_m97`, port 8001) | **254 of 254** |
+| `orders_e2e.py`, `custom_e2e.py` (same database) | **180 of 180**, **95 of 95** |
+| `integrity.sql` | 10 PASS |
+| `live_api_test`, `live_ui_test` | Passed |
+| Android emulator `custom_emulator_test.dart` (new) | Passed in English (real system photo picker: a photo chosen in the device gallery), Kurdish, and Arabic on a 360 × 640 dp screen: form from a customizable product, pictures, removal, draft edit, submission; Artisan Studio counter, request with its picture, quotation and new version; a stranger refused the picture; Customer counter, cash acceptance with pickup; online acceptance, declined then successful payment confirmed automatically; shop fulfilment to collected; Super Admin search, read-only request without pictures, linked order without contact details; stock unchanged |
+| `custom_restart_emulator_test.dart` (new, two launches) | Passed: answer lost, process ended; restart restored the sign-in, the request led to its order, exactly one exists |
+| `orders_emulator_test.dart` (Phase 8, English) | Passed |
+| Populated rollback (`dastkar_demo_m97`: 15 orders, 2 custom, 57 order events, 5 requests and quotations, 27 request events, 1 picture, 88 notices) | To `orders` 0004 and forward: 2 lines and 2 links set aside and restored; every table identical except `django_migrations`; 32 constraints and 12 triggers identical; no side table left |
+| Restored copy of `dastkar-20261211-002853.dump` | Phase 9 rolled back to zero and reapplied: identical except `django_migrations`; no pending model changes |
+| Real database | Only read (backup, read-only snapshot): identical to after the 9.5 migration, 51 migrations, no side table. All disposable databases dropped, port 8001 free, real media folders untouched, emulator photo and temporary Gradle file removed |
+
+**Not verified:** a physical phone, iOS, tablets. **Deployment blockers:** schedule `expire_orders` and `expire_custom_requests` every five minutes; real media pairing and destructive orphan cleanup stay disabled until deliberately enabled.
+
+### Phase 9.7 final verification (11 December 2026)
+
+Full Django suite rerun alone on the final code: **678 passed, 0 failed** (the earlier run was 677 of 678, its one failure a test bug). Already completed and not repeated, with their results in the tables above: the seeded 600-step lifecycle test with invariants (`customorders/test_invariants.py`), the concurrent upload and orphan-sweep tests (`PictureRaceTests`, 6), the populated rollback and reapplication (`dastkar_demo_m97`, and a restored copy of the real backup), the live API and UI suites, the Phase 8 and 9 live workflows, security E2E 254/254, Flutter 305 passed and the emulator runs. The former-Artisan picture fix has its regression test, `test_a_shop_owner_without_the_artisan_role_sees_nothing`. Real media pairing and destructive orphan cleanup remain disabled; both `expire_orders` and `expire_custom_requests` must still be scheduled every five minutes; no physical phone, iOS or tablet run.

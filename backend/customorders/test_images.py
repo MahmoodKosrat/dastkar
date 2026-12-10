@@ -121,6 +121,15 @@ class AccessTests(ImageCase):
         with self.assertRaises(Http404):
             images.open_image(self.me, draft.pk, item.pk + 1000)
 
+    def test_a_shop_owner_without_the_artisan_role_sees_nothing(self):
+        request = self.mkdraft()
+        item = self.add(request)
+        services.submit(self.me, request.pk)
+        self.assertTrue(images.open_image(self.artisan, request.pk, item.pk))
+        self.artisan.is_artisan = False  # the role removed: the shop API refuses, and so does the picture
+        with self.assertRaises(Http404):
+            images.open_image(self.artisan, request.pk, item.pk)
+
     def test_a_suspended_or_promoted_account_sees_nothing(self):
         draft = self.mkdraft()
         item = self.add(draft)

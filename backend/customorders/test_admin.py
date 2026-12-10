@@ -10,6 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from accounts.test_rbac import account
 from artisans.models import Notification
 from artisans.tests import picture, upload
+from artisans.shop import BAGHDAD
 from orders.models import Order
 from orders.test_checkout import ORDERS
 
@@ -88,7 +89,7 @@ class ListTests(AdminCase):
             self.assertEqual([r["id"] for r in self.rows(f"?status={status}")["results"]], [request.pk], status)
         self.assertEqual(self.rows(f"?shop={self.shop.pk}")["count"], 6)
         self.assertEqual(self.rows(f"?shop={self.shop.pk + 1000}")["count"], 0)
-        today = self.fresh(made["submitted"]).submitted_at.date()
+        today = self.fresh(made["submitted"]).submitted_at.astimezone(BAGHDAD).date()  # the filter counts Baghdad business days
         self.assertEqual(self.rows(f"?from={today}&to={today}")["count"], 6)
         self.assertEqual(self.rows(f"?from={today + timedelta(days=1)}")["count"], 0)
         page = self.rows("?page_size=2&page=2")

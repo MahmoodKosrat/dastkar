@@ -519,3 +519,92 @@ class BoundaryTests(RaceCase):
                     self.assertEqual(made, 0, results)
                     self.assertEqual([str(f.get_codes()) for f in self.failures(results)], [code])
                 self.assertConsistent()
+
+
+class PictureRaceTests(RaceCase):
+    """Uploads against submission, deletion, withdrawal and the orphan sweep, on separate connections. The
+    pictures go to the test's own temporary folders; nothing outside them is read or removed."""
+
+    def stored(self):
+        from pathlib import Path
+
+        from artisans.models import private
+
+        folder = Path(private.path(images.FOLDER))
+        return sorted(f"{images.FOLDER}/{f.name}" for f in folder.iterdir()) if folder.is_dir() else []
+
+    def rows(self):
+        return sorted(RequestImage.objects.values_list("image", flat=True))
+
+    def uploads(self, me, draft, n):
+        return [lambda: images.add_image(me, draft.pk, upload(picture())) for _ in range(n)]
+
+    def test_uploads_against_the_submission(self):
+        for _ in range(3):
+            me = account("customer")
+            draft = self.draft(me)
+            results = self.run_threads(*self.uploads(me, draft, 4), lambda: services.submit(me, draft.pk))
+            request = CustomRequest.objects.get(pk=draft.pk)
+            self.assertEqual(request.status, "submitted", results)
+            late = [r for r in self.failures(results) if "not_a_draft" in str(getattr(r, "get_codes", lambda: r)())]
+            self.assertEqual(RequestImage.objects.filter(request=request).count() + len(late), 4, results)
+        self.assertEqual(self.stored(), self.rows())  # every file has its row; a refused upload stored nothing
+
+    def test_uploads_against_deleting_the_draft(self):
+        for _ in range(3):
+            me = account("customer")
+            draft = self.draft(me)
+            self.run_threads(*self.uploads(me, draft, 4), lambda: services.delete_draft(me, draft.pk))
+            self.assertFalse(CustomRequest.objects.filter(pk=draft.pk).exists())
+        self.assertEqual((self.stored(), self.rows()), ([], []))  # files removed after the deleting commit, none left behind
+
+    def test_uploads_against_the_withdrawal_of_a_submitted_request(self):
+        me = account("customer")
+        request = self.submitted(me)
+        results = self.run_threads(*self.uploads(me, request, 3), lambda: services.withdraw(me, request.pk))
+        self.assertEqual(CustomRequest.objects.get(pk=request.pk).status, "withdrawn")
+        self.assertEqual(len(self.failures(results)), 3, results)  # pictures of a submitted request are final
+        self.assertEqual((self.stored(), self.rows()), ([], []))
+
+    def test_eight_uploads_at_once_keep_five(self):
+        me = account("customer")
+        draft = self.draft(me)
+        self.run_threads(*self.uploads(me, draft, 8))
+        self.assertEqual(RequestImage.objects.filter(request=draft).count(), 5)
+        self.assertEqual(self.stored(), self.rows())
+
+    def test_the_orphan_sweep_against_uploads_removes_only_orphans(self):
+        import os
+        import time
+        from pathlib import Path
+
+        from artisans.models import private
+
+        images.pair_media()  # the test's own temporary folder, paired with the test database
+        folder = Path(private.path(images.FOLDER))
+        folder.mkdir(parents=True, exist_ok=True)
+        orphan = folder / "left-behind.jpg"
+        orphan.write_bytes(b"x")
+        old = time.time() - 2 * 3600
+        os.utime(orphan, (old, old))
+        me = account("customer")
+        draft = self.draft(me)
+        results = self.run_threads(*self.uploads(me, draft, 4), lambda: images.sweep_orphans(delete=True), lambda: images.sweep_orphans(delete=True))
+        self.assertEqual(RequestImage.objects.filter(request=draft).count(), 4, results)
+        self.assertEqual(self.stored(), self.rows())  # every uploaded picture kept its file; the old orphan is gone
+        self.assertFalse(orphan.exists())
+
+    def test_a_deletion_refused_without_pairing_or_against_another_database(self):
+        from pathlib import Path
+
+        from artisans.models import private
+
+        with self.assertRaises(images.Unpaired):
+            images.sweep_orphans(delete=True)  # never paired
+        marker = Path(private.path(images.MARKER))
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("1:dastkar", encoding="utf-8")  # a folder that belongs to another database
+        with self.assertRaises(images.Unpaired):
+            images.sweep_orphans(delete=True)
+        with self.assertRaises(images.Unpaired):
+            images.pair_media()  # and a marker is never overwritten
