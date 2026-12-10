@@ -797,3 +797,19 @@ New Flutter tests: tabs, pages and the `custom` scope being marked read; saving 
 | Runs | Flutter `analyze` clean; full Flutter suite **274 passed, 2 skipped** (rerun because `PrivateImage` is shared by every private picture); `customorders.test_api` **14 passed**; `manage.py check` and `makemigrations --check` clean. The Django full suite and the live workflow were not repeated (no backend code changed besides the test) |
 
 **Deferred to Stage 9.7:** emulator, gallery picker and full integration verification; concurrent uploads and orphan cleanup.
+
+## Phase 9.4: Artisan quotations and negotiation (10 December 2026)
+
+Owner-approved on 10 December 2026. No migration. The results below were not rerun for the approval.
+
+| Run | Result |
+|---|---|
+| Django `customorders` and `artisans` (the apps touched: shop views, notices, notification scopes) | **214 passed**. The full regression was not repeated |
+| New Django tests | `test_shop_api.py` (12): tabs, details, the same number of queries for 1 and 3 rows, nothing about the Customer in the shop's answer; another shop `404`, Customers and staff `403`, guests `401`, drafts `404`; pictures only once submitted and only for this shop; field refusals (price, days, terms, validity, quantity), the missing and stale `expected_revision`, five versions and earlier versions unchanged; validity clamped to the request; withdraw, decline with a required reason, no revival of declined or expired requests; closed and away shops quote, a restricted one only withdraws and declines; a lost role ends access; the Customer's decline with a note, repeats, refusals and an expired quotation; the shop counter and scope apart from the others. `test_api.py`: the notice table for both audiences, the Customer's withdrawal telling only the shop, and a rolled-back quotation leaving no notice. `test_concurrency.py`: a new version against withdrawing the one on offer (consistent, 2 versions either way), and four simultaneous declines telling the Customer once |
+| `manage.py check`, `makemigrations --check` | No issues, no changes |
+| Flutter `analyze`, `test` | No issues; **285 passed, 2 skipped** (10 new in `shop_custom_test.dart`, 1 new Customer decline test) |
+| Live workflow (`e2e/custom_e2e.py`, extended, disposable `dastkar_demo_p94`, since dropped) | **56 of 56**: the Stage 9.3 Customer checks, then the shop's tab and details, a quotation and a refused repeat, the Customer's decline with a note, a new version, the shop's withdrawal, the Customer's withdrawal and no revival, the shop's decline with its reason, expiry, every notice on both sides, and the real media folders untouched |
+
+New Flutter tests: the three tabs and the `shop_custom` scope; requirements and only the server's actions; the live total, one send under a double tap with the version seen; the form's own refusals; a lost answer not resent and the request read again; a conflicting version explained; withdraw and decline with confirmation and reason; the explanation when no quotation may be sent; an answer for a signed-out account not shown; Kurdish and Arabic without overflow (details and form); the Customer's decline with a note, sent once.
+
+**Not tested:** the Android emulator, a physical phone, iOS and the gallery picker (Stage 9.7); concurrent uploads and orphan cleanup (9.7).

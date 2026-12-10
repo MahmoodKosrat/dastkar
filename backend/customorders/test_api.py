@@ -219,17 +219,29 @@ class NoticeTests(ApiCase):
         services.lapse(other.pk, now=other.expires_at + timedelta(seconds=1))
         self.assertEqual(
             self.kinds(),
-            ["custom_quoted", "custom_quote_withdrawn", "custom_quoted", "custom_quote_expired", "custom_quoted", "custom_declined", "custom_expired"],
-        )
-        self.assertEqual(set(Notification.objects.filter(kind__startswith="custom_").values_list("message", flat=True)), {request.number, other.number})
-        self.assertEqual([k for k in self.kinds(self.artisan) if k.startswith("custom")], [])  # the shop's notices are Stage 9.4
-        self.assertFalse(Notification.objects.filter(user=self.me).exclude(kind__startswith="custom_").exists())
+            ["custom_quoted", "custom_quote_withdrawn", "custom_quote_revised", "custom_quote_expired", "custom_quote_revised",
+             "custom_declined", "custom_expired"],
+        )  # fmt: skip
+        shop = [k for k in self.kinds(self.artisan) if "custom" in k]
+        self.assertEqual(shop, ["shop_custom_new", "shop_custom_quote_expired", "shop_custom_quote_declined", "shop_custom_new", "shop_custom_expired"])
+        self.assertEqual(set(Notification.objects.filter(kind__contains="custom_").values_list("message", flat=True)), {request.number, other.number})
 
-    def test_withdrawing_notifies_nobody(self):
+    def test_withdrawing_tells_only_the_shop(self):
         request, _ = self.mkquoted()
         Notification.objects.all().delete()
         services.withdraw(self.me, request.pk)
-        self.assertEqual(Notification.objects.count(), 0)
+        services.withdraw(self.me, request.pk)  # a repeat makes no second notice
+        self.assertEqual(list(Notification.objects.values_list("user_id", "kind")), [(self.artisan.pk, "shop_custom_withdrawn")])
+
+    def test_a_rolled_back_step_leaves_no_notice(self):
+        from django.db import transaction
+
+        request = self.mksubmitted()
+        before = Notification.objects.count()
+        with self.assertRaises(RuntimeError), transaction.atomic():
+            services.offer_quote(self.artisan, request.pk, QUOTE, 0)
+            raise RuntimeError("a later step failed")
+        self.assertEqual(Notification.objects.count(), before)
 
     def test_the_counter_and_the_scope(self):
         request, _ = self.mkquoted()

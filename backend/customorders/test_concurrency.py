@@ -106,6 +106,26 @@ class TransitionTests(RaceCase):
         self.assertIn(Quote.objects.get(pk=quote.pk).status, ("declined", "withdrawn"))
         self.assertConsistent()
 
+    def test_a_new_version_against_withdrawing_the_one_on_offer(self):
+        for _ in range(3):
+            request, quote = self.quoted(account("customer"))
+            results = self.run_threads(
+                lambda: services.offer_quote(self.user, request.pk, QUOTE, 1), lambda: services.withdraw_quote(self.user, request.pk, quote.pk)
+            )
+            self.assertConsistent()
+            versions = Quote.objects.filter(request=request).count()
+            # either the revision superseded it (and the withdrawal then refused), or it was withdrawn first
+            # and the revision, still allowed, made version 2 on offer
+            self.assertEqual(versions, 2, results)
+            self.assertEqual(Quote.objects.get(pk=quote.pk).status in ("superseded", "withdrawn"), True)
+
+    def test_simultaneous_declines_tell_the_customer_once(self):
+        from artisans.models import Notification
+
+        request = self.submitted(account("customer"))
+        self.run_threads(*[lambda: services.decline_request(self.user, request.pk, "no") for _ in range(4)])
+        self.assertEqual(Notification.objects.filter(kind="custom_declined").count(), 1)
+
     def test_withdrawing_the_request_against_a_new_quotation(self):
         for _ in range(3):
             me = account("customer")

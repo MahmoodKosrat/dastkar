@@ -11,6 +11,7 @@ import '../session.dart';
 import '../widgets.dart';
 import 'artisan_apply.dart';
 import 'home.dart';
+import 'shop_custom.dart' show ShopCustomRequestsScreen;
 import 'orders.dart';
 import 'product_studio.dart';
 import 'shop.dart';
@@ -146,6 +147,7 @@ class _ArtisanStudioState extends State<ArtisanStudio> {
                       )
                     : null),
             action(Icons.receipt_long_outlined, T.ordShopTitle, OrdersScreen(session: session, artisan: true)),
+            action(Icons.brush_outlined, T.csTitle, ShopCustomRequestsScreen(session: session)),
             action(Icons.inventory_2_outlined, T.myProducts, MyProductsScreen(session: session)),
             action(Icons.edit_outlined, T.shopEditProfile, EditShopScreen(session: session, shop: shop)),
             action(Icons.photo_library_outlined, T.shopManagePortfolio, PortfolioScreen(session: session)),

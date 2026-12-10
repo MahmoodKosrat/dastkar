@@ -1,9 +1,9 @@
-"""Stage 9.3 end to end: the Customer's custom requests over HTTP, against a disposable server and
+"""Stages 9.3 and 9.4 end to end: custom requests from the Customer to the Artisan over HTTP, against a disposable server and
 database. Usage (from backend/, with the same environment as `scripts/demo-env.sh server`):
 custom_e2e.py <file containing the Super Admin password>
 
-The shop's quotation has no API yet (Stage 9.4), so it is made in this process through the service,
-on the same database. Time is moved only inside this process. Refuses anything but dastkar_demo_*."""
+Stage 9.4 added the shop's side: the same run quotes, revises, withdraws and declines through the shop's
+API. Time is moved only inside this process. Refuses anything but dastkar_demo_*."""
 
 import io
 import json
@@ -155,28 +155,66 @@ check("a submitted request cannot be edited", code(call("PATCH", f"custom/reques
 check("its pictures are frozen", code(call("POST", f"custom/requests/{rid}/images/", token=buyer, raw=png(), kind="multipart/form-data; boundary=b")[1])[0], "not_a_draft")
 check("the addressed shop sees the picture now", call("GET", url, token=maker, full=True)[0], 200)
 
-# --- A quotation (service: Stage 9.4 adds its API) and the Customer's notice
-quote = services.offer_quote(User.objects.get(pk=maker_id), rid, {"unit_price_iqd": 25000, "completion_days": 10, "terms": "Paint included"}, 0)
+# --- The shop's side (Stage 9.4): its tab, a quotation, the Customer's decline, a revision, withdrawals
+SHOP = "custom/shop/requests/"
+QUOTE = {"unit_price_iqd": 25000, "completion_days": 10, "terms": "Paint included"}
+
+
+def kinds(uid):
+    return list(Notification.objects.filter(user_id=uid, kind__contains="custom_").order_by("id").values_list("kind", flat=True))
+
+
+check("the shop is told about the new request", kinds(maker_id), ["shop_custom_new"])
+check("it is in the shop's New tab", [r["id"] for r in call("GET", f"{SHOP}?state=new", None, maker)[1]["results"]], [rid])
+s, d = call("GET", f"{SHOP}{rid}/", None, maker)
+check("the shop sees the requirements and its actions", (s, d["quantity"], d["budget_iqd"], d["actions"]), (200, 3, 40000, ["quote", "decline"]))
+check("nothing names or reaches the Customer", any(t in json.dumps(d) for t in (f"buyer{STAMP}", "Buyer", f"+96476{STAMP}")), False)
+rival, _ = register("rival", 9)
+check("another account gets nothing", (call("GET", f"{SHOP}{rid}/", None, rival)[0], call("GET", f"{SHOP}{rid}/", None, buyer)[0]), (403, 403))
+s, d = call("POST", f"{SHOP}{rid}/quote/", {**QUOTE, "expected_revision": 0}, maker)
+check("a quotation is sent", (s, d["status"], d["quotes"][0]["total_iqd"], d["expected_revision"]), (200, "quoted", 75000, 1))
+check("a repeated tap makes no second one", code(call("POST", f"{SHOP}{rid}/quote/", {**QUOTE, "expected_revision": 0}, maker)[1])[0], "quote_changed")
+check("the quantity cannot be changed", code(call("POST", f"{SHOP}{rid}/quote/", {**QUOTE, "quantity": 9, "expected_revision": 1}, maker)[1])[1].get("quantity"), ["unknown_field"])
+first = d["quotes"][0]["id"]
 me = call("GET", "artisans/me/", None, buyer)[1]
-check("one custom notice is waiting", (me["unread_custom_notices"], me["unread_order_notices"], me["unread_notifications"]), (1, 0, 0))
+check("one custom notice is waiting for the Customer", (me["unread_custom_notices"], me["unread_order_notices"], me["unread_notifications"]), (1, 0, 0))
 check("its message is the number only", call("GET", "artisans/notifications/?scope=custom", None, buyer)[1][0]["message"], f"CR-{rid:06d}")
 check("reading marks only custom notices", call("POST", "artisans/notifications/?scope=custom", None, buyer)[0], 204)
+s, d = call("POST", f"custom/requests/{rid}/quotes/{first}/decline/", {"note": "A little lower"}, buyer)
+check("the Customer declines with a note", (s, d["status"], d["quotes"][0]["status"]), (200, "submitted", "declined"))
+check("the shop reads the note", [e["note"] for e in call("GET", f"{SHOP}{rid}/", None, maker)[1]["timeline"] if e["status"] == "declined"], ["A little lower"])
+s, d = call("POST", f"{SHOP}{rid}/quote/", {**QUOTE, "unit_price_iqd": 22000, "expected_revision": 1}, maker)
+check("a new version follows", (s, [q["status"] for q in d["quotes"]]), (200, ["offered", "declined"]))
+check("version 1 never changed", call("GET", f"custom/requests/{rid}/", None, buyer)[1]["quotes"][1]["unit_price_iqd"], 25000)
+second = d["quotes"][0]["id"]
+check("the shop withdraws it", call("POST", f"{SHOP}{rid}/quotes/{second}/withdraw/", {}, maker)[1]["status"], "submitted")
+call("POST", f"{SHOP}{rid}/quote/", {**QUOTE, "expected_revision": 2}, maker)
 d = call("GET", f"custom/requests/{rid}/", None, buyer)[1]
-check("the quotation is shown", (d["status"], d["quotes"][0]["total_iqd"], d["quotes"][0]["status"]), ("quoted", 75000, "offered"))
-check("the timeline names who acted", [(e["subject"], e["status"], e["by"]) for e in d["timeline"]], [("request", "submitted", "customer"), ("quote", "offered", "shop"), ("request", "quoted", "shop")])
+check("the timeline names who acted", [(e["subject"], e["status"], e["by"]) for e in d["timeline"]][:3], [("request", "submitted", "customer"), ("quote", "offered", "shop"), ("request", "quoted", "shop")])
 
-# --- Withdrawal
+# --- Withdrawal by the Customer
 s, d = call("POST", f"custom/requests/{rid}/withdraw/", {}, buyer)
 check("the request is withdrawn with its quotation", (s, d["status"], d["quotes"][0]["status"], d["can_withdraw"]), (200, "withdrawn", "withdrawn", False))
 check("it is in the closed tab", [r["id"] for r in call("GET", "custom/requests/?state=closed", None, buyer)[1]["results"]], [rid])
-check("withdrawing notified nobody", Notification.objects.filter(user_id=buyer_id, read_at=None).count(), 0)
+check("the shop cannot revive it", code(call("POST", f"{SHOP}{rid}/quote/", {**QUOTE, "expected_revision": 3}, maker)[1])[0], "request_withdrawn")
+check("the Customer was told each shop step", kinds(buyer_id), ["custom_quoted", "custom_quote_revised", "custom_quote_withdrawn", "custom_quote_revised"])
+check("the shop was told each Customer step", kinds(maker_id), ["shop_custom_new", "shop_custom_quote_declined", "shop_custom_withdrawn"])
+
+# --- A decline by the shop
+other = call("POST", "custom/requests/", FORM, buyer)[1]["id"]
+call("POST", f"custom/requests/{other}/submit/", {}, buyer)
+check("a reason is required", code(call("POST", f"{SHOP}{other}/decline/", {}, maker)[1])[1].get("reason"), ["required"])
+s, d = call("POST", f"{SHOP}{other}/decline/", {"reason": "Not this month"}, maker)
+check("the shop declines", (s, d["status"], d["actions"]), (200, "declined", []))
+check("the Customer reads the reason", call("GET", f"custom/requests/{other}/", None, buyer)[1]["decline_reason"], "Not this month")
+check("the Customer is told", kinds(buyer_id)[-1], "custom_declined")
 
 # --- Expiry, applied by the list (bounded) with the clock moved in this process
 late = call("POST", "custom/requests/", FORM, buyer)[1]["id"]
 call("POST", f"custom/requests/{late}/submit/", {}, buyer)
 row = CustomRequest.objects.get(pk=late)
 check("a due deadline expires the request", services.lapse(late, now=row.expires_at + timedelta(seconds=1)), True)
-check("the Customer is told once", list(Notification.objects.filter(user_id=buyer_id, kind="custom_expired").values_list("message", flat=True)), [row.number])
+check("both sides are told once", (list(Notification.objects.filter(user_id=buyer_id, kind="custom_expired").values_list("message", flat=True)), kinds(maker_id)[-1]), ([row.number], "shop_custom_expired"))
 check("it shows as expired", call("GET", f"custom/requests/{late}/", None, buyer)[1]["status"], "expired")
 
 check("the real media folders were not touched", [files(f) for f in REAL], real_before)

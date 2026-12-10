@@ -965,6 +965,30 @@ class ApiClient {
   Future<CustomRequestData> deleteCustomImage(int id, int imageId) async =>
       _custom(await _send('DELETE', 'custom/requests/$id/images/$imageId/'));
 
+  /// The Customer turns the quotation on offer down, with an optional note for the shop.
+  Future<CustomRequestData> declineQuote(int id, int quoteId, String note) async =>
+      _custom(await _send('POST', 'custom/requests/$id/quotes/$quoteId/decline/', body: {if (note.isNotEmpty) 'note': note}));
+
+  // --- Custom requests (the shop's) -------------------------------------------
+
+  /// Requests to the signed-in Artisan's shop; [state] is new, quoted or closed.
+  Future<Paged<CustomRequestData>> shopCustomRequests(String state, {int page = 1}) async => _paged(
+    await _send('GET', 'custom/shop/requests/', query: {'state': state, if (page > 1) 'page': '$page'}),
+    CustomRequestData.fromJson,
+  );
+
+  Future<CustomRequestData> shopCustomRequest(int id) async => _custom(await _send('GET', 'custom/shop/requests/$id/'));
+
+  /// A new version; [seen] is the number of versions the Artisan saw, so a repeat cannot make two.
+  Future<CustomRequestData> offerQuote(int id, Map<String, Object?> fields, int seen) async =>
+      _custom(await _send('POST', 'custom/shop/requests/$id/quote/', body: {...fields, 'expected_revision': seen}));
+
+  Future<CustomRequestData> withdrawQuote(int id, int quoteId) async =>
+      _custom(await _send('POST', 'custom/shop/requests/$id/quotes/$quoteId/withdraw/', body: const {}));
+
+  Future<CustomRequestData> declineCustomRequest(int id, String reason) async =>
+      _custom(await _send('POST', 'custom/shop/requests/$id/decline/', body: {'reason': reason}));
+
   // --- Transport ------------------------------------------------------------
 
   Future<Map<String, dynamic>> _send(

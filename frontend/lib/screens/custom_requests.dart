@@ -90,7 +90,8 @@ String customError(BuildContext context, ApiError e) {
     _ when const ['custom_orders_off', 'shop_closed', 'selling_restricted', 'no_available_specialty', 'not_artisan', 'inactive_account']
             .any((c) => _has(e, c)) || (e.fieldCodes['shop']?.contains('unknown') ?? false) =>
       T.crErrShop,
-    _ when const ['not_a_draft', 'request_withdrawn', 'request_declined', 'invalid_transition'].any((c) => _has(e, c)) => T.crErrChanged,
+    _ when const ['not_a_draft', 'request_withdrawn', 'request_declined', 'invalid_transition', 'quote_changed', 'quote_expired',
+          'quote_withdrawn', 'quote_limit', 'request_expiring'].any((c) => _has(e, c)) => T.crErrChanged,
     _ => null,
   };
   return key == null ? errorText(context, e) : context.tr(key);
@@ -129,8 +130,13 @@ class _CustomRequestsScreenState extends State<CustomRequestsScreen> {
         top: false,
         child: TabBarView(
           children: [
-            _RequestList(session: widget.session, closed: false),
-            _RequestList(session: widget.session, closed: true),
+            for (final closed in [false, true])
+              CustomRequestList(
+                session: widget.session,
+                load: (page) => widget.session.api.customRequests(closed: closed, page: page),
+                detail: (r) => CustomRequestScreen(session: widget.session, id: r.id),
+                empty: closed ? T.crNoClosed : T.crNoOpen,
+              ),
           ],
         ),
       ),
@@ -138,17 +144,20 @@ class _CustomRequestsScreenState extends State<CustomRequestsScreen> {
   );
 }
 
-class _RequestList extends StatefulWidget {
-  const _RequestList({required this.session, required this.closed});
+/// One tab of requests, the Customer's or the shop's: pages, refresh, and the opened request read again on return.
+class CustomRequestList extends StatefulWidget {
+  const CustomRequestList({super.key, required this.session, required this.load, required this.detail, required this.empty});
 
   final Session session;
-  final bool closed;
+  final Future<Paged<CustomRequestData>> Function(int page) load;
+  final Widget Function(CustomRequestData) detail;
+  final T empty;
 
   @override
-  State<_RequestList> createState() => _RequestListState();
+  State<CustomRequestList> createState() => _CustomRequestListState();
 }
 
-class _RequestListState extends State<_RequestList> {
+class _CustomRequestListState extends State<CustomRequestList> {
   Session get session => widget.session;
   late final int? _user = session.user?.id;
   List<CustomRequestData> _items = const [];
@@ -173,7 +182,7 @@ class _RequestListState extends State<_RequestList> {
       _error = null;
     });
     try {
-      final data = await session.api.customRequests(closed: widget.closed, page: page);
+      final data = await widget.load(page);
       if (_stale(asked)) return;
       setState(() {
         final seen = {if (page > 1) for (final r in _items) r.id}; // a new request shifts the pages
@@ -193,7 +202,7 @@ class _RequestListState extends State<_RequestList> {
 
   Future<void> _open(CustomRequestData r) async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => CustomRequestScreen(session: session, id: r.id)),
+      MaterialPageRoute(builder: (_) => widget.detail(r)),
     );
     if (mounted && session.user?.id == _user) await _load(1); // it may have moved tab or gone
   }
@@ -220,7 +229,7 @@ class _RequestListState extends State<_RequestList> {
                 if (_error != null) ErrorState(_error!, onRetry: () => _load(_items.isEmpty ? 1 : _page + 1)),
                 for (final r in _items) CustomRequestCard(r, onTap: () => _open(r)),
                 if (!_loading && _error == null && _items.isEmpty)
-                  MessageState(icon: Icons.brush_outlined, title: context.tr(widget.closed ? T.crNoClosed : T.crNoOpen)),
+                  MessageState(icon: Icons.brush_outlined, title: context.tr(widget.empty)),
                 if (_more)
                   Center(
                     child: OutlinedButton(
@@ -435,7 +444,6 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
 
   List<Widget> _details(BuildContext context, CustomRequestData r) {
     final styles = Theme.of(context).textTheme;
-    final language = context.appLanguage.code;
     final live = r.quotes.where((q) => q.status == 'offered').firstOrNull;
     return [
       Text(r.title, style: styles.headlineSmall),
@@ -445,28 +453,7 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
       if (r.expiresAt != null && !r.closed) Notice(context.tr(T.crOpenUntil, _when(r.expiresAt!)), tone: Tone.saffron),
       if (r.canEdit) ...[Notice(context.tr(T.crFreezeNote)), Notice(context.tr(T.crPrivacy), tone: Tone.saffron)],
       if (_message != null) Notice.error(_message!),
-      Section(
-        children: [
-          Text(r.description),
-          Text('${context.tr(T.crSubcategory)}: ${r.subcategoryNames[language] ?? r.subcategoryNames['en'] ?? ''}'),
-          Text('${context.tr(T.crQuantity)}: ${ltr('${r.quantity}')}'),
-          if (r.budget != null) Text('${context.tr(T.crBudget)}: ${iqd(context, r.budget!)}'),
-          if (r.preferredDate != null) Text('${context.tr(T.crDate)}: ${ltr(r.preferredDate!)}'),
-          if (r.instructions.isNotEmpty) Text('${context.tr(T.crInstructions)}: ${r.instructions}'),
-          if (r.productTitle != null) Text(context.tr(T.crInspiration, r.productTitle)),
-        ],
-      ),
-      if (r.images.isNotEmpty)
-        Section(
-          title: context.tr(T.crPictures, r.images.length),
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [for (final i in r.images) PrivateImage(i.url, api: session.api, size: 96)],
-            ),
-          ],
-        ),
+      ...requestDetails(context, r, session.api),
       if (r.canEdit) ...[
         BusyButton(label: context.tr(T.crSubmit), busy: _busy, onPressed: _submit),
         OutlinedButton(onPressed: _busy ? null : () => _edit(r), child: Text(context.tr(T.crEdit))),
@@ -480,8 +467,10 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
         Section(
           title: context.tr(T.crQuotes),
           children: [
-            for (final q in r.quotes) _QuoteCard(q),
+            for (final q in r.quotes) QuoteCard(q),
             if (live != null) Notice(context.tr(T.crAcceptLater)),
+            if (live != null && r.actions.contains('decline_quote'))
+              OutlinedButton(onPressed: _busy ? null : () => _declineQuote(live), child: Text(context.tr(T.crDeclineQuote))),
           ],
         ),
       if (r.canWithdraw)
@@ -493,27 +482,116 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
       if (r.timeline.isNotEmpty)
         Section(
           title: context.tr(T.crHistory),
-          children: [for (final e in r.timeline) Text('${_when(e.at)}\n${_event(context, e)}')],
+          children: [for (final e in r.timeline) Text('${_when(e.at)}\n${customEventText(context, e, shop: false)}')],
         ),
     ];
   }
 
-  String _event(BuildContext context, CustomEventRow e) {
-    if (e.subject == 'quote') {
-      final what = context.tr(quoteStatus(e.status));
-      return '${context.tr(T.crVersion, e.revision)}: $what${e.note.isEmpty ? '' : '\n${e.note}'}';
+  Future<void> _declineQuote(CustomQuote quote) async {
+    final note = await showDialog<String>(context: context, builder: (_) => const NoteDialog());
+    if (note != null && mounted && session.user?.id == _user) {
+      await _act(() => session.api.declineQuote(widget.id, quote.id, note));
     }
-    if (e.fromStatus == 'draft') return context.tr(T.crEvSubmitted);
-    if (e.status == 'submitted') return context.tr(T.crEvWaiting);
-    final what = context.tr(requestStatus(e.status));
-    return e.status == 'declined' && e.note.isNotEmpty ? '$what\n${context.tr(T.crShopReason, e.note)}' : what;
   }
 }
 
-class _QuoteCard extends StatelessWidget {
-  const _QuoteCard(this.quote);
+/// The request's requirements and reference pictures, as both the Customer and the shop read them.
+List<Widget> requestDetails(BuildContext context, CustomRequestData r, ApiClient api) {
+  final language = context.appLanguage.code;
+  return [
+    Section(
+      children: [
+        Text(r.description),
+        Text('${context.tr(T.crSubcategory)}: ${r.subcategoryNames[language] ?? r.subcategoryNames['en'] ?? ''}'),
+        Text('${context.tr(T.crQuantity)}: ${ltr('${r.quantity}')}'),
+        if (r.budget != null) Text('${context.tr(T.crBudget)}: ${iqd(context, r.budget!)}'),
+        if (r.preferredDate != null) Text('${context.tr(T.crDate)}: ${ltr(r.preferredDate!)}'),
+        if (r.instructions.isNotEmpty) Text('${context.tr(T.crInstructions)}: ${r.instructions}'),
+        if (r.productTitle != null) Text(context.tr(T.crInspiration, r.productTitle)),
+      ],
+    ),
+    if (r.images.isNotEmpty)
+      Section(
+        title: context.tr(T.crPictures, r.images.length),
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [for (final i in r.images) PrivateImage(i.url, api: api, size: 96)],
+          ),
+        ],
+      ),
+  ];
+}
+
+String customWhen(DateTime t) => _when(t);
+
+/// One history entry, worded for the Customer or for the shop.
+String customEventText(BuildContext context, CustomEventRow e, {required bool shop}) {
+  if (e.subject == 'quote') {
+    final what = context.tr(shop ? shopQuoteStatus(e.status) : quoteStatus(e.status));
+    return '${context.tr(T.crVersion, e.revision)}: $what${e.note.isEmpty ? '' : '\n${e.note}'}';
+  }
+  if (e.fromStatus == 'draft') return context.tr(shop ? T.csEvReceived : T.crEvSubmitted);
+  if (e.status == 'submitted') return context.tr(T.crEvWaiting);
+  final what = context.tr(requestStatus(e.status));
+  return e.status == 'declined' && e.note.isNotEmpty ? '$what\n${context.tr(T.crShopReason, e.note)}' : what;
+}
+
+T shopQuoteStatus(String status) => switch (status) {
+  'declined' => T.csqDeclined,
+  'withdrawn' => T.csqWithdrawn,
+  _ => quoteStatus(status),
+};
+
+/// An optional note; null when cancelled. Owns its field, so closing it is safe.
+class NoteDialog extends StatefulWidget {
+  const NoteDialog({super.key});
+
+  @override
+  State<NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<NoteDialog> {
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.tr(T.crDeclineQuoteQ)),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 10,
+        children: [
+          Text(context.tr(T.crDeclineQuoteText)),
+          AppField(label: context.tr(T.crNote), controller: _note, maxLines: 3),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr(T.crKeep))),
+      FilledButton(
+        onPressed: () {
+          final note = _note.text.trim();
+          Navigator.pop(context, note.length > 500 ? note.substring(0, 500) : note);
+        },
+        child: Text(context.tr(T.crDeclineQuote)),
+      ),
+    ],
+  );
+}
+
+class QuoteCard extends StatelessWidget {
+  const QuoteCard(this.quote, {super.key, this.shop = false});
 
   final CustomQuote quote;
+  final bool shop;
 
   @override
   Widget build(BuildContext context) {
@@ -533,7 +611,7 @@ class _QuoteCard extends StatelessWidget {
             spacing: 8,
             children: [
               Text(context.tr(T.crVersion, quote.revision), style: styles.titleSmall),
-              Expanded(child: Text(context.tr(quoteStatus(quote.status)), style: styles.labelLarge, textAlign: TextAlign.end)),
+              Expanded(child: Text(context.tr(shop ? shopQuoteStatus(quote.status) : quoteStatus(quote.status)), style: styles.labelLarge, textAlign: TextAlign.end)),
             ],
           ),
           Text('${context.tr(T.crUnitPrice)}: ${iqd(context, quote.unitPrice)} × ${ltr('${quote.quantity}')}'),

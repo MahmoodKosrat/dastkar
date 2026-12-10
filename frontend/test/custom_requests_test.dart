@@ -55,6 +55,7 @@ class Server {
     'decline_reason': '',
     'can_edit': status == 'draft',
     'can_withdraw': status == 'submitted' || status == 'quoted',
+    'actions': status == 'quoted' ? ['decline_quote'] : [],
     'images': [for (final i in images) {'id': i, 'position': i, 'url': '$apiBaseUrl/custom/requests/$id/images/$i/'}],
     'quotes': quotes,
     'timeline': [
@@ -100,6 +101,10 @@ class Server {
       return json(request(), r.method == 'POST' ? 201 : 200);
     }
     if (path.endsWith('/submit/')) status = 'submitted';
+    if (path.endsWith('/decline/')) {
+      status = 'submitted';
+      quotes = [for (final q in quotes) {...q, 'status': q['status'] == 'offered' ? 'declined' : q['status']}];
+    }
     if (path.endsWith('/withdraw/')) status = 'withdrawn';
     if (r.method == 'DELETE') {
       exists = false;
@@ -273,6 +278,30 @@ void main() {
     expect(find.textContaining('50,000'), findsNWidgets(2));
     expect(find.textContaining('later version of the app'), findsOneWidget);
     expect(find.byType(FilledButton), findsNothing); // nothing to accept with yet
+  });
+
+  testWidgets('the Customer declines the quotation on offer with a note, once', (tester) async {
+    final server = Server()
+      ..exists = true
+      ..status = 'quoted'
+      ..quotes = [quote()];
+    await start(tester, server, (s) => CustomRequestScreen(session: s, id: 5));
+    expect(find.textContaining('Ready in'), findsOneWidget);
+    expect(find.textContaining('Paint included'), findsOneWidget);
+    expect(find.textContaining('Valid until'), findsOneWidget);
+    await tapText(tester, 'Decline quotation');
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextFormField)), 'A little lower');
+    server.gate = Completer<void>();
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Decline quotation')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Decline quotation').first, warnIfMissed: false); // a second tap while sending
+    server.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(server.calls.where((c) => c.startsWith('POST')), ['POST requests/5/quotes/1/decline/']);
+    expect(server.bodies.last, '{"note":"A little lower"}');
+    expect(find.text('Waiting for a quotation'), findsOneWidget);
+    expect(find.text('You declined it'), findsOneWidget);
+    expect(find.text('Decline quotation'), findsNothing);
   });
 
   testWidgets('an answer for the previous account is not shown', (tester) async {

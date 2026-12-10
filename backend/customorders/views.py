@@ -38,8 +38,13 @@ def _by(request, actor_id):
     return "shop" if actor_id == request.shop.user_id else "admin"
 
 
-def request_data(r, http):
-    """For the Customer who owns it. Lists prefetch images, quotes and events; then this queries nothing.
+def customer_actions(r):
+    return ["decline_quote"] if r.status == "quoted" else []
+
+
+def request_data(r, http, actions=None):
+    """For the Customer who owns it (and, with the shop's `actions`, for the shop: nothing here names
+    or reaches the Customer). Lists prefetch images, quotes and events; then this queries nothing.
     Picture URLs are API paths that need the owner's token, never storage paths."""
     base = f"/api/custom/requests/{r.pk}/images/"
     revision = {q.pk: q.revision for q in r.quotes.all()}
@@ -53,6 +58,7 @@ def request_data(r, http):
         "created_at": r.created_at, "submitted_at": r.submitted_at, "expires_at": r.expires_at,
         "decided_at": r.decided_at, "decline_reason": r.decline_reason,
         "can_edit": r.status == "draft", "can_withdraw": r.status in CustomRequest.OPEN,
+        "actions": customer_actions(r) if actions is None else actions,
         "images": [{"id": i.pk, "position": i.position, "url": http.build_absolute_uri(f"{base}{i.pk}/")} for i in r.images.all()],
         "quotes": [
             {"id": q.pk, "revision": q.revision, "status": q.status, "unit_price_iqd": q.unit_price_iqd, "quantity": q.quantity,
@@ -136,6 +142,21 @@ class WithdrawView(Mine):
         if http.data:
             fail(sorted(http.data)[0], "unknown_field", "This field is not accepted.")
         services.withdraw(http.user, pk)
+        return self.one(http, pk)
+
+
+def _only(data, allowed):
+    unknown = set(data) - set(allowed)
+    if unknown:
+        fail(sorted(unknown)[0], "unknown_field", "This field is not accepted.")
+
+
+class DeclineQuoteView(Mine):
+    """The Customer turns down the quotation on offer, with an optional note the shop reads."""
+
+    def post(self, http, pk, quote_id):
+        _only(http.data, ["note"])
+        services.decline_quote(http.user, pk, quote_id, http.data.get("note", ""))
         return self.one(http, pk)
 
 

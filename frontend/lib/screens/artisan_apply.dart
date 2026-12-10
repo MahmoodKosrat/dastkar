@@ -15,6 +15,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'custom_requests.dart' show CustomRequestsScreen;
+import 'shop_custom.dart' show ShopCustomRequestsScreen;
 import 'orders.dart';
 import 'entry.dart';
 import 'specialties.dart';
@@ -1204,6 +1205,14 @@ class ApplyCard extends StatelessWidget {
               onChanged();
             },
             child: Notice(context.tr(T.crNewUpdates, me.unreadCustom), tone: Tone.saffron, icon: Icons.brush_outlined),
+          ),
+        if (me.unreadShopCustom > 0)
+          InkWell(
+            onTap: () async {
+              await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ShopCustomRequestsScreen(session: session)));
+              onChanged();
+            },
+            child: Notice(context.tr(T.csNewUpdates, me.unreadShopCustom), tone: Tone.saffron, icon: Icons.brush_outlined),
           ),
         if (me.unreadShopOrders > 0)
           InkWell(

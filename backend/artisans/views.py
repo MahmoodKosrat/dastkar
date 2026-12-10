@@ -270,15 +270,16 @@ class SpecialtyRequestsView(APIView):
 SCOPES = {
     "orders": Q(kind__startswith="order_"), "shop_orders": Q(kind__startswith="shop_order_"),
     "custom": Q(kind__startswith="custom_"),  # the Customer's custom requests
+    "shop_custom": Q(kind__startswith="shop_custom_"),  # custom requests to the shop owner's shop
 }  # fmt: skip
 
 
 def _scoped(user, scope):
     """`scope` is orders (the Customer's), shop_orders (the shop owner's), custom (the Customer's custom
-    requests) or, by default, the review decisions."""
+    requests), shop_custom (those the shop received) or, by default, the review decisions."""
     rows = Notification.objects.filter(user=user)
     if scope not in SCOPES:
-        return rows.exclude(SCOPES["orders"] | SCOPES["shop_orders"] | SCOPES["custom"])
+        return rows.exclude(SCOPES["orders"] | SCOPES["shop_orders"] | SCOPES["custom"] | SCOPES["shop_custom"])
     return rows.filter(SCOPES[scope])
 
 
@@ -288,6 +289,7 @@ def _unread(user):
         "unread_order_notices": _scoped(user, "orders").filter(read_at=None).count(),
         "unread_shop_order_notices": _scoped(user, "shop_orders").filter(read_at=None).count(),
         "unread_custom_notices": _scoped(user, "custom").filter(read_at=None).count(),
+        "unread_shop_custom_notices": _scoped(user, "shop_custom").filter(read_at=None).count(),
     }
 
 

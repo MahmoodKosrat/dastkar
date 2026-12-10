@@ -161,28 +161,42 @@ def _live_quote(request):
     return Quote.objects.select_for_update().filter(request=request, status="offered").first()
 
 
-def _customer_notice(request, actor, subject, before, after):
-    """The Customer's notice for this change, or None. The Customer's own steps notify nobody."""
-    if actor is not None and actor.pk == request.customer_id:
-        return None
+def _notices(request, actor, subject, before, after, quote=None):
+    """Who hears about this change, as (account, kind). Kinds `custom_*` are the Customer's, `shop_custom_*`
+    the shop owner's. Nobody is told about their own step, and a quotation replaced by a newer one says
+    nothing (the newer one does)."""
+    customer, shop = request.customer_id, request.shop.user_id
+    by = "system" if actor is None else "customer" if actor.pk == customer else "shop" if actor.pk == shop else "admin"
     if subject == "quote":
-        return "custom_quoted" if after == "offered" else None
-    if after in ("declined", "expired"):
-        return f"custom_{after}"
-    if (before, after) == ("quoted", "submitted"):  # the quotation ended without the Customer
-        return "custom_quote_expired" if actor is None else "custom_quote_withdrawn"
-    return None
+        if after == "offered":
+            return [(customer, "custom_quoted" if quote.revision == 1 else "custom_quote_revised")]
+        return []
+    if (before, after) == ("draft", "submitted"):
+        return [(shop, "shop_custom_new")]
+    if (before, after) == ("quoted", "submitted"):  # the quotation on offer ended
+        return {
+            "customer": [(shop, "shop_custom_quote_declined")],
+            "shop": [(customer, "custom_quote_withdrawn")],
+            "system": [(customer, "custom_quote_expired"), (shop, "shop_custom_quote_expired")],
+        }.get(by, [])
+    if after == "withdrawn":
+        return [(shop, "shop_custom_withdrawn")]
+    if after == "declined":
+        return [(customer, "custom_declined")]
+    if after == "expired":
+        return [(customer, "custom_expired"), (shop, "shop_custom_expired")]
+    return []
 
 
 def _record(request, actor, subject, before, after, quote=None, note=""):
-    """The only way the history grows. The notice comes from the event, in its transaction: a rollback
-    removes it, and a repeated request, which makes no event, makes none. It holds the number only."""
+    """The only way the history grows. The notices come from the event, in its transaction: a rollback
+    removes them, and a repeated request, which makes no event, makes none. They hold the number only."""
     event = CustomEvent.objects.create(
         request=request, quote=quote, subject=subject, actor=actor, from_status=before, to_status=after, note=note
     )
-    kind = _customer_notice(request, actor, subject, before, after)
-    if kind:
-        Notification.objects.create(user_id=request.customer_id, kind=kind, message=request.number)
+    for user_id, kind in _notices(request, actor, subject, before, after, quote):
+        if actor is None or user_id != actor.pk:
+            Notification.objects.create(user_id=user_id, kind=kind, message=request.number)
     return event
 
 

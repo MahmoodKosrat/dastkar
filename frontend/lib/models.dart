@@ -561,7 +561,8 @@ class ArtisanMe {
       unread = json['unread_notifications'] as int,
       unreadOrders = json['unread_order_notices'] as int? ?? 0,
       unreadShopOrders = json['unread_shop_order_notices'] as int? ?? 0,
-      unreadCustom = json['unread_custom_notices'] as int? ?? 0;
+      unreadCustom = json['unread_custom_notices'] as int? ?? 0,
+      unreadShopCustom = json['unread_shop_custom_notices'] as int? ?? 0;
 
   final ArtisanProfile? profile;
   final ArtisanApplication? application;
@@ -574,6 +575,9 @@ class ArtisanMe {
 
   /// Custom-request updates from shops and deadlines, not yet seen.
   final int unreadCustom;
+
+  /// Custom-request updates for the shop's owner, not yet seen.
+  final int unreadShopCustom;
 }
 
 /// A row of the reviewers' application list.
@@ -1399,6 +1403,12 @@ class CustomRequestData {
       declineReason = json['decline_reason'] as String? ?? '',
       canEdit = json['can_edit'] as bool,
       canWithdraw = json['can_withdraw'] as bool,
+      actions = [for (final a in json['actions'] as List<dynamic>? ?? const []) a as String],
+      expectedRevision = json['expected_revision'] as int? ?? 0,
+      versionsLeft = json['versions_left'] as int? ?? 0,
+      defaultValidDays = (json['rules'] as Map<String, dynamic>?)?['default_valid_days'] as int? ?? 3,
+      maxValidDays = (json['rules'] as Map<String, dynamic>?)?['max_valid_days'] as int? ?? 14,
+      maxCompletionDays = (json['rules'] as Map<String, dynamic>?)?['max_completion_days'] as int? ?? 180,
       images = [
         for (final i in json['images'] as List<dynamic>)
           (id: (i as Map<String, dynamic>)['id'] as int, url: i['url'] as String),
@@ -1427,6 +1437,17 @@ class CustomRequestData {
   final String declineReason;
   final bool canEdit;
   final bool canWithdraw;
+
+  /// What the server would accept now: `decline_quote` for the Customer; `quote`, `withdraw_quote`
+  /// and `decline` for the shop.
+  final List<String> actions;
+
+  /// The shop's view only: versions sent so far (sent back with a new one) and the rules of the form.
+  final int expectedRevision;
+  final int versionsLeft;
+  final int defaultValidDays;
+  final int maxValidDays;
+  final int maxCompletionDays;
   final List<({int id, String url})> images;
   final List<CustomQuote> quotes; // newest version first
   final List<CustomEventRow> timeline;
