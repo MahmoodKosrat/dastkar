@@ -428,6 +428,39 @@ Errors (`409` unless said): `quote_changed` (another version, or a price or quan
 
 **The app.** On a quotation on offer, "Accept quotation" opens the review: the requirements and the quotation, delivery (with the Customer's addresses) or pickup, cash or the simulated payment with what each means, the server's final price, and a confirmation before anything is sent. The button is disabled while sending and the screen cannot be left. A lost answer is never resent by itself: "Check status" reads the request and opens its order if one was made; otherwise the same reviewed body may be sent again, which can never make a second order. A refusal because the quotation changed returns to the request, read again; a price change reviews again. An ordered request shows "View order"; My Orders, Shop orders and the Super Admin's orders mark custom orders and show what was agreed (with pictures for the Customer and the shop).
 
+### Super Admin view, statistics and notices (Stage 9.6)
+
+Code: `customorders/admin_views.py`, `admin_urls.py`; `marketplace/overview.py`; Flutter `screens/custom_admin.dart`. **Super Admin only** (`IsSuperAdmin`): an Admin holding every permission, a Customer or an Artisan gets `403`, a guest `401`. Read only: every other method is `405`; requests and quotations are never changed here, and an order made from one is cancelled, if ever, through the order administration.
+
+| Request | Result |
+|---|---|
+| `GET admin/custom/requests/?search=&status=&shop=&from=&to=&page=` | Submitted requests, newest first, 25 a page. `search` is a request number (`CR-000012`, `cr-12` or `12`), anything else finds nothing; `status` is any state but draft; `shop` an id; dates are Baghdad business days on the submission time; unknown values `400`. At most 200 due deadlines are applied first |
+| `GET admin/custom/requests/<id>/` | One request: the shop (id and name), the Customer's **name**, the written requirements, every quotation version, the timeline (`by`: customer, shop, admin or system) and the linked `order` (id and number). A draft is `404` |
+| `GET admin/custom/statistics/` | The counts below (also in `admin/overview/` as `custom_requests`) |
+
+**Privacy.** Never a reference picture or its address (`images` is always empty), a storage path, the Customer's email or phone, an idempotency key or a fingerprint. The Customer's picture address stays closed to staff (`403`). Drafts are the Customer's private work: neither listed nor counted.
+
+**Statistics** (one aggregate, drafts excluded): `submitted` (every request ever submitted), `awaiting_quotation` (submitted), `quoted` (a quotation on offer), `ordered`, `declined`, `withdrawn`, `expired`, `decided` (ordered + declined + withdrawn + expired) and `conversion_rate` = `ordered / decided` as a percentage with one decimal, `null` while nothing is decided. Requests still waiting or quoted are not in the denominator. Custom orders are counted once, in the order statistics; no custom order value is added anywhere.
+
+**Notices (audit of Stages 9.3 to 9.5, no change needed).** Each step writes its notices with its history entry, in its transaction (a rollback removes them, a repeat writes none), to the other side only, with the request or order number only:
+
+| Step | Customer | Shop owner |
+|---|---|---|
+| Submitted | | `shop_custom_new` |
+| Quotation sent / new version | `custom_quoted` / `custom_quote_revised` | |
+| Customer declines the quotation | | `shop_custom_quote_declined` |
+| Shop withdraws the quotation | `custom_quote_withdrawn` | |
+| Quotation ran out | `custom_quote_expired` | `shop_custom_quote_expired` |
+| Customer withdraws the request | | `shop_custom_withdrawn` |
+| Shop declines the request | `custom_declined` | |
+| Request expired | `custom_expired` | `shop_custom_expired` |
+| Accepted (the order is made) | | `shop_order_placed` (one notice, the order's) |
+| Paid online (confirmed by the payment) | `order_confirmed` | `shop_order_paid` |
+
+After that the order's own notices apply ([Phase 8.7](#order-administration-and-notices-phase-87)). The four audiences (`custom`, `shop_custom`, `orders`, `shop_orders`) have their own counters in `artisans/me` and are marked read separately.
+
+**The app.** Super Admin menu "Custom requests": the statistics (each opens the list with that status), search by number, status chips, dates, a shop filter when opened for one shop, pages, and the read-only request with its versions, history and "View order" (the Super Admin's order screen). The overview shows the same statistics. Nothing is shown once the account that opened a request has signed out.
+
 ## Specialty rules
 
 - At least one **active** subcategory (in an active, non-archived category) is needed to submit, and it is checked again when saving, submitting and approving.

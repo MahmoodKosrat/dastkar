@@ -989,6 +989,41 @@ class ApiClient {
 
   Future<CustomRequestData> shopCustomRequest(int id) async => _custom(await _send('GET', 'custom/shop/requests/$id/'));
 
+  // --- Custom requests (the Super Admin's, read only) ----------------------------
+
+  Future<Paged<CustomRequestData>> adminCustomRequests({
+    String search = '',
+    String? status,
+    int? shop,
+    String? from,
+    String? to,
+    int page = 1,
+  }) async => _paged(
+    await _send(
+      'GET',
+      'admin/custom/requests/',
+      query: {
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        'status': ?status,
+        if (shop != null) 'shop': '$shop',
+        'from': ?from,
+        'to': ?to,
+        if (page > 1) 'page': '$page',
+      },
+    ),
+    CustomRequestData.fromJson,
+  );
+
+  Future<CustomRequestData> adminCustomRequest(int id) async => _custom(await _send('GET', 'admin/custom/requests/$id/'));
+
+  Future<CustomStats> adminCustomStatistics() async {
+    try {
+      return CustomStats.fromJson(await _send('GET', 'admin/custom/statistics/'));
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
   /// A new version; [seen] is the number of versions the Artisan saw, so a repeat cannot make two.
   Future<CustomRequestData> offerQuote(int id, Map<String, Object?> fields, int seen) async =>
       _custom(await _send('POST', 'custom/shop/requests/$id/quote/', body: {...fields, 'expected_revision': seen}));

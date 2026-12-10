@@ -10,9 +10,10 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'audit.dart';
+import 'custom_admin.dart' show CustomStatsSection;
 import 'product_studio.dart' show statusTag;
 
-/// Where a card leads: a section name (`users`, `applications`, `shops`, `products`,
+/// Where a card leads: a section name (`users`, `applications`, `shops`, `products`, `orders`, `custom`,
 /// `categories`, `attributes`, `audit`) and optional filters for it.
 typedef Nav = void Function(String section, [Map<String, String> args]);
 
@@ -163,6 +164,8 @@ class _OverviewViewState extends State<OverviewView> {
               stat(context.tr(T.ovNeedsAttention), o.n('orders.needs_attention'), tone: Tone.saffron, onTap: () => widget.nav('orders', {'attention': '1'})),
               stat(context.tr(T.ovDeliveredValue), o.n('orders.delivered_value_iqd')),
             ], note: context.tr(T.ovOrdersNote)),
+            if (o.raw['custom_requests'] case final Map<String, dynamic> custom)
+              CustomStatsSection(CustomStats.fromJson(custom), onStatus: (status) => widget.nav('custom', {'status': ?status})),
             group(context.tr(T.ovCatalogTitle), [
               stat(context.tr(T.ovCategories), o.n('categories.total'), onTap: () => widget.nav('categories')),
               stat('${context.tr(T.ovCategories)} · ${context.tr(T.active)}', o.n('categories.active')),

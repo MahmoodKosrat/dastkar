@@ -4,7 +4,8 @@ custom_e2e.py <file containing the Super Admin password>
 
 Stage 9.4 added the shop's side: the same run quotes, revises, withdraws and declines through the shop's
 API. Stage 9.5 turns quotations into orders (cash and simulated) and takes them through fulfilment,
-payment and cancellation. Time is moved only inside this process. Refuses anything but dastkar_demo_*."""
+payment and cancellation. Stage 9.6 reads it all back as the Super Admin (and is refused as an Admin).
+Time is moved only inside this process. Refuses anything but dastkar_demo_*."""
 
 import io
 import json
@@ -275,6 +276,38 @@ s, order2 = call("POST", f"artisans/orders/{order2['id']}/cancel/", {"reason": "
 check("the shop's cancellation refunds", (order2["status"], order2["payment_status"]), ("cancelled", "refunded"))
 check("the request stays ordered", call("GET", f"custom/requests/{deal2}/", None, buyer)[1]["status"], "ordered")
 check("no stock moved at all", Product.objects.values_list("stock_quantity", "reserved_quantity").get(pk=pid), (3, 0))
+
+# --- Stage 9.6: the Super Admin's read-only view and statistics
+from django.contrib.auth.models import Permission  # noqa: E402
+
+from accounts.models import ADMIN_PERMISSIONS  # noqa: E402
+
+ADMIN = "admin/custom/"
+helper = User.objects.create_user(email=f"helper{STAMP}@example.test", full_name="Helper", phone_number=f"+9647507{STAMP[-6:]}", password=PW, is_staff=True)
+helper.user_permissions.set(Permission.objects.filter(content_type__app_label="accounts", codename__in=ADMIN_PERMISSIONS))
+helper_token = login(helper.email)
+check("an Admin with every permission is refused", [call("GET", f"{ADMIN}{u}", None, helper_token)[0] for u in ("requests/", f"requests/{rid}/", "statistics/")], [403] * 3)
+check("a Customer and an Artisan are refused", (call("GET", f"{ADMIN}requests/", None, buyer)[0], call("GET", f"{ADMIN}requests/", None, maker)[0]), (403, 403))
+s, listed = call("GET", f"{ADMIN}requests/", None, root)
+expected = CustomRequest.objects.exclude(status="draft").count()
+check("the Super Admin lists every submitted request, no draft", (s, listed["count"]), (200, expected))
+check("search by number finds it", [r["id"] for r in call("GET", f"{ADMIN}requests/?search=CR-{deal:06d}", None, root)[1]["results"]], [deal])
+check("the status filter", {r["status"] for r in call("GET", f"{ADMIN}requests/?status=ordered", None, root)[1]["results"]}, {"ordered"})
+check("a draft status is refused", call("GET", f"{ADMIN}requests/?status=draft", None, root)[0], 400)
+s, d = call("GET", f"{ADMIN}requests/{rid}/", None, root)
+text = json.dumps(d)
+check("a request with a picture shows none of it", (s, d["images"], "customorders/requests" in text, "/images/" in text), (200, [], False, False))
+check("no contact detail or key", any(t in text for t in (f"buyer{STAMP}@", f"+96476{STAMP}", "custom:", "fingerprint")), False)
+check("the staff cannot open the picture", call("GET", url, token=root, full=True)[0], 403)
+d = call("GET", f"{ADMIN}requests/{deal}/", None, root)[1]
+check("the linked order", (d["order"]["number"], call("GET", f"admin/orders/{d['order']['id']}/", None, root)[1]["custom"]), (order["number"], True))
+check("nothing can be changed", call("POST", f"{ADMIN}requests/{deal}/", {}, root)[0], 405)
+stats = call("GET", f"{ADMIN}statistics/", None, root)[1]
+counts = {k: CustomRequest.objects.filter(status=k).count() for k in ("submitted", "quoted", "ordered", "declined", "withdrawn", "expired")}
+decided = counts["ordered"] + counts["declined"] + counts["withdrawn"] + counts["expired"]
+check("the statistics match the database", (stats["submitted"], stats["awaiting_quotation"], stats["ordered"], stats["decided"], stats["conversion_rate"]),
+      (expected, counts["submitted"], counts["ordered"], decided, round(100 * counts["ordered"] / decided, 1)))  # fmt: skip
+check("the overview carries the same statistics", call("GET", "admin/overview/", None, root)[1]["custom_requests"], stats)
 
 check("the real media folders were not touched", [files(f) for f in REAL], real_before)
 print(f"\n{passed} passed, {failed} failed")

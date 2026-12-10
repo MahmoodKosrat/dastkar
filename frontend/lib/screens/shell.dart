@@ -13,6 +13,7 @@ import 'artisan_admin.dart';
 import 'artisan_studio.dart';
 import 'audit.dart';
 import 'categories.dart';
+import 'custom_admin.dart';
 import 'home.dart';
 import 'orders_admin.dart';
 import 'product_admin.dart';
@@ -32,6 +33,7 @@ enum AppSection {
   attributes,
   productsAdmin,
   ordersAdmin,
+  customAdmin,
   admins,
   audit,
   profile,
@@ -44,7 +46,7 @@ List<AppSection> sectionsFor(Account user) => [
     AppSection.users,
     if (user.can(Permission.categories)) AppSection.categories,
     if (user.can(Permission.artisans)) ...[AppSection.applications, AppSection.shops],
-    if (user.isSuperAdmin) ...[AppSection.attributes, AppSection.productsAdmin, AppSection.ordersAdmin, AppSection.admins, AppSection.audit],
+    if (user.isSuperAdmin) ...[AppSection.attributes, AppSection.productsAdmin, AppSection.ordersAdmin, AppSection.customAdmin, AppSection.admins, AppSection.audit],
   ] else ...[
     AppSection.home,
     if (user.isArtisan) AppSection.studio,
@@ -65,6 +67,7 @@ List<AppSection> sectionsFor(Account user) => [
   AppSection.attributes => (Icons.tune, T.attrTitle),
   AppSection.productsAdmin => (Icons.inventory_2_outlined, T.adminProducts),
   AppSection.ordersAdmin => (Icons.receipt_long_outlined, T.adminOrders),
+  AppSection.customAdmin => (Icons.brush_outlined, T.csTitle),
   AppSection.admins => (Icons.shield_outlined, T.admins),
   AppSection.audit => (Icons.list_alt, T.auditLog),
   AppSection.profile => (Icons.person_outline, T.profile),
@@ -114,6 +117,7 @@ class _RoleShellState extends State<RoleShell> {
       'shops' => AppSection.shops,
       'products' => AppSection.productsAdmin,
       'orders' => AppSection.ordersAdmin,
+      'custom' => AppSection.customAdmin,
       'categories' => AppSection.categories,
       'attributes' => AppSection.attributes,
       _ => AppSection.audit,
@@ -177,6 +181,12 @@ class _RoleShellState extends State<RoleShell> {
       session: widget.session,
       initialStatus: _args['status'],
       initialAttention: _args['attention'] == '1',
+    ),
+    AppSection.customAdmin => CustomRequestsAdminView(
+      key: ValueKey('custom $_visit'),
+      session: widget.session,
+      initialStatus: _args['status'],
+      initialShop: int.tryParse(_args['shop'] ?? ''),
     ),
     AppSection.admins => UsersView(
       key: ValueKey('admins $_visit'),

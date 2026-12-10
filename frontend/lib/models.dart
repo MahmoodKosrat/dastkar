@@ -1448,6 +1448,8 @@ class CustomRequestData {
       canWithdraw = json['can_withdraw'] as bool,
       actions = [for (final a in json['actions'] as List<dynamic>? ?? const []) a as String],
       orderId = (json['order'] as Map<String, dynamic>?)?['id'] as int?,
+      customerName = json['customer_name'] as String?,
+      shopId = (json['shop'] as Map<String, dynamic>)['id'] as int?,
       orderNumber = (json['order'] as Map<String, dynamic>?)?['number'] as String?,
       expectedRevision = json['expected_revision'] as int? ?? 0,
       versionsLeft = json['versions_left'] as int? ?? 0,
@@ -1487,6 +1489,10 @@ class CustomRequestData {
   /// and `decline` for the shop.
   final List<String> actions;
 
+  /// The Super Admin's view only: the Customer's name (never a contact detail) and the shop's id.
+  final String? customerName;
+  final int? shopId;
+
   /// The order made from the accepted quotation, once there is one.
   final int? orderId;
   final String? orderNumber;
@@ -1502,4 +1508,30 @@ class CustomRequestData {
   final List<CustomEventRow> timeline;
 
   bool get closed => const {'declined', 'withdrawn', 'expired', 'ordered'}.contains(status);
+}
+
+/// The Super Admin's custom request counts. Drafts are private and never counted; [conversionRate] is
+/// the share of decided requests (ordered, declined, withdrawn, expired) that became an order, null
+/// before any is decided.
+class CustomStats {
+  CustomStats.fromJson(Map<String, dynamic> json)
+    : submitted = json['submitted'] as int,
+      awaitingQuotation = json['awaiting_quotation'] as int,
+      quoted = json['quoted'] as int,
+      ordered = json['ordered'] as int,
+      declined = json['declined'] as int,
+      withdrawn = json['withdrawn'] as int,
+      expired = json['expired'] as int,
+      decided = json['decided'] as int,
+      conversionRate = (json['conversion_rate'] as num?)?.toDouble();
+
+  final int submitted;
+  final int awaitingQuotation;
+  final int quoted;
+  final int ordered;
+  final int declined;
+  final int withdrawn;
+  final int expired;
+  final int decided;
+  final double? conversionRate;
 }

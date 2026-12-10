@@ -31,6 +31,10 @@ Map<String, Object?> overviewJson({int pending = 2, int restricted = 1, bool emp
       'total': n(10), 'pending': n(2), 'active': n(3), 'delivered': n(3), 'cancelled': n(1), 'rejected': n(1),
       'delivered_value_iqd': n(87500), 'needs_attention': n(1),
     },
+    'custom_requests': {
+      'submitted': n(9), 'awaiting_quotation': n(2), 'quoted': n(1), 'ordered': n(3), 'declined': n(1), 'withdrawn': n(1),
+      'expired': n(1), 'decided': n(6), 'conversion_rate': empty ? null : 50.0,
+    },
     'favorites': {'products': n(6), 'shops': n(2)},
     'attention': empty
         ? <Object?>[]

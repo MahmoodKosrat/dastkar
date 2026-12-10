@@ -16,6 +16,8 @@ from artisans.models import Application, BusinessProfile, Product, SpecialtyRequ
 from artisans.products import public_products
 from artisans.shop import public_profiles
 from catalog.models import AttributeDefinition, Category, Subcategory
+from customorders import admin_views as custom_admin
+from customorders import services as custom
 from orders import administration, checkout
 
 from .models import FavoriteProduct, FavoriteShop
@@ -93,7 +95,8 @@ def overview():
             inactive=Count("id", filter=Q(is_active=False, archived_at=None)),
             archived=Count("id", filter=~Q(archived_at=None)),
         ),
-        "orders": orders,
+        "orders": orders,  # custom orders included: their value is counted once, here
+        "custom_requests": custom_admin.statistics(),
         "favorites": {"products": FavoriteProduct.objects.count(), "shops": FavoriteShop.objects.count()},
         "attention": [a for a in attention if a["count"] > 0],
     }
@@ -104,5 +107,6 @@ class OverviewView(APIView):
 
     def get(self, request):
         checkout.expire_overdue(limit=administration.EXPIRE_AT_MOST)  # the statistics must not count holds that already lapsed
+        custom.expire_overdue(limit=administration.EXPIRE_AT_MOST)  # nor requests whose deadline passed
         recent = AuditLog.objects.select_related("actor", "target")[:5]
         return Response({**overview(), "recent": AuditLogSerializer(recent, many=True).data})
