@@ -1,0 +1,184 @@
+"""Stage 9.3 end to end: the Customer's custom requests over HTTP, against a disposable server and
+database. Usage (from backend/, with the same environment as `scripts/demo-env.sh server`):
+custom_e2e.py <file containing the Super Admin password>
+
+The shop's quotation has no API yet (Stage 9.4), so it is made in this process through the service,
+on the same database. Time is moved only inside this process. Refuses anything but dastkar_demo_*."""
+
+import io
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import timedelta
+from pathlib import Path
+
+sys.path.insert(0, os.getcwd())
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "dastkar.settings")
+import django  # noqa: E402
+
+django.setup()
+from django.conf import settings  # noqa: E402
+from django.db import connection  # noqa: E402
+
+with connection.cursor() as cursor:
+    cursor.execute("SELECT current_database()")
+    assert cursor.fetchone()[0].startswith("dastkar_demo_"), "REFUSED: not a disposable database"
+
+from PIL import Image  # noqa: E402
+
+from accounts.models import User  # noqa: E402
+from artisans.models import Notification  # noqa: E402
+from customorders import services  # noqa: E402
+from customorders.models import CustomEvent, CustomRequest, RequestImage  # noqa: E402
+
+BASE = "http://127.0.0.1:8001/api/"
+PW = Path(sys.argv[1]).read_text()
+STAMP = str(int(time.time()))[-8:]
+REAL = [settings.BASE_DIR / "media", settings.BASE_DIR / "private_media"]
+passed = failed = 0
+
+
+def files(folder):
+    return sorted(str(p) for p in Path(folder).rglob("*")) if Path(folder).is_dir() else []
+
+
+real_before = [files(f) for f in REAL]
+
+
+def call(method, path, body=None, token=None, raw=None, kind="application/json", full=False):
+    headers = {"Content-Type": kind}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = raw if raw is not None else None if body is None else json.dumps(body).encode()
+    url = path if path.startswith("http") else BASE + path
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data, headers, method=method)) as r:
+            text = r.read()
+            if full:
+                return r.status, text, r.headers
+            return r.status, json.loads(text) if text else {}
+    except urllib.error.HTTPError as e:
+        text = e.read()
+        if full:
+            return e.code, text, e.headers
+        return e.code, json.loads(text) if text else {}
+
+
+def check(name, got, want):
+    global passed, failed
+    good = got == want
+    passed, failed = passed + good, failed + (not good)
+    print(("PASS  " if good else "FAIL  ") + name + ("" if good else f": got {got!r}, wanted {want!r}"))
+
+
+def login(email):
+    return call("POST", "auth/login/", {"email": email, "password": PW})[1]["access"]
+
+
+def register(tag, n):
+    s, r = call("POST", "auth/register/", {"email": f"{tag}{STAMP}@example.test", "full_name": tag.title(), "phone_number": f"+9647{n}{STAMP}", "password": PW})
+    assert s == 201, (s, r)
+    return r["access"], r["user"]["id"]
+
+
+def png():
+    buf = io.BytesIO()
+    Image.new("RGB", (96, 96), "teal").save(buf, "PNG")
+    return b'--b\r\nContent-Disposition: form-data; name="image"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n' + buf.getvalue() + b"\r\n--b--\r\n"
+
+
+def code(r):
+    e = r.get("error", {})
+    return e.get("code"), e.get("codes", {})
+
+
+root = login("root@example.test")
+cats = call("GET", "catalog/categories/")[1]["results"]
+craft = next(c for c in cats if c["name"] == "Handmade Crafts")
+sub = next(s for s in call("GET", f"catalog/categories/{craft['id']}/")[1]["subcategories"] if s["name"] == "Pottery and ceramics")["id"]
+
+# --- An approved Artisan whose shop takes custom requests, with one customizable product
+maker, maker_id = register("maker", 5)
+call("POST", "artisans/application/", {}, maker)
+call("PATCH", "artisans/application/", {"business_name": f"Clay {STAMP}", "description": "d", "operates_from": "home", "city": "Erbil", "district": "Ankawa",
+     "public_phone": f"07505{STAMP[-6:]}", "accept_terms": True, "accept_public_phone": True, "specialties": [sub]}, maker)
+app = call("POST", "artisans/application/submit/", {}, maker)[1]["id"]
+call("POST", f"admin/artisans/applications/{app}/approve/", {"specialties": [{"subcategory": sub, "approved": True, "reason": ""}]}, root)
+check("the shop turns custom requests on", call("PATCH", "artisans/shop/", {"accepts_custom_orders": True}, maker)[0], 200)
+slug = call("GET", "artisans/shop/", None, maker)[1]["slug"]
+pid = call("POST", "artisans/products/", {"subcategory": sub, "title": "Plain bowl", "description": "d", "price_iqd": 9000, "stock_quantity": 3,
+           "is_customizable": True, "attributes": {"materials": "Clay"}}, maker)[1]["id"]
+call("POST", f"artisans/products/{pid}/images/", token=maker, raw=png(), kind="multipart/form-data; boundary=b")
+check("the product is published", call("POST", f"artisans/products/{pid}/publish/", {}, maker)[0], 200)
+
+buyer, buyer_id = register("buyer", 6)
+stranger, _ = register("stranger", 8)
+FORM = {"shop": slug, "subcategory": sub, "title": "A named bowl", "description": "Blue, with my name", "quantity": 2}
+
+# --- Drafts
+s, d = call("POST", "custom/requests/", {**FORM, "product": pid, "budget_iqd": 40000}, buyer)
+check("a draft is created", (s, d.get("status"), d.get("product", {}).get("id")), (201, "draft", pid))
+rid = d["id"]
+check("a draft is edited", call("PATCH", f"custom/requests/{rid}/", {"quantity": 3, "instructions": "Gift wrap"}, buyer)[1]["quantity"], 3)
+check("an unknown field is refused", code(call("POST", "custom/requests/", {**FORM, "status": "quoted"}, buyer)[1])[1].get("status"), ["unknown_field"])
+check("a past date is refused", code(call("POST", "custom/requests/", {**FORM, "preferred_date": "2020-01-01"}, buyer)[1])[1].get("preferred_date"), ["in_the_past"])
+check("the own shop is refused", code(call("POST", "custom/requests/", FORM, maker)[1])[1].get("shop"), ["own_shop"])
+check("an unknown shop is refused", code(call("POST", "custom/requests/", {**FORM, "shop": "nope"}, buyer)[1])[1].get("shop"), ["unknown"])
+extra = [call("POST", "custom/requests/", FORM, buyer)[1]["id"] for _ in range(2)]
+check("the fourth draft is refused", code(call("POST", "custom/requests/", FORM, buyer)[1])[0], "draft_limit")
+for x in extra:
+    check("a draft is deleted", call("DELETE", f"custom/requests/{x}/", None, buyer)[0], 204)
+
+# --- Pictures
+s, d = call("POST", f"custom/requests/{rid}/images/", token=buyer, raw=png(), kind="multipart/form-data; boundary=b")
+check("a picture is added", (s, len(d["images"])), (201, 1))
+url = d["images"][0]["url"]
+check("the picture address is an API path", url.startswith(f"{BASE}custom/requests/{rid}/images/"), True)
+s, body, headers = call("GET", url, token=buyer, full=True)
+check("the owner sees it, never cached", (s, headers.get("Cache-Control"), body[:4]), (200, "private, no-store", b"\x89PNG"))
+for who, name in ((stranger, "another Customer"), (maker, "the shop before submission")):
+    check(f"{name} gets 404 for the picture", call("GET", url, token=who, full=True)[0], 404)
+    check(f"{name} gets 404 for the request", call("GET", f"custom/requests/{rid}/", None, who)[0], 404)
+check("staff get no Customer API", call("GET", url, token=root, full=True)[0], 403)
+check("no storage path or contact detail is sent", any(t in json.dumps(d) for t in ("customorders/requests", "@example.test", "0750")), False)
+stored = RequestImage.objects.get(request_id=rid).image
+check("the file is in the disposable private folder", Path(stored.path).is_relative_to(Path(settings.PRIVATE_MEDIA_ROOT)), True)
+
+# --- Submission and the freeze
+s, d = call("POST", f"custom/requests/{rid}/submit/", {}, buyer)
+check("the request is submitted", (s, d["status"], d["can_edit"]), (200, "submitted", False))
+check("a repeated submission changes nothing", (call("POST", f"custom/requests/{rid}/submit/", {}, buyer)[0], CustomEvent.objects.filter(request_id=rid).count()), (200, 1))
+check("a submitted request cannot be edited", code(call("PATCH", f"custom/requests/{rid}/", {"title": "x"}, buyer)[1])[0], "not_a_draft")
+check("its pictures are frozen", code(call("POST", f"custom/requests/{rid}/images/", token=buyer, raw=png(), kind="multipart/form-data; boundary=b")[1])[0], "not_a_draft")
+check("the addressed shop sees the picture now", call("GET", url, token=maker, full=True)[0], 200)
+
+# --- A quotation (service: Stage 9.4 adds its API) and the Customer's notice
+quote = services.offer_quote(User.objects.get(pk=maker_id), rid, {"unit_price_iqd": 25000, "completion_days": 10, "terms": "Paint included"}, 0)
+me = call("GET", "artisans/me/", None, buyer)[1]
+check("one custom notice is waiting", (me["unread_custom_notices"], me["unread_order_notices"], me["unread_notifications"]), (1, 0, 0))
+check("its message is the number only", call("GET", "artisans/notifications/?scope=custom", None, buyer)[1][0]["message"], f"CR-{rid:06d}")
+check("reading marks only custom notices", call("POST", "artisans/notifications/?scope=custom", None, buyer)[0], 204)
+d = call("GET", f"custom/requests/{rid}/", None, buyer)[1]
+check("the quotation is shown", (d["status"], d["quotes"][0]["total_iqd"], d["quotes"][0]["status"]), ("quoted", 75000, "offered"))
+check("the timeline names who acted", [(e["subject"], e["status"], e["by"]) for e in d["timeline"]], [("request", "submitted", "customer"), ("quote", "offered", "shop"), ("request", "quoted", "shop")])
+
+# --- Withdrawal
+s, d = call("POST", f"custom/requests/{rid}/withdraw/", {}, buyer)
+check("the request is withdrawn with its quotation", (s, d["status"], d["quotes"][0]["status"], d["can_withdraw"]), (200, "withdrawn", "withdrawn", False))
+check("it is in the closed tab", [r["id"] for r in call("GET", "custom/requests/?state=closed", None, buyer)[1]["results"]], [rid])
+check("withdrawing notified nobody", Notification.objects.filter(user_id=buyer_id, read_at=None).count(), 0)
+
+# --- Expiry, applied by the list (bounded) with the clock moved in this process
+late = call("POST", "custom/requests/", FORM, buyer)[1]["id"]
+call("POST", f"custom/requests/{late}/submit/", {}, buyer)
+row = CustomRequest.objects.get(pk=late)
+check("a due deadline expires the request", services.lapse(late, now=row.expires_at + timedelta(seconds=1)), True)
+check("the Customer is told once", list(Notification.objects.filter(user_id=buyer_id, kind="custom_expired").values_list("message", flat=True)), [row.number])
+check("it shows as expired", call("GET", f"custom/requests/{late}/", None, buyer)[1]["status"], "expired")
+
+check("the real media folders were not touched", [files(f) for f in REAL], real_before)
+print(f"\n{passed} passed, {failed} failed")
+sys.exit(1 if failed else 0)

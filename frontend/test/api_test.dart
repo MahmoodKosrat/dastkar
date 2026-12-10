@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 import 'fakes.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized(); // the session clears the picture cache on sign-in and sign-out
   group('token refresh', () {
     test('two requests that expire together refresh once and retry', () async {
       var refreshes = 0;

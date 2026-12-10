@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n.dart';
 import '../models.dart';
 import '../session.dart';
+import 'custom_requests.dart' show RequestCustomButton;
 import '../theme.dart';
 import '../widgets.dart';
 import 'cart.dart';
@@ -136,6 +137,8 @@ class PublicProductScreen extends StatelessWidget {
                     ),
                   ),
                   AddToCartButton(session: session, product: product),
+                  if (product.customizable && product.shopState == 'open')
+                    RequestCustomButton(session: session, shopSlug: product.shopSlug, product: product),
                 ],
               ),
             ),

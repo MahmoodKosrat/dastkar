@@ -26,7 +26,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from accounts.models import User
 from artisans.eligibility import publishing_eligibility
-from artisans.models import BusinessProfile
+from artisans.models import BusinessProfile, Notification
 from artisans.products import public_products
 from artisans.shop import shop_state
 from catalog.models import Category, Subcategory
@@ -161,10 +161,29 @@ def _live_quote(request):
     return Quote.objects.select_for_update().filter(request=request, status="offered").first()
 
 
+def _customer_notice(request, actor, subject, before, after):
+    """The Customer's notice for this change, or None. The Customer's own steps notify nobody."""
+    if actor is not None and actor.pk == request.customer_id:
+        return None
+    if subject == "quote":
+        return "custom_quoted" if after == "offered" else None
+    if after in ("declined", "expired"):
+        return f"custom_{after}"
+    if (before, after) == ("quoted", "submitted"):  # the quotation ended without the Customer
+        return "custom_quote_expired" if actor is None else "custom_quote_withdrawn"
+    return None
+
+
 def _record(request, actor, subject, before, after, quote=None, note=""):
-    return CustomEvent.objects.create(
+    """The only way the history grows. The notice comes from the event, in its transaction: a rollback
+    removes it, and a repeated request, which makes no event, makes none. It holds the number only."""
+    event = CustomEvent.objects.create(
         request=request, quote=quote, subject=subject, actor=actor, from_status=before, to_status=after, note=note
     )
+    kind = _customer_notice(request, actor, subject, before, after)
+    if kind:
+        Notification.objects.create(user_id=request.customer_id, kind=kind, message=request.number)
+    return event
 
 
 def _move_request(request, actor, status, note="", **fields):

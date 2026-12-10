@@ -2,6 +2,9 @@
 library;
 
 import 'dart:async';
+import 'dart:ui' show Codec, ImmutableBuffer;
+
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1092,8 +1095,10 @@ String formatDateTime(DateTime date) {
   return '${formatDate(date)} ${two(date.hour)}:${two(date.minute)}';
 }
 
-/// A picture that needs the signed-in person's token (private application pictures).
-class PrivateImage extends StatefulWidget {
+/// A picture that needs the signed-in person's token (private application, product and custom-request
+/// pictures). Its cache identity holds the session, so a picture loaded for one account can never be
+/// found for the next, and an answer that arrives after a sign-out is refused before it is cached.
+class PrivateImage extends StatelessWidget {
   const PrivateImage(
     this.url, {
     super.key,
@@ -1108,37 +1113,53 @@ class PrivateImage extends StatefulWidget {
   final IconData fallback;
 
   @override
-  State<PrivateImage> createState() => _PrivateImageState();
-}
-
-class _PrivateImageState extends State<PrivateImage> {
-  late final Future<Map<String, String>> _headers = widget.api.imageHeaders();
-
-  @override
   Widget build(BuildContext context) {
     final box = Container(
-      width: widget.size,
-      height: widget.size,
+      width: size,
+      height: size,
       color: Palette.primarySoft,
-      child: Icon(widget.fallback, color: Palette.primary),
+      child: Icon(fallback, color: Palette.primary),
     );
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
-      child: widget.url == null
+      child: url == null
           ? box
-          : FutureBuilder<Map<String, String>>(
-              future: _headers,
-              builder: (context, snapshot) => !snapshot.hasData
-                  ? box
-                  : Image.network(
-                      widget.url!,
-                      headers: snapshot.data,
-                      width: widget.size,
-                      height: widget.size,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => box,
-                    ),
+          : Image(
+              image: PrivateNetworkImage(url!, api),
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              frameBuilder: (_, child, frame, sync) => frame == null && !sync ? box : child,
+              errorBuilder: (_, _, _) => box,
             ),
     );
   }
+}
+
+/// Loads through [ApiClient.privateBytes]; equal only for the same address in the same session.
+class PrivateNetworkImage extends ImageProvider<PrivateNetworkImage> {
+  PrivateNetworkImage(this.url, this.api) : session = api.generation;
+
+  final String url;
+  final ApiClient api;
+  final int session;
+
+  @override
+  Future<PrivateNetworkImage> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(PrivateNetworkImage key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(codec: _load(key, decode), scale: 1);
+
+  Future<Codec> _load(PrivateNetworkImage key, ImageDecoderCallback decode) async {
+    if (api.generation != key.session) throw const ApiError('session_expired', status: 401);
+    final bytes = await api.privateBytes(key.url); // refuses an answer for an earlier session
+    return decode(await ImmutableBuffer.fromUint8List(bytes));
+  }
+
+  @override
+  bool operator ==(Object other) => other is PrivateNetworkImage && other.url == url && other.session == session;
+
+  @override
+  int get hashCode => Object.hash(url, session);
 }

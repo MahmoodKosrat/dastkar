@@ -85,6 +85,7 @@ REST_FRAMEWORK = {
         "login": "10/min",  # per client address
         "login_account": "20/hour",  # per email
         "token": "30/min",  # refresh and logout, per client address
+        "custom_images": "60/hour",  # reference-picture uploads, per account
     },
     # 0 ignores X-Forwarded-For, which clients can forge. Behind reverse proxies,
     # set this to how many there are.

@@ -770,3 +770,30 @@ Backend only; owner-approved 10 December 2026 (with Stage 9.1). The 592-test res
 | Real database migrated | `customorders` 0001 applied; 49 migrations. Row counts and hashes of every other table identical before and after, except `django_content_type` (32 to 36) and `auth_permission` (132 to 148). 4 tables, 6 triggers, 21 constraints, 8 indexes present; 0 requests. `manage.py check` and `makemigrations --check` clean |
 
 **Remaining limits:** no endpoint, notice, Flutter screen or conversion yet; the real database is not paired for file removal; `expire_orders` and `expire_custom_requests` are both unscheduled and must run every five minutes before deployment.
+
+## Phase 9.3: Customer custom request interface (10 December 2026)
+
+Owner-approved on 10 December 2026. No migration. The table below is the first integration run; the final verification after the review corrections is the next section.
+
+| Run | Result |
+|---|---|
+| Django `customorders`, `artisans`, `marketplace` (the apps touched: new views, notices, the notification scope) | **262 passed**. The full 592-test regression was not repeated |
+| New Django tests (`customorders/test_api.py`, 13) | Draft create, edit, delete; submit and withdraw with repeats; refused fields, unknown and non-public shops, own shop, non-customizable product; draft and per-shop limits; every endpoint `404` for another Customer, another Artisan and the shop before submission, `403` for staff, `401` for guests; picture upload, `no-store` viewing, refusals, five-picture cap and removal; Open and Closed tabs, pages, the same number of queries for 1 and 3 rows; a list applying a due deadline; notice recipients, kinds, messages, no duplicates on repeats, no notice for the Customer's own steps, the counter and the scope |
+| `manage.py check`, `makemigrations --check` | No issues, no changes |
+| Flutter `analyze`, `test` | No issues; **269 passed, 2 skipped** (10 new in `custom_requests_test.dart`; `api_test.dart` now starts the test binding because the session empties the picture cache) |
+| Live Customer workflow (`e2e/custom_e2e.py`, new, disposable `dastkar_demo_p93`, since dropped) | **38 of 38**: drafts, refusals, the draft limit, pictures and their privacy, submission and the freeze, the shop seeing pictures only after submission, a quotation made through the service (no shop API yet) with its notice, withdrawal, expiry, and the real media folders untouched |
+
+New Flutter tests: tabs, pages and the `custom` scope being marked read; saving a draft once under a double tap, then adding and removing a picture; a lost answer when creating; submitting with the freeze warning, once, then withdrawing; a refusal explained and the request read again; quotations newest first with no accept button; an answer for a signed-out account not shown; the picture cache emptied on sign-out; the shop entry point for guests and Customers; Kurdish and Arabic without overflow (it found and fixed an overflowing quotation header).
+
+**Not tested:** the Android emulator, a physical phone and iOS; the device gallery picker (tests replace it); the upload throttle; concurrent uploads and orphan cleanup (carried into 9.7).
+
+### Phase 9.3 review corrections (10 December 2026)
+
+| Correction | Result |
+|---|---|
+| Private pictures across accounts | `PrivateImage` now loads through `ApiClient.privateBytes` with a cache identity that includes the session (`PrivateNetworkImage`). An answer arriving after sign-out is refused before decoding or caching, and the token is sent only to the API origin. 4 new Flutter tests: the in-flight refusal, the same session getting the bytes and no request to another host, keys differing across sessions, and a picture loading at sign-out being neither shown nor cached |
+| Lost draft-creation answer | The form shows "Open My custom requests", which replaces the form with the list where the draft appears; nothing is retried. 1 new Flutter test |
+| Upload throttle | `ThrottleTests`: with the rate set to 2 an hour, the third upload is `429 throttled` with `Retry-After`, no row or file is added, another account still uploads, reading is not limited; the configured rate is 60 an hour |
+| Runs | Flutter `analyze` clean; full Flutter suite **274 passed, 2 skipped** (rerun because `PrivateImage` is shared by every private picture); `customorders.test_api` **14 passed**; `manage.py check` and `makemigrations --check` clean. The Django full suite and the live workflow were not repeated (no backend code changed besides the test) |
+
+**Deferred to Stage 9.7:** emulator, gallery picker and full integration verification; concurrent uploads and orphan cleanup.

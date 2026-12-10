@@ -233,6 +233,28 @@ class ApiClient {
 
   DateTime? _headersAt;
 
+  /// Which signed-in session this is; it changes on every sign-in and sign-out.
+  int get generation => _generation;
+
+  /// A private picture's bytes, for the session that asked. The token goes only to the API's own
+  /// origin, and an answer that arrives after the session changed is refused: one account's picture
+  /// is never shown to, or cached for, the next.
+  Future<Uint8List> privateBytes(String url) async {
+    final generation = _generation;
+    final uri = Uri.parse(url);
+    if (uri.origin != Uri.parse(apiBaseUrl).origin) throw const ApiError('not_found', status: 404);
+    final headers = await imageHeaders();
+    final http.Response response;
+    try {
+      response = await _client.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+    } on Exception {
+      throw const ApiError(ApiError.network);
+    }
+    if (generation != _generation) throw const ApiError('session_expired', status: 401);
+    if (response.statusCode != 200) throw ApiError('not_found', status: response.statusCode);
+    return response.bodyBytes;
+  }
+
   // --- Artisan applications and specialties ---------------------------------
 
   Future<ArtisanMe> artisanMe() async {
@@ -902,6 +924,46 @@ class ApiClient {
 
   Future<void> removeImage(String kind, int id) =>
       _send('DELETE', 'admin/catalog/$kind/$id/image/');
+
+  // --- Custom requests (the Customer's) ---------------------------------------
+
+  CustomRequestData _custom(Map<String, dynamic> json) {
+    try {
+      return CustomRequestData.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  /// The account's own requests, newest first: drafts and open ones, or the closed ones.
+  Future<Paged<CustomRequestData>> customRequests({required bool closed, int page = 1}) async => _paged(
+    await _send('GET', 'custom/requests/', query: {'state': closed ? 'closed' : 'open', if (page > 1) 'page': '$page'}),
+    CustomRequestData.fromJson,
+  );
+
+  Future<CustomRequestData> customRequest(int id) async => _custom(await _send('GET', 'custom/requests/$id/'));
+
+  /// A new draft; [fields] name the shop by its slug.
+  Future<CustomRequestData> createCustomRequest(Map<String, Object?> fields) async =>
+      _custom(await _send('POST', 'custom/requests/', body: fields));
+
+  Future<CustomRequestData> saveCustomRequest(int id, Map<String, Object?> fields) async =>
+      _custom(await _send('PATCH', 'custom/requests/$id/', body: fields));
+
+  Future<void> deleteCustomRequest(int id) => _send('DELETE', 'custom/requests/$id/');
+
+  /// Repeating it on a request already submitted changes nothing.
+  Future<CustomRequestData> submitCustomRequest(int id) async =>
+      _custom(await _send('POST', 'custom/requests/$id/submit/', body: const {}));
+
+  Future<CustomRequestData> withdrawCustomRequest(int id) async =>
+      _custom(await _send('POST', 'custom/requests/$id/withdraw/', body: const {}));
+
+  Future<CustomRequestData> addCustomImage(int id, List<int> bytes, String name) async =>
+      _custom(await _send('POST', 'custom/requests/$id/images/', upload: (bytes: bytes, name: name)));
+
+  Future<CustomRequestData> deleteCustomImage(int id, int imageId) async =>
+      _custom(await _send('DELETE', 'custom/requests/$id/images/$imageId/'));
 
   // --- Transport ------------------------------------------------------------
 

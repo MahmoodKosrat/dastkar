@@ -560,7 +560,8 @@ class ArtisanMe {
       canApply = json['can_apply'] as bool,
       unread = json['unread_notifications'] as int,
       unreadOrders = json['unread_order_notices'] as int? ?? 0,
-      unreadShopOrders = json['unread_shop_order_notices'] as int? ?? 0;
+      unreadShopOrders = json['unread_shop_order_notices'] as int? ?? 0,
+      unreadCustom = json['unread_custom_notices'] as int? ?? 0;
 
   final ArtisanProfile? profile;
   final ArtisanApplication? application;
@@ -570,6 +571,9 @@ class ArtisanMe {
   /// Order updates not yet seen: as a Customer, and as the shop's owner.
   final int unreadOrders;
   final int unreadShopOrders;
+
+  /// Custom-request updates from shops and deadlines, not yet seen.
+  final int unreadCustom;
 }
 
 /// A row of the reviewers' application list.
@@ -842,6 +846,7 @@ class PublicProduct {
       title = json['title'] as String,
       description = json['description'] as String,
       subcategory = (json['subcategory'] as Map<String, dynamic>)['name'] as String,
+      subcategoryId = (json['subcategory'] as Map<String, dynamic>)['id'] as int?,
       category = (json['subcategory'] as Map<String, dynamic>)['category'] as String,
       price = json['price_iqd'] as int?,
       discount = json['discount_price_iqd'] as int?,
@@ -875,6 +880,7 @@ class PublicProduct {
   final String title;
   final String description;
   final String subcategory;
+  final int? subcategoryId;
   final String category;
   final int? price;
   final int? discount;
@@ -1319,4 +1325,111 @@ class OrderSummary {
           for (final key in keys)
             if (((json as Map<String, dynamic>)[key] as String? ?? '').isNotEmpty) json[key] as String,
         ];
+}
+
+// --- Custom requests (Phase 9) ---------------------------------------------------------------
+
+/// One version of a shop's quotation, as the Customer reads it.
+class CustomQuote {
+  CustomQuote.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      revision = json['revision'] as int,
+      status = json['status'] as String,
+      unitPrice = json['unit_price_iqd'] as int,
+      quantity = json['quantity'] as int,
+      total = json['total_iqd'] as int,
+      completionDays = json['completion_days'] as int,
+      terms = json['terms'] as String? ?? '',
+      validUntil = _date(json['valid_until'])!;
+
+  final int id;
+  final int revision;
+  final String status;
+  final int unitPrice;
+  final int quantity;
+  final int total;
+  final int completionDays;
+  final String terms;
+  final DateTime validUntil;
+}
+
+class CustomEventRow {
+  CustomEventRow.fromJson(Map<String, dynamic> json)
+    : at = _date(json['at'])!,
+      subject = json['subject'] as String,
+      fromStatus = json['from_status'] as String? ?? '',
+      status = json['status'] as String,
+      revision = json['revision'] as int?,
+      note = json['note'] as String? ?? '',
+      by = json['by'] as String;
+
+  final DateTime at;
+  final String subject; // request or quote
+  final String fromStatus;
+  final String status;
+  final int? revision;
+  final String note;
+  final String by; // customer, shop, admin or system
+}
+
+/// A custom request of the signed-in Customer. What may be done comes from the server.
+class CustomRequestData {
+  CustomRequestData.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      number = json['number'] as String,
+      status = json['status'] as String,
+      shopSlug = (json['shop'] as Map<String, dynamic>)['slug'] as String,
+      shopName = (json['shop'] as Map<String, dynamic>)['business_name'] as String,
+      subcategory = (json['subcategory'] as Map<String, dynamic>)['id'] as int,
+      subcategoryNames = {
+        for (final e in ((json['subcategory'] as Map<String, dynamic>)['names'] as Map<String, dynamic>).entries)
+          e.key: e.value as String,
+      },
+      productId = (json['product'] as Map<String, dynamic>?)?['id'] as int?,
+      productTitle = (json['product'] as Map<String, dynamic>?)?['title'] as String?,
+      title = json['title'] as String,
+      description = json['description'] as String,
+      quantity = json['quantity'] as int,
+      budget = json['budget_iqd'] as int?,
+      preferredDate = json['preferred_date'] as String?,
+      instructions = json['instructions'] as String? ?? '',
+      createdAt = _date(json['created_at'])!,
+      submittedAt = _date(json['submitted_at']),
+      expiresAt = _date(json['expires_at']),
+      declineReason = json['decline_reason'] as String? ?? '',
+      canEdit = json['can_edit'] as bool,
+      canWithdraw = json['can_withdraw'] as bool,
+      images = [
+        for (final i in json['images'] as List<dynamic>)
+          (id: (i as Map<String, dynamic>)['id'] as int, url: i['url'] as String),
+      ],
+      quotes = [for (final q in json['quotes'] as List<dynamic>) CustomQuote.fromJson(q as Map<String, dynamic>)],
+      timeline = [for (final e in json['timeline'] as List<dynamic>) CustomEventRow.fromJson(e as Map<String, dynamic>)];
+
+  final int id;
+  final String number;
+  final String status;
+  final String shopSlug;
+  final String shopName;
+  final int subcategory;
+  final Map<String, String> subcategoryNames;
+  final int? productId;
+  final String? productTitle;
+  final String title;
+  final String description;
+  final int quantity;
+  final int? budget;
+  final String? preferredDate; // YYYY-MM-DD
+  final String instructions;
+  final DateTime createdAt;
+  final DateTime? submittedAt;
+  final DateTime? expiresAt;
+  final String declineReason;
+  final bool canEdit;
+  final bool canWithdraw;
+  final List<({int id, String url})> images;
+  final List<CustomQuote> quotes; // newest version first
+  final List<CustomEventRow> timeline;
+
+  bool get closed => const {'declined', 'withdrawn', 'expired', 'ordered'}.contains(status);
 }

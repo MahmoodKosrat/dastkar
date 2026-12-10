@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n.dart';
 import '../models.dart';
 import '../session.dart';
+import 'custom_requests.dart' show RequestCustomButton;
 import '../theme.dart';
 import '../widgets.dart';
 import 'marketplace.dart';
@@ -258,6 +259,7 @@ class ShopView extends StatelessWidget {
           ],
         ),
         if (shop.stateMessage.isNotEmpty) Notice(shop.stateMessage, tone: Tone.saffron),
+        if (shop.custom && shop.state == 'open') RequestCustomButton(session: session, shopSlug: shop.slug),
         if (shop.bio.isNotEmpty || shop.description.isNotEmpty)
           Section(
             title: context.tr(T.shopBio),

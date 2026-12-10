@@ -6,6 +6,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'addresses.dart';
+import 'custom_requests.dart' show openCustomRequests;
 import 'orders.dart';
 
 Future<void> confirmLogout(BuildContext context, Session session) async {
@@ -137,6 +138,12 @@ class _ProfileViewState extends State<ProfileView> {
                   onPressed: () => openOrders(context, widget.session),
                   icon: const Icon(Icons.receipt_long_outlined),
                   label: Text(context.tr(T.ordTitle)),
+                ),
+              if (!(widget.session.user?.isAdmin ?? false))
+                OutlinedButton.icon(
+                  onPressed: () => openCustomRequests(context, widget.session),
+                  icon: const Icon(Icons.brush_outlined),
+                  label: Text(context.tr(T.crTitle)),
                 ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(

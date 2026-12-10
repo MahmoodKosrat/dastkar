@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
 import 'api.dart';
 import 'cart.dart';
@@ -119,14 +120,21 @@ class Session extends ChangeNotifier {
     status = SessionStatus.signedIn;
     favorites.clear(); // never carry the previous account's hearts over
     cart.reset();
+    _forgetPictures();
     await cart.restore(account.id);
     notifyListeners();
   }
+
+  /// Private pictures are cached by address, not by account: another account must never see them.
+  void _forgetPictures() => PaintingBinding.instance.imageCache
+    ..clear()
+    ..clearLiveImages();
 
   void _signedOut(T? reason) {
     user = null;
     favorites.clear();
     cart.reset();
+    _forgetPictures();
     notice = reason;
     status = SessionStatus.signedOut;
     notifyListeners();
