@@ -892,3 +892,69 @@ Verification and hardening; completed and owner-approved on 11 December 2026, wh
 ### Phase 9.7 final verification (11 December 2026)
 
 Full Django suite rerun alone on the final code: **678 passed, 0 failed** (the earlier run was 677 of 678, its one failure a test bug). Already completed and not repeated, with their results in the tables above: the seeded 600-step lifecycle test with invariants (`customorders/test_invariants.py`), the concurrent upload and orphan-sweep tests (`PictureRaceTests`, 6), the populated rollback and reapplication (`dastkar_demo_m97`, and a restored copy of the real backup), the live API and UI suites, the Phase 8 and 9 live workflows, security E2E 254/254, Flutter 305 passed and the emulator runs. The former-Artisan picture fix has its regression test, `test_a_shop_owner_without_the_artisan_role_sees_nothing`. Real media pairing and destructive orphan cleanup remain disabled; both `expire_orders` and `expire_custom_requests` must still be scheduled every five minutes; no physical phone, iOS or tablet run.
+
+## Phase 10.2: Messaging backend foundation (11 December 2026)
+
+Implemented, verified and **owner-approved (11 December 2026)**. Backend only: no endpoint, screen, polling client, notification centre or push. New: app `messaging`, migrations `messaging` 0001 and `artisans` 0006. Reference: [docs/artisans.md](artisans.md#messaging-phase-10).
+
+| Run | Result |
+|---|---|
+| Django `messaging` (new, 139 tests: validation 11, database rules 24, services 58, notices 14, concurrency 20, lock audit 12) | **139 passed** |
+| Django full suite, run alone | **817/817 passed** (OK, 1401 s): the earlier 678 plus the 139 new. Run before the final correction below; **not repeated afterwards** |
+| `manage.py check`, `makemigrations --check` | No issues, no changes |
+| `git diff --check` | Clean |
+| Flutter, security E2E, live workflows, emulator | **Not run** (no Flutter or endpoint change in this stage) |
+
+**What the tests cover.** Constraints, triggers and foreign keys (unique pair and request, no draft, no self-messaging, identity immutable, monotonic counters and markers, commit-time counter and no-empty-conversation checks, immutable messages, sender and reference rules, custom-origin orders only in their request's conversation, real foreign keys and `PROTECT`); Unicode (Sorani, Arabic, emoji, ZWNJ and ZWJ kept; invisible, bidi and control characters refused; visually empty messages refused; 2000 characters counted as characters); authorization (strangers, staff, role loss, suspension, restriction, closed and vacation shops, former Artisans); creation rules; closure with no active-order bypass; idempotency (replay writes nothing, every fingerprint input, cross-conversation key, replay needs only read access, lookup); sequences and unread (a send never moves the sender's marker, acknowledgement validation, badge counts conversations, state survives losing and regaining access); limits (rolling 24 hours, unanswered run and its exemption, creation cap, no lifetime cap); grouped notices (one unread row, activity moved, read when the marker catches up, history kept, nothing for the sender, rollback and replay leave none, no private text) and the five legacy scopes, counters, `artisans/me` and bulk mark-read unchanged; query counts independent of conversation length.
+
+**Deterministic concurrency** (`test_concurrency.py`; a real transaction is held inside its locks, the competing service starts, and the test waits until PostgreSQL reports it blocked): order-referenced send against confirmation and suspension; product-referenced send against checkout and a product change; custom send against quotation acceptance and the deadline; general send against a category change and a selling restriction; each of these in both arrival orders; order termination with the send first and with the cancellation first; a product hidden first; the deferred foreign-key check at commit beside a queued exclusive request; a request converted between the look and the locks (planned again on S-O) and a plan stale twice (`try_again`); close, reopen and acknowledgement racing a loss of access (customer suspended, shop role removed; nothing changes, `404`); send against acknowledgement in both orders; sends, closes, reopens and acknowledgements together (gapless sequences); one conversation from simultaneous creations; one key sent five times at once; one key for two conversations (one conflict, no empty conversation); the creation cap exact at 3 of 6 simultaneous; deadlock retried once, exhausted as `try_again`, other errors not retried. **No deadlock, lost update or lock wait that does not end occurred.**
+
+**Lock audit** (`test_lock_audit.py`): the SQL of real sends matches the declared sequences S-G, S-P, S-O (with and without the catalog tail, and with the request share when a custom conversation is created), S-C and the toggles; the cart is taken only when a Customer creates a conversation by slug; a replay and a lookup take no lock; and every existing service that locks an order (`cancel_pending`, `pay`, `fulfillment.act` for each step, `expire_overdue`, `administration.cancel`) takes it before any other row lock (the precondition of S-O). Read by hand: every `checkout.expire_overdue` call site in `orders/views.py`, `orders/administration.py`, `marketplace/overview.py` and `customorders` runs outside a transaction (no `ATOMIC_REQUESTS`); the two `FOR UPDATE` statements in the custom-order triggers run after the service already holds the request; catalog changes take one row (a subcategory change locks its category first); `approve` and `decide_request` only add specialties.
+
+**Defect found by the tests and fixed:** a message naming a product and an order was refused by the database check but surfaced as an integrity error instead of `400 invalid_reference`; `_plan_send` now validates it. All other first-run failures were test mistakes (a second Super Admin, tests that backdated rows the triggers rightly protect, a fake error without a cause, a query count that included the one-time notice insert).
+
+**An interrupted run, honestly:** the first full-suite run stopped about 170 tests in when Docker Desktop and the database container stopped uncleanly (the machine had been idle for hours); it was not a test failure. PostgreSQL recovered on restart: the real database still holds 3 accounts, 3 audit entries and 51 migrations. The suite was rerun in full.
+
+**Migration rehearsal** (disposable `dastkar_demo_m102`, restored from the verified backup `dastkar-20261211-035320.dump`: 3 accounts, 3 audit entries, 51 migrations; the real database only read):
+
+| Step | Result |
+|---|---|
+| Apply `artisans` 0006 and `messaging` 0001 | 38 of 41 existing tables identical row for row (hash of every row; notices compared on their old columns); the other 3 are Django's own (`auth_permission` +8, `django_content_type` +2, `django_migrations` +2); 2 new tables |
+| Reverse both, unpopulated | 39 of 41 identical (every application table; `django_migrations` back to 51); only `auth_permission` and `django_content_type`, which Django never removes, keep the added rows |
+| Reapply | identical to the first forward run except `django_migrations` timestamps; `makemigrations --check` clean |
+| Reverse with data (2 conversations, 6 messages, 4 message notices, 2 legacy notices) | the two messaging tables are dropped and the 4 message notices removed; the 2 legacy notices keep their rows and read states; nothing else changes. **This is the destructive boundary.** Migrating forward again leaves the messaging tables empty |
+
+**Not tested / limits.** Flutter, HTTP endpoints, throttles, push (all later stages); the notification centre; physical devices; Android emulator. Specialty approval racing a send was read, not tested (it only adds rows). PostgreSQL's lock queueing is demonstrated by the scenarios above, not proved; the argument is in `locking.py`. Query and polling costs at scale are unmeasured. Throttle counters stay per process.
+
+### Phase 10.2 final verification (11 December 2026)
+
+Focused checks before any real-database migration was authorised. The full suite (817) was not repeated; only the messaging module was rerun after the one correction below.
+
+| Check | Result |
+|---|---|
+| Foreign keys | New tests: all seven foreign keys of `messaging_message` and `messaging_conversation` are `PROTECT` in Django and `NO ACTION`/`RESTRICT` (never cascade or set null) in PostgreSQL; an order referenced by a message cannot be deleted (Django and PostgreSQL). Product, user, shop, conversation and request were already covered |
+| Finished ordinary orders | Already tested: they follow the public-shop rule and never the active-order exception. New: a finished-order reference is not exempt from the unanswered limit, and is read-only for both sides when the shop is restricted. New concurrency: a finished-order send against a category change (both orders) and against a restriction that commits first (S-O with the catalog tail) |
+| Lock audit | New static inventory (reads the source as syntax): only five functions lock an order row (`_settle`, `expire_overdue`, `_mine`, `fulfillment.act`, `administration.cancel`); none of the 19 `expire_overdue` call sites, including every one in `orders/views.py`, is inside a transaction and `ATOMIC_REQUESTS` is off; the catalog writers that lock rows are the audited set; the messaging trigger SQL takes no row lock and the only row-locking migration SQL elsewhere is the two known statements in `customorders` 0001. New concurrency scenarios that had been read but not run: catalog reorders (categories and subcategories) against a general send in both orders, with the shop approved in two categories; specialty approval during a send (it does not wait and does not deadlock) |
+| Revalidation | Close, reopen and acknowledge: already tested (R-2, locked). **Found and corrected:** idempotent replay and `lookup_submission` judged access from the user object the request was authenticated with; they now read the account as it is now (a stale object whose role was removed or whose account was deactivated is refused, test added). The replay inside a send was already judged on the re-read account under the locks. Rendering reads stay unlocked (accepted) |
+| Rehearsal files | `artisans` 0006 and `messaging` 0001 were last modified at 03:32 and 03:34, before the rehearsal at 03:53; their SHA-256 are unchanged by this verification (`fb74a0a0...3a7e7`, `5e5f8155...1958d`) and `makemigrations --check` reports no change |
+| Files | 27 changed or new files, all `.py` or `.md`: no log, dump, backup, script or secret; the rehearsal scripts and hash files live outside the repository |
+| Django | `messaging`: **152/152 passed** (139 before, 13 new; the full regression was not repeated after this correction); `check`, `makemigrations --check`, `git diff --check` clean |
+
+### Phase 10.2 real-database migration (11 December 2026)
+
+Applied after the owner's written authorisation. Backend only; the real database received no test or demo records.
+
+| Step | Result |
+|---|---|
+| Checkpoint | HEAD `2ddb8e5`, branch `main`, Stage 10.2 uncommitted; database `dastkar` in the container `dastkar-db-1` (healthy); migration files unchanged from the rehearsal (SHA-256 `fb74a0a0...3a7e7` and `5e5f8155...1958d`) |
+| Backup | `scripts/backup-db.ps1`: `dastkar-20261211-163826.dump` (207,677 bytes), restored into a throwaway container: 3 accounts, 3 audit entries, 51 migrations |
+| Plan | `showmigrations --plan`: only `artisans.0006_notice_targets` and `messaging.0001_initial` pending |
+| Snapshot | Read-only session: row count and md5 of every table (41), 233 constraints, 24 triggers, 163 indexes, 51 migration rows |
+| Applied | Both migrations OK; 53 applied, 0 pending |
+| Row hashes | 38 of 41 existing tables identical; changed only `auth_permission` 148 to 156, `django_content_type` 36 to 38, `django_migrations` 51 to 53 |
+| New | `messaging_conversation` and `messaging_message` exist with 0 rows; `artisans_notification` gained `activity_at`, `target_id`, `target_type` (nullable) and indexes `notice_activity_idx`, `notice_one_unread_message`, `notice_unread_idx`; constraints 233 to 264 (none removed or changed: +29 messaging, +2 on notifications); triggers 24 to 33 (`conversation_guard`, `message_guard`, `conversation_counters_check`, `message_counters_check`, nothing removed); indexes 163 to 186 (none removed) |
+| Integrity | One Super Admin; the two `accounts_user` triggers intact; 3 accounts and 3 audit entries; 0 notifications, so no read state could change; 0 orders and 0 custom requests existed (tables unchanged); 0 message notices |
+| Media | `backend/media` and `backend/private_media` do not exist; nothing written |
+| Checks | `manage.py check` clean; `makemigrations --check` no changes; `git diff --check` clean; `/api/health/` (test client, read-only) 200 `{"status": "ok", "database": "postgresql"}`; no `dastkar_demo*` or `test_*` database left |
+
+**Not repeated:** the full Django suite and the rehearsal (no code or migration changed); no mutating test was run against the real database. **Not tested:** the migration on a real database holding messages, orders or notifications (none exist; the populated reverse was rehearsed on a copy).

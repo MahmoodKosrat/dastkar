@@ -540,6 +540,16 @@ Approved by the owner for Phase 8; where they differ from sections 5.5, 5.8 or 1
 - Unconfirmed cash orders expire after 24 hours, and paid simulated orders 24 hours after payment if unconfirmed; at most 50 pending units of one product per Customer (added with Stage 8.4).
 - Payments are cash on delivery or clearly labelled simulation; no card data. The Driver role stays permissions only.
 
+### Messaging decisions (approved 11 December 2026)
+
+Approved by the owner after the Stage 10.1 architecture review; where they differ from sections 5.9, 5.11 or 12, these apply. Reference: [docs/artisans.md](docs/artisans.md#messaging-phase-10).
+
+- In-app, plain-text, one-to-one conversations between a Customer and a shop, persistent. Two kinds: one `shop` conversation per Customer and shop (its messages may reference a product or an ordinary order) and one `custom` conversation per submitted custom request. No attachments, voice, groups, typing or presence indicators, or automatic translation.
+- Before a custom request becomes an order the shop learns nothing about the Customer from messaging, and a custom conversation shares no identifier with the Customer's other conversations. Voluntary disclosure and timing cannot be prevented.
+- Closed and vacation shops stay messageable. When a shop is not public, general conversations become read-only for both sides, except messages referencing an active ordinary order (a structural exception: message content cannot be policed). Either participant closing a conversation blocks everyone, order references included; closing never affects an order.
+- Transport is REST polling. Message notices are grouped (one unread notice per recipient and conversation, its read state following the conversation's read marker). Messages are kept indefinitely for now; a reviewed erasure policy is a later decision.
+- **Push notifications remain a confirmed requirement and are not part of Phase 10.** They move to Stage 13.1 (Production Push Notification Integration), after the provider, the real application ID, production HTTPS and signing are decided. Section 12 still lists the provider as undecided.
+
 ## 14. Source and decision provenance
 
 - Submitted proposal: `1449_Mahmood_Kosrat_Akram_DastKar_54744_1457204442.docx`, especially Objectives (p. 3), Scope (p. 4), Methodology (pp. 5–6), Requirements (pp. 6–7), and Gantt/references (pp. 7–9).

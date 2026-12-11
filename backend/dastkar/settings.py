@@ -29,6 +29,7 @@ INSTALLED_APPS = [
     "marketplace",
     "orders",
     "customorders",
+    "messaging",
     "dastkar",
 ]
 

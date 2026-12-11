@@ -14,7 +14,8 @@ import os
 from django.conf import settings
 from django.core.files.storage import FileSystemStorage
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
+from django.db.models.functions import Coalesce
 
 from accounts.models import User
 from catalog.models import AttributeDefinition, AttributeOption, Subcategory
@@ -348,9 +349,32 @@ class Notification(models.Model):
     message = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     read_at = models.DateTimeField(null=True, blank=True)
+    # Phase 10 (additive): what a grouped notice points at, and when its group last grew. Older kinds leave
+    # them empty. A message notice holds no text; its read state follows the conversation's read marker.
+    target_type = models.CharField(max_length=20, null=True, blank=True)
+    target_id = models.PositiveBigIntegerField(null=True, blank=True)
+    activity_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-id"]
+        indexes = [
+            models.Index(fields=["user", "kind"], condition=Q(read_at__isnull=True), name="notice_unread_idx"),
+            models.Index(
+                F("user"), Coalesce("activity_at", "created_at").desc(), F("id").desc(), name="notice_activity_idx"
+            ),  # the notification centre's order (Stage 10.5)
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "target_type", "target_id"],
+                condition=Q(read_at__isnull=True, kind__in=["message_new", "shop_message_new"]),
+                name="notice_one_unread_message",
+            ),
+            models.CheckConstraint(
+                condition=~Q(kind__in=["message_new", "shop_message_new"])
+                | (Q(target_type="conversation") & Q(target_id__isnull=False)),
+                name="notice_message_has_target",
+            ),
+        ]
 
 
 # --- Products (Phase 4) --------------------------------------------------------------------

@@ -21,6 +21,7 @@ from . import serializers as s, services
 from .models import (
     Application, ApplicationSpecialty, BusinessProfile, Notification, PortfolioImage, SpecialtyRequest,
 )
+from .notices import message_q
 
 MANAGE = "accounts.manage_artisans"
 LOGO, COVER = "logo", "cover"
@@ -278,8 +279,8 @@ def _scoped(user, scope):
     """`scope` is orders (the Customer's), shop_orders (the shop owner's), custom (the Customer's custom
     requests), shop_custom (those the shop received) or, by default, the review decisions."""
     rows = Notification.objects.filter(user=user)
-    if scope not in SCOPES:
-        return rows.exclude(SCOPES["orders"] | SCOPES["shop_orders"] | SCOPES["custom"] | SCOPES["shop_custom"])
+    if scope not in SCOPES:  # the default scope: decisions and moderation, never another app's kinds
+        return rows.exclude(SCOPES["orders"] | SCOPES["shop_orders"] | SCOPES["custom"] | SCOPES["shop_custom"] | message_q())
     return rows.filter(SCOPES[scope])
 
 
