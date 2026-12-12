@@ -20,6 +20,7 @@ urlpatterns = [
     path("api/favorites/", include("marketplace.favorite_urls")),
     path("api/catalog/", include("catalog.urls")),
     path("api/custom/", include("customorders.urls")),
+    path("api/messages/", include("messaging.urls")),
     re_path(r"^api/", errors.not_found),
 ]
 if settings.DEBUG:  # production: the web server serves MEDIA_URL

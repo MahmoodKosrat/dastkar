@@ -7,11 +7,14 @@ Shop side: the same, **and** the account currently holds the Artisan role, and i
 or the Super Admin has no routine access to private messages. A counterpart that became unavailable does not
 remove anybody's read access."""
 
+import re
+
 from django.db.models import F, Q
 
 from .models import Conversation, Message
 
 CUSTOMER, SHOP = Message.Side.CUSTOMER, Message.Side.SHOP
+REF = re.compile(r"[A-Za-z0-9_-]{1,24}")  # checked before any query: PostgreSQL cannot even hold a NUL
 
 
 def may_use(user, side):

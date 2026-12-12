@@ -30,7 +30,7 @@ from orders.models import Order
 from orders.services import Conflict, fail
 
 from . import locking, validation
-from .access import CUSTOMER, SHOP, may_use, side_of
+from .access import CUSTOMER, REF, SHOP, may_use, side_of
 from .locking import Plan, Stale
 from .models import Conversation, Message
 
@@ -96,7 +96,7 @@ def _fingerprint(op, target, body, product, order):
 
 
 def _conversation(user, ref):
-    conversation = Conversation.objects.select_related("shop").filter(ref=ref).first() if isinstance(ref, str) else None
+    conversation = Conversation.objects.select_related("shop").filter(ref=ref).first() if isinstance(ref, str) and REF.fullmatch(ref) else None
     side = side_of(user, conversation) if conversation else None
     if side is None:
         raise NotFound()  # a stranger, a lost role and a missing conversation look the same
@@ -135,7 +135,7 @@ def _plan_start(user, data):
     if slug is not None:  # a Customer picks a public shop
         if not isinstance(slug, str) or not may_use(user, CUSTOMER):
             raise PermissionDenied() if isinstance(slug, str) else NotFound()
-        shop = public_profiles().select_related("user").filter(slug=slug).first()
+        shop = public_profiles().select_related("user").filter(slug=slug).first() if slug.isprintable() else None  # no NUL or surrogate
         if shop is None:
             raise NotFound()  # a hidden shop is not there
         if shop.user_id == user.pk:

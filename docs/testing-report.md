@@ -26,7 +26,7 @@ The automated runs above were made before the Android checks and were not repeat
 
 The live tests, Android checks, security script and integrity queries used temporary databases that were deleted afterwards. The development database was not given any accounts.
 
-The security script ran after the last backend change. Both tools are kept in [`backend/e2e/`](../backend/e2e/): `python security_e2e.py <file containing the Super Admin password>` against a server on port 8000, then `integrity.sql` with `psql`. Use only a **disposable** database whose Super Admin is `root@example.test`: the script creates accounts.
+The security script ran after the last backend change. Both tools are kept in [`backend/e2e/`](../backend/e2e/): from `backend/`, with the same environment as `scripts/demo-env.sh server`, `python e2e/security_e2e.py <file containing the Super Admin password>` against that server on port 8001, then `integrity.sql` with `psql`. Use only a **disposable** database whose Super Admin is `root@example.test`: the script creates accounts.
 
 ## Coverage by requirement
 
@@ -958,3 +958,40 @@ Applied after the owner's written authorisation. Backend only; the real database
 | Checks | `manage.py check` clean; `makemigrations --check` no changes; `git diff --check` clean; `/api/health/` (test client, read-only) 200 `{"status": "ok", "database": "postgresql"}`; no `dastkar_demo*` or `test_*` database left |
 
 **Not repeated:** the full Django suite and the rehearsal (no code or migration changed); no mutating test was run against the real database. **Not tested:** the migration on a real database holding messages, orders or notifications (none exist; the populated reverse was rehearsed on a copy).
+
+## Phase 10.3: Messaging REST API (12 December 2026)
+
+Implemented, verified and **owner-approved (12 December 2026)**. Contract: [docs/artisans.md](artisans.md#messaging-rest-api-stage-103). No migration, no dependency. Every mutating run used a test database or a disposable `dastkar_demo_m103` (dropped afterwards) with its own media folders.
+
+| Run | Result |
+|---|---|
+| `manage.py test messaging accounts dastkar artisans.tests` | **434 passed** (one run, 623 s): all of `messaging` (the 152 from Stage 10.2 plus 64 new API tests), accounts, core and the artisan notification tests |
+| `e2e/messaging_e2e.py` (new, live HTTP, port 8001) | **46 of 46** |
+| `e2e/security_e2e.py` (messaging checks added, fresh server) | **298 of 298** |
+| `manage.py check`, `makemigrations --check`, `git diff --check` | clean |
+| Real database, read-only snapshot | Identical to the snapshot taken after the Stage 10.2 migration (row hashes, constraints, triggers, indexes, 53 migrations, one Super Admin); `media/` and `private_media/` do not exist |
+
+The full Django suite (817 at Stage 10.2) and the Flutter suite were **not** rerun: the change outside `messaging` is one URL include, three throttle rates and e2e scripts, and no Flutter file changed.
+
+**Queries per request** (measured on a test database, including the sign-in query): inbox 3 with 2 and with 12 conversations; history 4 with `limit=5` and `limit=50`; summary 2; conversation 4; lookup 4; submission recovery 7.
+
+**Found and corrected**
+- A NUL or lone surrogate in a shop slug or conversation reference returned `500` (seven request shapes). Two lookups in `services.py` (Stage 10.2) and the lookup view now refuse it before the query (`404` or `400`); regression test added. Input refusal only: no lock order, rule or constraint changed, and the lock audit and concurrency tests are part of the 434.
+- `security_e2e.py` pointed at port 8000, where the real development server runs. It now targets the disposable server on 8001.
+- Two of the new security checks were themselves wrong on their first run (the customer used had been given the Artisan role; a request lacked its key).
+
+**Not tested or limited:** no Flutter client; pagination during new messages was tested by sending between page reads, not from parallel threads; throttle counters are per process; no load or size test of request bodies; query cost at scale unmeasured; accepted relaxations R-1, R-3, R-4 and R-5 unchanged.
+
+### Phase 10.3 final verification (12 December 2026)
+
+No production code changed in this round: tests, a safeguard in one live script and documents only. Totals at approval: focused regression 434 passed (216 messaging) plus 8 of 8 new API tests; the messaging app has **224 tests, not yet run together in one run**; messaging live HTTP 46 of 46; security E2E 298 of 298; real database 53 applied, none pending, business data unchanged; no new migration. Before the commit, a login against a server on port 8001 started by `scripts/demo-env.sh` was seen to update the disposable database's Super Admin record.
+
+| Check | Result |
+|---|---|
+| New focused tests (`messaging/test_api.py`) | **8 of 8**: a soft-deleted account's earlier token gets `401` on conversations, sending and recovery while the other side keeps read-only history (both sides); a former Artisan learns nothing of a referenced order; a reference outside the pair is a placeholder; every contextual path of a custom order hides the Customer; a malformed reference reaches no conversation query; extreme cursor times do not crash; creations spend the same send budget as sends |
+| Live-script safeguards | `security_e2e.py` had none of its own: it now refuses unless its database is `dastkar_demo_*` and the disposable Super Admin can sign in to the server on 8001, both before any write (as `messaging_e2e.py` already did). Both refusals were exercised on both scripts; no account was added |
+| `e2e/security_e2e.py` after that change | **298 of 298** on a fresh disposable server |
+
+Reading the staged diff before the commit found one order-dependent test: the custom-privacy test looked for the Customer's numeric id as bare text, so it failed when run alone (a small id matches a timestamp). No response leaks an id; the test now gives that Customer a nine-digit id. After this test-only change `messaging/test_api.py` passed **72 of 72**.
+
+The 434-test run, the messaging live run (46 of 46) and the earlier security run are the previous results above; only the new tests and the changed script were run again. **Not tested:** HTTP pagination with parallel threads (carried into Stage 10.7).

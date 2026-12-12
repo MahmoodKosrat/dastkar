@@ -87,6 +87,9 @@ REST_FRAMEWORK = {
         "login_account": "20/hour",  # per email
         "token": "30/min",  # refresh and logout, per client address
         "custom_images": "60/hour",  # reference-picture uploads, per account
+        "messages_send": "30/min",  # every message, also a conversation's first; per account
+        "messages_create": "10/hour",  # new conversations; per account
+        "messages_read": "120/min",  # reads, polling, acknowledgements, close, reopen, recovery; per account
     },
     # 0 ignores X-Forwarded-For, which clients can forge. Behind reverse proxies,
     # set this to how many there are.

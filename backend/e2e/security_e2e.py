@@ -1,6 +1,8 @@
-"""Hostile requests against the disposable server. Usage: security_e2e.py <passfile>"""
+"""Hostile requests against the disposable server. Usage (from backend/, with the same environment as
+`scripts/demo-env.sh server`): security_e2e.py <file containing the Super Admin password>"""
 
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -8,14 +10,27 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-BASE = "http://127.0.0.1:8000/api/"
+sys.path.insert(0, os.getcwd())
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "dastkar.settings")
+import django  # noqa: E402
+
+django.setup()
+from django.db import connection  # noqa: E402
+
+with connection.cursor() as cursor:
+    cursor.execute("SELECT current_database()")
+    assert cursor.fetchone()[0].startswith("dastkar_demo_"), "REFUSED: not a disposable database"
+
+BASE = "http://127.0.0.1:8001/api/"  # the disposable server (scripts/demo-env.sh server), never the real one on 8000
 PASSWORD = Path(sys.argv[1]).read_text()
 stamp = str(int(time.time()))[-8:]
 results = []
 
 
-def call(method, path, body=None, token=None):
+def call(method, path, body=None, token=None, key=None):
     headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Idempotency-Key"] = key
     if token:
         headers["Authorization"] = f"Bearer {token}"
     data = None if body is None else json.dumps(body).encode()
@@ -37,6 +52,11 @@ def person(tag, n, **extra):
     return {"email": f"{tag}{stamp}@example.test", "full_name": tag,
             "phone_number": f"+9647{n}{stamp}0", "password": PASSWORD} | extra
 
+
+# The server itself must be the disposable one, before anything is written to it: only a demo database has this
+# account with this password.
+if call("POST", "auth/login/", {"email": "root@example.test", "password": PASSWORD})[0] != 200:
+    sys.exit("REFUSED: the server on 8001 is not the disposable one")
 
 # Registration cannot grant privileges.
 for field, value in [("is_staff", True), ("is_superuser", True), ("is_artisan", True),
@@ -311,6 +331,28 @@ check("custom administration refuses drafts", call("GET", "admin/custom/requests
 check("custom search is not a query", call("GET", "admin/custom/requests/?search=1%20OR%201=1", None, r_token)[1].get("count"), 0)
 status, stats = call("GET", "admin/custom/statistics/", None, r_token)
 check("custom statistics for the Super Admin", (status, set(stats) >= {"submitted", "decided", "conversion_rate"}), (200, True))
+
+# Messaging (Stage 10.3): private endpoints for guests, staff, strangers and hostile input.
+GHOST = "AAAAAAAAAAAAAAAA"
+messaging = [("GET", "messages/summary/"), ("GET", "messages/conversations/"), ("GET", "messages/conversations/lookup/?shop=x"), ("POST", "messages/conversations/"),
+             ("GET", f"messages/conversations/{GHOST}/"), ("GET", f"messages/conversations/{GHOST}/messages/"), ("POST", f"messages/conversations/{GHOST}/messages/"),
+             ("POST", f"messages/conversations/{GHOST}/read/"), ("POST", f"messages/conversations/{GHOST}/close/"), ("POST", f"messages/conversations/{GHOST}/reopen/"),
+             ("GET", "messages/submissions/0123456789abcdef0123/")]
+for method, path in messaging:
+    body = {} if method == "POST" else None
+    check(f"guest {method} {path}", call(method, path, body)[0], 401)
+    check(f"limited admin {method} {path}", call(method, path, body, a_token)[0], 403)
+    check(f"super admin {method} {path}", call(method, path, body, r_token)[0], 403)
+for method, path, body in [("GET", f"messages/conversations/{GHOST}/", None), ("GET", f"messages/conversations/{GHOST}/messages/", None),
+                           ("POST", f"messages/conversations/{GHOST}/read/", {"through": 1}), ("POST", f"messages/conversations/{GHOST}/close/", {}),
+                           ("POST", f"messages/conversations/{GHOST}/reopen/", {}), ("GET", "messages/submissions/0123456789abcdef0123/", None)]:
+    check(f"customer {method} {path} cannot tell a missing conversation", call(method, path, body, c_token)[0], 404)
+check("a customer's forged sender", call("POST", "messages/conversations/", {"kind": "shop", "shop": "x", "body": "y", "sender": r_id}, c_token, "e2e-key-0000000001")[1]["error"]["codes"].get("sender"), ["unknown"])
+check("a message with no key", call("POST", "messages/conversations/", {"kind": "shop", "shop": "x", "body": "y"}, c_token)[1]["error"]["codes"].get("idempotency_key"), ["invalid"])
+check("a message to a shop that is not there", call("POST", "messages/conversations/", {"kind": "shop", "shop": "no-such-shop", "body": "y"}, c_token, "e2e-key-0000000002")[0], 404)
+check("malformed pagination", [call("GET", f"messages/conversations/?{q}", None, c_token)[0] for q in ("limit=0", "limit=999", "cursor=%00", "audience=x", "other=1")], [400] * 5)
+# (this customer was given the Artisan role above and has no shop; the 403 for a plain Customer is in messaging/test_api.py)
+check("an Artisan with no shop has an empty shop inbox", call("GET", "messages/conversations/?audience=shop", None, c_token)[1].get("results"), [])
 
 # The Super Admin account itself.
 for method, path, body in [("PATCH", f"admin/users/{r_id}/", {"status": "suspended"}),
