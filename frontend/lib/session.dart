@@ -5,6 +5,7 @@ import 'api.dart';
 import 'cart.dart';
 import 'favorites.dart';
 import 'l10n.dart';
+import 'messaging.dart';
 import 'models.dart';
 import 'storage.dart';
 
@@ -20,6 +21,11 @@ class Session extends ChangeNotifier {
   final KeyValueStore _store;
   late final favorites = FavoritesStore(api);
   late final cart = CartStore(api, _store);
+  late final messaging = MessagingStore(
+    api,
+    _store,
+    onRoleRefused: refreshUser,
+  );
 
   SessionStatus status = SessionStatus.loading;
   Account? user;
@@ -78,6 +84,7 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await messaging.signOut(); // unanswered messages do not stay on the phone
     await api.logout();
     _signedOut(null);
   }
@@ -86,7 +93,15 @@ class Session extends ChangeNotifier {
   Future<void> refreshUser() async {
     if (user == null) return;
     try {
-      user = await api.me();
+      final wasArtisan = user!.isArtisan;
+      final account = await api.me();
+      if (wasArtisan && !account.isArtisan) messaging.dropShop();
+      if (account.isAdmin != user!.isAdmin) {
+        account.isAdmin
+            ? messaging.reset()
+            : await messaging.restore(account.id, artisan: account.isArtisan);
+      }
+      user = account;
       notifyListeners();
     } on ApiError {
       // A rejected session is already handled; anything else can wait.
@@ -120,8 +135,15 @@ class Session extends ChangeNotifier {
     status = SessionStatus.signedIn;
     favorites.clear(); // never carry the previous account's hearts over
     cart.reset();
+    messaging.reset();
     _forgetPictures();
     await cart.restore(account.id);
+    // Staff have no messaging.
+    await messaging.restore(
+      account.id,
+      artisan: account.isArtisan,
+      staff: account.isAdmin,
+    );
     notifyListeners();
   }
 
@@ -134,6 +156,7 @@ class Session extends ChangeNotifier {
     user = null;
     favorites.clear();
     cart.reset();
+    messaging.reset();
     _forgetPictures();
     notice = reason;
     status = SessionStatus.signedOut;

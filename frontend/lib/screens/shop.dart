@@ -11,6 +11,7 @@ import '../session.dart';
 import 'custom_requests.dart' show RequestCustomButton;
 import '../theme.dart';
 import '../widgets.dart';
+import 'chat.dart';
 import 'marketplace.dart';
 import 'product_public.dart';
 import 'users.dart' show Pager;
@@ -260,6 +261,7 @@ class ShopView extends StatelessWidget {
         ),
         if (shop.stateMessage.isNotEmpty) Notice(shop.stateMessage, tone: Tone.saffron),
         if (shop.custom && shop.state == 'open') RequestCustomButton(session: session, shopSlug: shop.slug),
+        ChatButton(session: session, label: T.chatMessageShop, target: ChatTarget.shop(shop.slug, title: shop.name)),
         if (shop.bio.isNotEmpty || shop.description.isNotEmpty)
           Section(
             title: context.tr(T.shopBio),

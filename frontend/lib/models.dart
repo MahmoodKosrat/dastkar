@@ -1535,3 +1535,169 @@ class CustomStats {
   final int decided;
   final double? conversionRate;
 }
+
+// --- Messaging ---------------------------------------------------------------
+
+/// Where the viewer stands in a conversation. The server owns every number.
+class ChatState {
+  ChatState.fromJson(Map<String, dynamic> json)
+    : readSeq = json['read_seq'] as int,
+      lastSeq = json['last_seq'] as int,
+      firstUnread = json['first_unread_seq'] as int?,
+      closedByMe = json['closed_by_me'] as bool,
+      closedByOther = json['closed_by_other'] as bool;
+
+  final int readSeq;
+  final int lastSeq;
+  final int? firstUnread;
+  final bool closedByMe;
+  final bool closedByOther;
+
+  Object get fields => (readSeq, lastSeq, firstUnread, closedByMe, closedByOther);
+}
+
+/// A product or an order a message points to, as this viewer may see it now.
+class ChatReference {
+  ChatReference.fromJson(Map<String, dynamic> json)
+    : product = json['type'] == 'product',
+      available = json['available'] as bool,
+      id = json['id'] as int?,
+      title = json['title'] as String?,
+      price = json['price_iqd'] as int?,
+      number = json['number'] as String?,
+      status = json['status'] as String?;
+
+  final bool product; // else an order
+  final bool available;
+  final int? id;
+  final String? title;
+  final int? price;
+  final String? number;
+  final String? status;
+}
+
+class ChatMessage {
+  ChatMessage.fromJson(Map<String, dynamic> json)
+    : seq = json['seq'] as int,
+      mine = json['mine'] as bool,
+      body = json['body'] as String,
+      createdAt = _date(json['created_at'])!,
+      prevSeq = json['prev_seq'] as int?,
+      reference = json['reference'] == null ? null : ChatReference.fromJson(json['reference'] as Map<String, dynamic>);
+
+  /// Its identity inside the conversation.
+  final int seq;
+  final bool mine;
+  final String body;
+  final DateTime createdAt;
+
+  /// Given with a send: what the client must already hold before it shows this one.
+  final int? prevSeq;
+  final ChatReference? reference;
+}
+
+/// The header of one conversation.
+class ChatHeader {
+  ChatHeader.fromJson(Map<String, dynamic> json)
+    : ref = json['ref'] as String,
+      custom = json['kind'] == 'custom',
+      shop = json['side'] == 'shop',
+      name = (json['counterpart'] as Map<String, dynamic>)['name'] as String?,
+      code = (json['counterpart'] as Map<String, dynamic>)['code'] as String,
+      shopSlug = ((json['context'] as Map<String, dynamic>)['shop'] as Map<String, dynamic>?)?['slug'] as String?,
+      requestId = ((json['context'] as Map<String, dynamic>)['request'] as Map<String, dynamic>?)?['id'] as int?,
+      requestNumber = ((json['context'] as Map<String, dynamic>)['request'] as Map<String, dynamic>?)?['number'] as String?,
+      requestStatus = ((json['context'] as Map<String, dynamic>)['request'] as Map<String, dynamic>?)?['status'] as String?,
+      orderId = ((json['context'] as Map<String, dynamic>)['order'] as Map<String, dynamic>?)?['id'] as int?,
+      orderNumber = ((json['context'] as Map<String, dynamic>)['order'] as Map<String, dynamic>?)?['number'] as String?,
+      writable = json['writable'] as bool,
+      readOnlyReason = json['read_only_reason'] as String?,
+      orderException = json['order_exception'] == true,
+      state = ChatState.fromJson(json);
+
+  final String ref;
+  final bool custom;
+
+  /// The viewer is on the shop's side. The shop is never given a Customer's name.
+  final bool shop;
+  final String? name;
+  final String code;
+  final String? shopSlug;
+  final int? requestId;
+  final String? requestNumber;
+  final String? requestStatus;
+  final int? orderId;
+  final String? orderNumber;
+
+  /// A hint: every send is judged again by the server.
+  final bool writable;
+  final String? readOnlyReason;
+
+  /// The shop is not public, but a message about an active order is still accepted.
+  final bool orderException;
+  final ChatState state;
+
+  Object get fields => (writable, readOnlyReason, orderException, requestStatus, orderId, name, state.fields);
+}
+
+class ChatRow {
+  ChatRow.fromJson(Map<String, dynamic> json)
+    : ref = json['ref'] as String,
+      custom = json['kind'] == 'custom',
+      shop = json['side'] == 'shop',
+      name = (json['counterpart'] as Map<String, dynamic>)['name'] as String?,
+      code = (json['counterpart'] as Map<String, dynamic>)['code'] as String,
+      preview = json['preview'] as String,
+      lastFromMe = json['last_from_me'] as bool,
+      lastActivity = _date(json['last_activity_at'])!,
+      lastSeq = json['last_seq'] as int,
+      unreadCount = json['unread_count'] as int,
+      writable = json['writable'] as bool,
+      closedByMe = json['closed_by_me'] as bool,
+      closedByOther = json['closed_by_other'] as bool;
+
+  final String ref;
+  final bool custom;
+  final bool shop;
+  final String? name;
+  final String code;
+  final String preview;
+  final bool lastFromMe;
+  final DateTime lastActivity;
+  final int lastSeq;
+  final int unreadCount;
+  final bool writable;
+  final bool closedByMe;
+  final bool closedByOther;
+
+  /// The server's inbox order: newest activity first, then the reference.
+  bool after(ChatRow other) =>
+      lastActivity.isBefore(other.lastActivity) || (lastActivity == other.lastActivity && ref.compareTo(other.ref) > 0);
+
+  Object get fields => (ref, name, preview, lastFromMe, lastActivity, lastSeq, unreadCount, writable, closedByMe, closedByOther);
+}
+
+/// A message the server accepted, or had already accepted under the same key.
+class ChatSent {
+  ChatSent.fromJson(Map<String, dynamic> json)
+    : message = ChatMessage.fromJson(json['message'] as Map<String, dynamic>),
+      conversation = json['conversation'] == null ? null : ChatHeader.fromJson(json['conversation'] as Map<String, dynamic>),
+      state = json['state'] == null ? null : ChatState.fromJson(json['state'] as Map<String, dynamic>);
+
+  final ChatMessage message;
+  final ChatHeader? conversation;
+  final ChatState? state;
+}
+
+class ChatPage {
+  ChatPage.fromJson(Map<String, dynamic> json)
+    : messages = [for (final m in json['results'] as List<dynamic>) ChatMessage.fromJson(m as Map<String, dynamic>)],
+      hasOlder = json['has_older'] as bool,
+      hasNewer = json['has_newer'] as bool,
+      state = ChatState.fromJson(json['state'] as Map<String, dynamic>);
+
+  final List<ChatMessage> messages;
+  final bool hasOlder;
+  final bool hasNewer;
+  final ChatState state;
+}

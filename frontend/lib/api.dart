@@ -1034,6 +1034,78 @@ class ApiClient {
   Future<CustomRequestData> declineCustomRequest(int id, String reason) async =>
       _custom(await _send('POST', 'custom/shop/requests/$id/decline/', body: {'reason': reason}));
 
+  // --- Messaging --------------------------------------------------------------
+
+  /// An answer that is not the API's shape says nothing about a send: it is a server error.
+  Future<V> _chat<V>(
+    String method,
+    String path,
+    V Function(Map<String, dynamic>) read, {
+    Map<String, Object?>? body,
+    Map<String, Object>? query,
+    Map<String, String>? headers,
+  }) async {
+    final json = await _send(method, 'messages/$path', body: body, query: query, headers: headers);
+    try {
+      return read(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  /// Unread conversations (not messages) on each side.
+  Future<({int customer, int shop})> messageSummary() => _chat(
+    'GET',
+    'summary/',
+    (j) => (customer: j['customer_unread_conversations'] as int, shop: j['shop_unread_conversations'] as int),
+  );
+
+  Future<({List<ChatRow> rows, String? next})> chatInbox({required bool shop, String? cursor}) => _chat(
+    'GET',
+    'conversations/',
+    (j) => (rows: [for (final r in j['results'] as List<dynamic>) ChatRow.fromJson(r as Map<String, dynamic>)], next: j['next'] as String?),
+    query: {'audience': shop ? 'shop' : 'customer', 'cursor': ?cursor},
+  );
+
+  /// The conversation this account already has, or null. It never creates one.
+  Future<ChatHeader?> chatLookup({String? shopSlug, int? order, int? request}) => _chat(
+    'GET',
+    'conversations/lookup/',
+    (j) => j['conversation'] == null ? null : ChatHeader.fromJson(j['conversation'] as Map<String, dynamic>),
+    query: {
+      'shop': ?shopSlug,
+      if (order != null) 'order': '$order',
+      if (request != null) 'request': '$request',
+    },
+  );
+
+  /// The first message, which makes the conversation when there is none. [key] identifies this
+  /// submission: sending it again returns the same message and writes nothing.
+  Future<ChatSent> startChat(String key, Map<String, Object?> body) =>
+      _chat('POST', 'conversations/', ChatSent.fromJson, body: body, headers: {'Idempotency-Key': key});
+
+  Future<ChatHeader> chat(String ref) => _chat('GET', 'conversations/$ref/', ChatHeader.fromJson);
+
+  /// The newest page, or the one below [before] or above [after]; always ascending.
+  Future<ChatPage> chatMessages(String ref, {int? before, int? after}) => _chat(
+    'GET',
+    'conversations/$ref/messages/',
+    ChatPage.fromJson,
+    query: {if (before != null) 'before': '$before', if (after != null) 'after': '$after'},
+  );
+
+  Future<ChatSent> sendChat(String ref, String key, Map<String, Object?> body) =>
+      _chat('POST', 'conversations/$ref/messages/', ChatSent.fromJson, body: body, headers: {'Idempotency-Key': key});
+
+  Future<ChatHeader> chatRead(String ref, int through) =>
+      _chat('POST', 'conversations/$ref/read/', ChatHeader.fromJson, body: {'through': through});
+
+  Future<ChatHeader> chatToggle(String ref, {required bool close}) =>
+      _chat('POST', 'conversations/$ref/${close ? 'close' : 'reopen'}/', ChatHeader.fromJson);
+
+  /// What became of a submission of this account; `not_found` when there is no record to show.
+  Future<ChatSent> chatSubmission(String key) => _chat('GET', 'submissions/$key/', ChatSent.fromJson);
+
   // --- Transport ------------------------------------------------------------
 
   Future<Map<String, dynamic>> _send(

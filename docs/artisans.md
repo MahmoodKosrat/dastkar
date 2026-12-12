@@ -463,7 +463,7 @@ After that the order's own notices apply ([Phase 8.7](#order-administration-and-
 
 ## Messaging (Phase 10)
 
-Code: `backend/messaging/` (`models.py`, `validation.py`, `access.py`, `locking.py`, `services.py`, migration `0001_initial`). Status (11 December 2026): the Stage 10.1 architecture and business rules are **owner-approved**; **Stage 10.2 (backend foundation) is complete and owner-approved (11 December 2026); its migrations are applied to the real database**. **Stage 10.3 (the [REST API](#messaging-rest-api-stage-103)) is complete and owner-approved (12 December 2026).** There are **no screens, polling client, notification centre or push** yet: Stage 10.4 (Flutter), 10.5 (notification centre) and 10.7 (integration and security review) follow, each separately approved. The former Stage 10.6 (push) moved to **Stage 13.1, Production Push Notification Integration**; push remains a confirmed, **unimplemented** requirement (it needs a provider, the real application ID, production HTTPS, signing and a scheduled-job runner).
+Code: `backend/messaging/` (`models.py`, `validation.py`, `access.py`, `locking.py`, `services.py`, migration `0001_initial`). Status (11 December 2026): the Stage 10.1 architecture and business rules are **owner-approved**; **Stage 10.2 (backend foundation) is complete and owner-approved (11 December 2026); its migrations are applied to the real database**. **Stage 10.3 (the [REST API](#messaging-rest-api-stage-103)) is complete and owner-approved (12 December 2026).** **Stage 10.4 (the [Flutter screens](#messaging-screens-stage-104)) is complete and owner-approved (13 December 2026).** There is **no notification centre or push** yet: Stage 10.5 (notification centre) and 10.7 (integration and security review) follow, each separately approved. The former Stage 10.6 (push) moved to **Stage 13.1, Production Push Notification Integration**; push remains a confirmed, **unimplemented** requirement (it needs a provider, the real application ID, production HTTPS, signing and a scheduled-job runner).
 
 **Conversations.** Two kinds, both between one Customer and one shop (`BusinessProfile`, never a second shop model). `shop`: one per Customer and shop; a message may reference a product of the shop or an ordinary order of the pair. `custom`: one per submitted request, never a draft. Each has a random public `ref` (96 bits), its own per-conversation sequence numbers, and shares no identifier with any other conversation, so nothing links an unconverted request to its Customer's `shop` conversation. A custom order is discussed only in its request's conversation: starting from a custom-origin order resolves to it, and a custom-origin order reference in a `shop` conversation is refused. The shop never receives the Customer's name, contact or a stable alias; it sees the request number. Identity is not hidden from what the Customer types, and timing can still correlate (the approved limits of the design). Old references are checked again on every future display (a product no longer public or an order the viewer cannot see shows nothing); nothing is copied into a message.
 
@@ -531,6 +531,34 @@ Code: `messaging/views.py`, `urls.py` (mounted at `/api/messages/`), `reading.py
 | `messages_read` | 120 a minute | every `GET`, plus acknowledge, close, reopen and recovery |
 
 Every request counts, including replays and refused (`400`) ones, and a `POST conversations/` that lands in an existing conversation still counts as a creation: a client should look up first and then send to `<ref>/messages/`. Both limits are evaluated on a create, so a request one of them refuses can still use a slot of the other.
+
+### Messaging screens (Stage 10.4)
+
+Code: `frontend/lib/messaging.dart` (the session's store, the open conversation, polling and unanswered sends) and `lib/screens/chat.dart` (inboxes, conversation, entry button). The screens use the Stage 10.3 API as it is: no backend change, no migration, no new package. Owner-approved on 13 December 2026.
+
+**Where.** A chat icon with the unread count in the app bar opens the Customer inbox; Artisan Studio has **Shop messages** and its navigation icon counts the shop's unread conversations. A button on the product page, the shop page, an order (both sides) and a submitted custom request (both sides) looks the conversation up first; one is created only by a successful first message. Where the server would refuse a first message (a finished order, a closed request) there is no composer. Guests are asked to sign in; staff see none of it.
+
+**State.** `Session.messaging` keeps the two inboxes apart and drops everything on a session change. Losing the Artisan role drops the shop side only. Message history and previews are never written to disk.
+
+**Reading.** A conversation opens at the first unread message, or at the newest. Only the unbroken run of incoming messages that was actually on screen (app active, conversation on top) is acknowledged; sending and loading history acknowledge nothing. The inbox menu has **Mark as read**.
+
+**Unanswered sends.** Saved in secure storage under the account (`messaging_<id>`: key, conversation, exact body, time) before sending. Removed on success, on a refusal while the composer still holds the text, on **Discard**, on an explicit sign-out (also from the offline start screen), or 24 hours after it was written; an expired session keeps it for the same account. A refusal that settles it otherwise (on **Send again**, or after the screen was left) keeps it marked **not sent**, with the whole text, **Edit** where there is an empty composer, and no discard warning; writing something else leaves it there. A separate key, `messaging_owner`, holds only the last signed-in account id (staff too, so an offline sign-out never touches another account's entries) and is removed on explicit sign-out. Any refusal settles a first try. While an earlier try is unanswered only `validation_error` (the same bytes are judged every time) and `read_only`, `conversation_closed`, `awaiting_reply`, `message_limit` and `conversation_limit` (given after the server found nothing under the key) do; `try_again`, `parse_error`, `403`, `404` and `429` do not. `idempotency_conflict` means another message is stored under the key: the entry stays **not confirmed** and takes a new key, so that a lookup never reports the other message as this one. A request still on the wire can arrive after any refusal (an accepted relaxation). After a restart each is looked up; nothing is ever sent again by itself, and **Send again** reuses the key. Editing the text makes a new message, after a warning.
+
+**Polling** (only while the app is in front):
+
+| What | Every |
+|---|---|
+| Open conversation | 5 s; 15 s after 3 minutes without activity |
+| Visible inbox | 20 s; reloaded from the top on pull, after more than 2 minutes away, or when a conversation is gone |
+| Unread counts | 30 s |
+
+Failures back off with jitter up to 60 s; `429` waits for `Retry-After`; one request of a kind at a time.
+
+**Restricted shop.** When only an active order may be mentioned, **Choose an order** lists the orders the server confirms belong to this conversation (number and status only). The API has no list of a conversation's orders, so each candidate costs one lookup from the shared read budget: the app checks at most 15 from the first page of new and active orders. This limits only the picker; any active order is written to from its own order screen, with the order already mentioned.
+
+**Long messages** (approved 13 December 2026). A message counts as seen when at least 60% of it is visible; a taller one when it fills at least 60% of a usable message area, so it need not be read to its end. The screen must be active and on top, and the marker never passes an incoming message that was not seen. A usable area is enforced while the keyboard is up (under 96 px a tall message does not count); without the keyboard there is no separate minimum.
+
+**Limits.** A message passed in a single fast jump counts only when shown again. On a short screen the context row is hidden while typing. No search or new-message jump button. Only the new inbox was made pullable when its content is short; older screens with the same pattern were not checked. Kurdish and Arabic wording is a draft; built-in Flutter labels appear in Arabic for Kurdish.
 
 ## Specialty rules
 

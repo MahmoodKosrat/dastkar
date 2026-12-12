@@ -12,6 +12,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'chat.dart';
 import 'checkout.dart' show OrderTotals;
 import 'product_public.dart' show iqd;
 
@@ -594,6 +595,19 @@ class _OrderScreenState extends State<OrderScreen> {
             if (place.isNotEmpty) Text(context.tr(order.pickup ? T.ordPickup : T.ordAddress), style: styles.titleMedium),
             for (final line in place) Text(line),
           ],
+        ),
+      // The Super Admin reads no private messages.
+      if (!widget.admin && order.id != null)
+        ChatButton(
+          session: session,
+          label: widget.artisan ? T.chatMessageCustomer : T.chatMessageShop,
+          target: ChatTarget.order(
+            order.id!,
+            shop: widget.artisan,
+            title: widget.artisan ? null : order.shopName,
+            attach: order.custom ? null : (product: false, id: order.id!, label: ltr(order.number!)),
+            canStart: !const ['delivered', 'cancelled', 'rejected'].contains(order.status),
+          ),
         ),
       if (order.canPay) ...[
         Notice(context.tr(T.coSimNote)),

@@ -13,6 +13,7 @@ import 'artisan_admin.dart';
 import 'artisan_studio.dart';
 import 'audit.dart';
 import 'categories.dart';
+import 'chat.dart';
 import 'custom_admin.dart';
 import 'home.dart';
 import 'orders_admin.dart';
@@ -89,15 +90,19 @@ class _RoleShellState extends State<RoleShell> {
 
   // Roles changed by an admin appear when the person returns to the app.
   late final AppLifecycleListener _lifecycle;
+  late final bool _messaging; // staff have none
 
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: widget.session.refreshUser);
+    _messaging = !widget.session.user!.isAdmin;
+    if (_messaging) widget.session.messaging.watch();
   }
 
   @override
   void dispose() {
+    if (_messaging) widget.session.messaging.unwatch();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -200,6 +205,14 @@ class _RoleShellState extends State<RoleShell> {
     AppSection.profile => ProfileView(session: widget.session),
   };
 
+  /// The Studio's icon also counts the shop's unread conversations.
+  Widget _icon(AppSection section) => section == AppSection.studio
+      ? unreadBadge(widget.session.messaging.shopUnread, Icon(_look(section).$1))
+      : Icon(_look(section).$1);
+
+  /// Rebuilds only what shows an unread count.
+  Widget _unread(WidgetBuilder builder) => ListenableBuilder(listenable: widget.session.messaging, builder: (context, _) => builder(context));
+
   @override
   Widget build(BuildContext context) {
     final user = widget.session.user!;
@@ -222,6 +235,14 @@ class _RoleShellState extends State<RoleShell> {
                 tone: user.isSuperAdmin ? Tone.saffron : Tone.teal,
               ),
             ),
+          if (!user.isAdmin)
+            _unread(
+              (context) => IconButton(
+                tooltip: context.tr(T.chatTitle),
+                icon: unreadBadge(widget.session.messaging.customerUnread, const Icon(Icons.chat_bubble_outline)),
+                onPressed: () => openInbox(context, widget.session),
+              ),
+            ),
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 16),
             child: Avatar(user, radius: 18),
@@ -231,27 +252,32 @@ class _RoleShellState extends State<RoleShell> {
       body: SafeArea(top: false, child: _page(selected, user)),
       bottomNavigationBar: wide
           ? null
-          : NavigationBar(
-              selectedIndex: sections.indexOf(selected),
-              onDestinationSelected: (i) => _go(sections[i]),
-              destinations: [
-                for (final section in sections)
-                  NavigationDestination(
-                    icon: Icon(_look(section).$1),
-                    label: context.tr(_look(section).$2),
-                  ),
-              ],
+          : _unread(
+              (context) => NavigationBar(
+                selectedIndex: sections.indexOf(selected),
+                onDestinationSelected: (i) => _go(sections[i]),
+                destinations: [
+                  for (final section in sections)
+                    NavigationDestination(
+                      icon: _icon(section),
+                      label: context.tr(_look(section).$2),
+                    ),
+                ],
+              ),
             ),
     );
     if (!wide) return content;
 
     return Row(
       children: [
-        _SideMenu(
-          sections: sections,
-          selected: selected,
-          onSelected: _go,
-          onLogout: () => confirmLogout(context, widget.session),
+        _unread(
+          (_) => _SideMenu(
+            sections: sections,
+            selected: selected,
+            onSelected: _go,
+            shopUnread: widget.session.messaging.shopUnread,
+            onLogout: () => confirmLogout(context, widget.session),
+          ),
         ),
         Expanded(child: content),
       ],
@@ -264,17 +290,19 @@ class _SideMenu extends StatelessWidget {
     required this.sections,
     required this.selected,
     required this.onSelected,
+    required this.shopUnread,
     required this.onLogout,
   });
 
   final List<AppSection> sections;
   final AppSection selected;
   final ValueChanged<AppSection> onSelected;
+  final int shopUnread;
   final VoidCallback onLogout;
 
   @override
   Widget build(BuildContext context) {
-    Widget item(IconData icon, T label, bool on, VoidCallback onTap) => Padding(
+    Widget item(IconData icon, T label, bool on, VoidCallback onTap, [int unread = 0]) => Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: ListTile(
         selected: on,
@@ -283,7 +311,7 @@ class _SideMenu extends StatelessWidget {
         textColor: Palette.surface,
         iconColor: Palette.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        leading: Icon(icon),
+        leading: unreadBadge(unread, Icon(icon)),
         title: Text(context.tr(label)),
         onTap: onTap,
       ),
@@ -316,6 +344,7 @@ class _SideMenu extends StatelessWidget {
                           _look(section).$2,
                           section == selected,
                           () => onSelected(section),
+                          section == AppSection.studio ? shopUnread : 0,
                         ),
                     ],
                   ),

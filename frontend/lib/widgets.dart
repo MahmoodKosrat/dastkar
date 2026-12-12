@@ -282,14 +282,17 @@ class PageBody extends StatelessWidget {
     required this.children,
     this.maxWidth = 560,
     this.padding = 20,
+    this.physics,
   });
 
   final List<Widget> children;
   final double maxWidth;
   final double padding;
+  final ScrollPhysics? physics;
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
+    physics: physics,
     padding: EdgeInsets.all(padding),
     child: Align(
       alignment: Alignment.topCenter,

@@ -10,6 +10,7 @@ import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
 import 'artisan_apply.dart';
+import 'chat.dart';
 import 'home.dart';
 import 'shop_custom.dart' show ShopCustomRequestsScreen;
 import 'orders.dart';
@@ -146,6 +147,15 @@ class _ArtisanStudioState extends State<ArtisanStudio> {
                         MaterialPageRoute(builder: (_) => ShopScreen(session: session, slug: shop.slug)),
                       )
                     : null),
+            ListTile(
+              leading: ListenableBuilder(
+                listenable: session.messaging,
+                builder: (context, _) => unreadBadge(session.messaging.shopUnread, const Icon(Icons.chat_bubble_outline)),
+              ),
+              title: Text(context.tr(T.chatShopTitle)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openInbox(context, session, shop: true),
+            ),
             action(Icons.receipt_long_outlined, T.ordShopTitle, OrdersScreen(session: session, artisan: true)),
             action(Icons.brush_outlined, T.csTitle, ShopCustomRequestsScreen(session: session)),
             action(Icons.inventory_2_outlined, T.myProducts, MyProductsScreen(session: session)),

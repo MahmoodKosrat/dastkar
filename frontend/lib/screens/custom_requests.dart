@@ -15,6 +15,7 @@ import '../picker.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'chat.dart';
 import 'custom_accept.dart';
 import 'marketplace.dart' show signInPrompt;
 import 'orders.dart' show OrderScreen;
@@ -465,6 +466,12 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
           label: Text(context.tr(T.crViewOrder, r.orderNumber)),
         ),
       ...requestDetails(context, r, session.api),
+      if (r.status != 'draft')
+        ChatButton(
+          session: session,
+          label: T.chatMessageShop,
+          target: ChatTarget.request(r.id, shop: false, title: r.shopName, canStart: const ['submitted', 'quoted', 'ordered'].contains(r.status)),
+        ),
       if (r.canEdit) ...[
         BusyButton(label: context.tr(T.crSubmit), busy: _busy, onPressed: _submit),
         OutlinedButton(onPressed: _busy ? null : () => _edit(r), child: Text(context.tr(T.crEdit))),

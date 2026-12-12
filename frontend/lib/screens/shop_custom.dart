@@ -12,6 +12,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'chat.dart';
 import 'custom_requests.dart';
 import 'orders.dart' show OrderScreen, ReasonDialog;
 import 'product_public.dart' show iqd;
@@ -234,6 +235,11 @@ class _ShopCustomRequestScreenState extends State<ShopCustomRequestScreen> {
           label: Text(context.tr(T.crViewOrder, r.orderNumber)),
         ),
       ...requestDetails(context, r, session.api),
+      ChatButton(
+        session: session,
+        label: T.chatMessageCustomer,
+        target: ChatTarget.request(r.id, shop: true, canStart: const ['submitted', 'quoted', 'ordered'].contains(r.status)),
+      ),
       if (open) Text(context.tr(T.csVersionsLeft, r.versionsLeft)),
       if (open && !r.actions.contains('quote')) Notice(context.tr(T.csCannotQuote), tone: Tone.saffron),
       if (r.actions.contains('quote'))

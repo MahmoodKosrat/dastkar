@@ -9,6 +9,7 @@ import '../session.dart';
 import 'custom_requests.dart' show RequestCustomButton;
 import '../theme.dart';
 import '../widgets.dart';
+import 'chat.dart';
 import 'cart.dart';
 import 'marketplace.dart';
 import 'shop.dart';
@@ -137,6 +138,11 @@ class PublicProductScreen extends StatelessWidget {
                     ),
                   ),
                   AddToCartButton(session: session, product: product),
+                  ChatButton(
+                    session: session,
+                    label: T.chatAskArtisan,
+                    target: ChatTarget.shop(product.shopSlug, title: product.shopName, attach: (product: true, id: id, label: product.title)),
+                  ),
                   if (product.customizable && product.shopState == 'open')
                     RequestCustomButton(session: session, shopSlug: product.shopSlug, product: product),
                 ],

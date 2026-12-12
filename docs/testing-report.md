@@ -995,3 +995,59 @@ No production code changed in this round: tests, a safeguard in one live script 
 Reading the staged diff before the commit found one order-dependent test: the custom-privacy test looked for the Customer's numeric id as bare text, so it failed when run alone (a small id matches a timestamp). No response leaks an id; the test now gives that Customer a nine-digit id. After this test-only change `messaging/test_api.py` passed **72 of 72**.
 
 The 434-test run, the messaging live run (46 of 46) and the earlier security run are the previous results above; only the new tests and the changed script were run again. **Not tested:** HTTP pagination with parallel threads (carried into Stage 10.7).
+
+## Phase 10.4: Flutter messaging screens (12 December 2026)
+
+Complete and owner-approved on 13 December 2026. Starting point `30d71fc`, clean; the Flutter baseline before editing was 305 passed, 2 skipped. No backend file changed, so no Django suite was run.
+
+| Check | Result |
+|---|---|
+| `flutter analyze` | No issues |
+| `dart format --set-exit-if-changed` | Clean on the new files and `session.dart`. The other changed files were already not formatter-clean and keep their long-line style |
+| `flutter test test/messaging_test.dart` (widget tests against a fake server) | **55 of 55** |
+| `flutter test` (all) | **360 passed, 2 skipped** |
+| `integration_test/messaging_emulator_test.dart`, `Medium_Phone_API_37.0`, disposable database and server on port 8001, English | **Passed**: a product question, messages from an order and a custom request, Customer and Artisan on one phone, badges, read markers, a message arriving by polling, close (the other side gets `409`) and reopen, mark as read, a restricted shop's order exception, sign-out. No `429` or `5xx` |
+| `integration_test/messaging_restart_emulator_test.dart`, two app launches | **Passed**: after the restart the stored message was cleared by lookup, the unsent one was offered and delivered exactly once by **Send again**. The network loss was injected by the test's HTTP client, not by cutting the connection |
+
+**Found and corrected before this report**
+- The visibility check could run while the list was being laid out and threw on a small screen.
+- Opening at the first unread message then jumped to the newest, skipping unread ones.
+- With few unread messages, opening at the boundary left most of the screen blank and hid the earlier messages.
+- Discarding did not remove the card from an open conversation; a send whose text the server tidied left the composer full; a long run of one's own messages could stall the read marker.
+- The order picker asked again on every rebuild, and filtered by shop name, which a rename would break.
+- A short inbox could not be pulled to refresh.
+- Unanswered shop messages came back for an account that had lost the Artisan role.
+
+**Existing test changed:** `app_test.dart` records every request, so its fake server now answers the unread-count poll.
+
+**Not tested:** emulator in Kurdish or Arabic (widget tests only, at 320 and 1280 wide); a real network disconnection; a real device or iOS; query load with many conversations; pagination from parallel threads (10.7). The emulator needed a cold boot after its first start hung during installation.
+
+The real database was not used: before and after, 53 migrations, 3 accounts, 3 audit entries, no conversations or messages, and both real media folders empty. The disposable database `dastkar_demo_m104` and its folder were removed.
+
+### Phase 10.4 final verification (13 December 2026)
+
+Defects found by the new checks and corrected:
+- With the keyboard up on a 320 by 560 screen the list was about 20 px, and a long message was still marked read. A tall message no longer counts in a list that small, and the context row gives up its room.
+- Nothing is now acknowledged while the app is only inactive; a change of keyboard or screen size is rechecked at once.
+- After sending from far up, the list stopped short of the newest message.
+- A refused retry still said "not confirmed"; a refusal arriving after the screen was left deleted the text; the 24-hour limit applied only at a restart; signing out from the offline start screen left the entry on the phone.
+- Editing the field while a send was in flight, then a refusal, lost the original words.
+
+| Check (after those corrections) | Result |
+|---|---|
+| `flutter analyze`; format check on the new files and `session.dart` | Clean |
+| `flutter test test/messaging_test.dart` | **67 of 67** (12 new: long message, inactive/covered/left, jump on send, saved inputs across a restart, definite or uncertain refusals, not-sent card, expiry, offline sign-out, account change, orders beyond the picker, field changed during a refused send) |
+| `flutter test` (all) | **372 passed, 2 skipped** |
+| Emulator journey (now with a near-maximum message arriving while the real keyboard is up) and the two-launch restart test | **Passed**, before the last correction; 114 messaging requests, no `429` or `5xx` |
+
+The real database is unchanged (53 applied, none pending; no conversations or messages), both real media folders are empty and `dastkar_demo_m105` was removed. **Not live:** the last correction (a refusal after the field was changed), made after the emulator runs and covered by a widget test; and the small-screen keyboard rule (the emulator's list stayed 327 px with the keyboard up).
+
+### Phase 10.4 recovery classification and approval (13 December 2026)
+
+Checked against the server's order: key and body validation, the lookup under the key, planning, locks, the lookup again, then the refusals. Two app defects corrected, no backend or contract change:
+- `idempotency_conflict` (a message is stored under the key) was shown as "not sent". The entry now stays unconfirmed and takes a new key.
+- On a retry, `try_again` and `parse_error` were treated as proof that nothing was sent. Only the codes listed in [artisans.md](artisans.md#messaging-screens-stage-104) do now.
+
+Final results on the committed tree: `flutter analyze` clean; format check clean on the new files and `session.dart`; `flutter test test/messaging_test.dart` **69 of 69**; `flutter test` **374 passed, 2 skipped**.
+
+**Verified by widget tests only**, because they were made after the last emulator runs: a refusal after the field was changed during a send (with refused texts no longer overwritten) and this classification correction. The emulator journey and restart test were not repeated. Also never run live: the small-screen keyboard rule, throttling, backoff, background and resume, role loss and session expiry.
