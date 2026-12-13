@@ -13,6 +13,7 @@ from accounts.permissions import IsCustomer
 from accounts.serializers import StrictSerializer
 from accounts.views import Pagination
 from dastkar.images import clean_image, reject
+from dastkar.params import whole
 from dastkar.search import search_q
 
 from . import serializers as s, shop
@@ -151,10 +152,10 @@ class PublicShopListView(APIView):
         if q.get("city", "").strip():
             rows = rows.filter(Q(city__icontains=q["city"].strip()) | Q(district__icontains=q["city"].strip()))
         for param, lookup in (("specialty", "subcategory_id"), ("category", "subcategory__category_id")):
-            if q.get(param, "").isdigit():  # only specialties that are available now count
+            if q.get(param, "").isdecimal():  # only specialties that are available now count
                 rows = rows.filter(
                     specialties__in=shop.ApprovedSpecialty.objects.filter(
-                        **{lookup: int(q[param])},
+                        **{lookup: whole(q[param], param)},
                         subcategory__is_active=True, subcategory__archived_at=None,
                         subcategory__category__is_active=True, subcategory__category__archived_at=None,
                     )
@@ -217,8 +218,8 @@ class AdminProfileListView(APIView):
             visible = shop.public_profiles().values("pk")
             rows = rows.filter(pk__in=visible) if q["public"] == "true" else rows.exclude(pk__in=visible)
         for param, lookup in (("specialty", "subcategory_id"), ("category", "subcategory__category_id")):
-            if q.get(param, "").isdigit():
-                rows = rows.filter(specialties__in=shop.ApprovedSpecialty.objects.filter(**{lookup: int(q[param])}))
+            if q.get(param, "").isdecimal():
+                rows = rows.filter(specialties__in=shop.ApprovedSpecialty.objects.filter(**{lookup: whole(q[param], param)}))
         state = q.get("state", "")
         if state and state not in ("open", "temporarily_closed", "vacation", "restricted"):
             raise serializers.ValidationError({"state": [ErrorDetail("Unknown state.", code="invalid")]})

@@ -1,5 +1,6 @@
 /// Recovery of unanswered messages across a real app restart, on a device or emulator, against a
-/// disposable server, after `messaging_emulator_test.dart` (same `DEMO_PASSWORD` and `STAMP`).
+/// disposable server, after `messaging_emulator_test.dart` (same `DEMO_PASSWORD`, `STAMP` and
+/// `LANG_CODE`).
 /// Run it twice, as two separate app launches (`--no-uninstall` for the first):
 ///   STAGE=a  sends two messages: the server stores one and its answer is lost; the other never
 ///            leaves the phone. The process then ends;
@@ -20,7 +21,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'marketplace_emulator_test.dart' show login, tap, until;
-import 'messaging_emulator_test.dart' show get, history, tr;
+import 'messaging_emulator_test.dart' show get, history, language, shot, tr;
 
 const _stage = String.fromEnvironment('STAGE');
 const _stamp = String.fromEnvironment('STAMP');
@@ -70,7 +71,7 @@ void main() {
       );
       await session.start();
       await session.login(email, _password);
-      await session.setLanguage(AppLanguage.en);
+      await session.setLanguage(language);
       await tester.pumpWidget(DastkarApp(session: session));
       await tester.pump(const Duration(seconds: 1));
       for (final (ref, text) in [
@@ -127,6 +128,7 @@ void main() {
         reason: 'only the one that did not arrive',
       );
       expect(session.messaging.pending(false).single.text, _neverSent);
+      await shot(tester, 'restart-unconfirmed');
       expect(
         await count(custom, _neverSent),
         0,

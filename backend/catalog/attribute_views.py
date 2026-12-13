@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from accounts.permissions import IsSuperAdmin
 from accounts.serializers import StrictSerializer
 from accounts.views import Pagination
+from dastkar.params import whole
 
 from . import attributes as svc
 from .models import AttributeDefinition as D, AttributeOption as O, Subcategory
@@ -93,10 +94,11 @@ class DefinitionListView(Admin, APIView):
     def get(self, request):
         q = request.query_params
         rows = D.objects.prefetch_related("options")
-        if q.get("category", "").isdigit():
-            rows = rows.filter(Q(category_id=q["category"]) | Q(subcategory__category_id=q["category"]))
-        if q.get("subcategory", "").isdigit():  # what a product of that subcategory would get
-            sub = get_object_or_404(Subcategory, pk=q["subcategory"])
+        if q.get("category", "").isdecimal():
+            cid = whole(q["category"], "category")
+            rows = rows.filter(Q(category_id=cid) | Q(subcategory__category_id=cid))
+        if q.get("subcategory", "").isdecimal():  # what a product of that subcategory would get
+            sub = get_object_or_404(Subcategory, pk=whole(q["subcategory"], "subcategory"))
             rows = rows.filter(Q(subcategory=sub) | Q(category_id=sub.category_id))
         status = q.get("status")
         if status == "archived":

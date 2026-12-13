@@ -2465,4 +2465,152 @@ void main() {
       await finish(tester, session);
     },
   );
+
+  group('answers that arrive late', () {
+    testWidgets('a send answered after closing cannot reopen the composer', (
+      tester,
+    ) async {
+      phone(tester);
+      final server = FakeMessaging([talk('one', own: 1)]);
+      final session = await messagingSession(server);
+      await chat(
+        tester,
+        session,
+        const ChatTarget.conversation('one', shop: false),
+      );
+      final late_ = Completer<void>();
+      server
+        ..hold = late_
+        ..holdOf = 'POST conversations/one/messages/';
+      await write(tester, 'just before closing');
+      await tester.tap(find.byType(PopupMenuButton<bool>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(T.chatCloseAction.en));
+      await tester.pumpAndSettle();
+      await tapText(tester, T.chatCloseAction.en);
+      await settle(tester);
+      late_.complete();
+      await settle(tester);
+      session.messaging.discard('none');
+      await settle(tester);
+      expect(field, findsNothing);
+      expect(find.text(T.chatClosedByMe.en), findsOneWidget);
+      await finish(tester, session);
+    });
+
+    testWidgets(
+      'an inbox asked before mark as read cannot bring the badge back',
+      (tester) async {
+        phone(tester);
+        final server = FakeMessaging([talk('one', incoming: 2)]);
+        final session = await messagingSession(server);
+        await host(tester, session, InboxScreen(session: session));
+        final late_ = Completer<void>();
+        server
+          ..hold = late_
+          ..holdOf = 'GET conversations/';
+        await tester.pump(
+          chatInboxEvery,
+        ); // asked while the conversation was unread
+        await tester.tap(find.byType(PopupMenuButton<void>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(T.chatMarkRead.en));
+        await settle(tester);
+        expect(session.messaging.inbox(false).rows.single.unreadCount, 0);
+        late_.complete();
+        await settle(tester);
+        expect(session.messaging.inbox(false).rows.single.unreadCount, 0);
+        expect(find.byType(PopupMenuButton<void>), findsNothing);
+        await finish(tester, session);
+      },
+    );
+
+    testWidgets('a page asked before closing cannot reopen the composer', (
+      tester,
+    ) async {
+      phone(tester);
+      final server = FakeMessaging([talk('one', own: 1)]);
+      final session = await messagingSession(server);
+      await chat(
+        tester,
+        session,
+        const ChatTarget.conversation('one', shop: false),
+      );
+      final late_ = Completer<void>();
+      server
+        ..hold = late_
+        ..holdOf = 'GET conversations/one/messages/';
+      await tester.pump(chatOpenEvery); // asked while the conversation was open
+      await tester.tap(find.byType(PopupMenuButton<bool>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(T.chatCloseAction.en));
+      await tester.pumpAndSettle();
+      await tapText(tester, T.chatCloseAction.en);
+      await settle(tester);
+      expect(field, findsNothing);
+      late_.complete();
+      await settle(tester);
+      session.messaging.discard(
+        'none',
+      ); // any rebuild shows what the screen now holds
+      await settle(tester);
+      expect(field, findsNothing);
+      expect(find.text(T.chatClosedByMe.en), findsOneWidget);
+      await finish(tester, session);
+    });
+  });
+
+  group('a message area too small to read in, keyboard down', () {
+    for (final (name, size, scale, refused) in [
+      ('landscape at double text size', const Size(640, 320), 2.0, false),
+      (
+        'landscape with a refused message card',
+        const Size(640, 360),
+        1.0,
+        true,
+      ),
+    ]) {
+      testWidgets('$name: nothing is marked read until there is room', (
+        tester,
+      ) async {
+        phone(tester, size);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final c = talk('one', own: 1);
+        final server = FakeMessaging([c]);
+        final session = await messagingSession(server);
+        await chat(
+          tester,
+          session,
+          const ChatTarget.conversation('one', shop: false),
+        );
+        if (refused) {
+          server.refuse = (409, 'awaiting_reply', null);
+          await write(tester, 'word ' * 300);
+          await tester.enterText(field, 'other');
+          await settle(tester);
+        }
+        expect(
+          tester.getSize(find.byType(CustomScrollView)).height,
+          lessThan(96),
+        );
+        c.receive(
+          'short',
+        ); // one line: more than half of it can fit in the sliver
+        await tester.pump(chatOpenEvery);
+        await settle(tester);
+        c.receive('long ' * 60); // taller than the sliver, not than a phone
+        await tester.pump(chatOpenEvery);
+        await settle(tester);
+        expect((c.read, server.count('POST conversations/one/read/')), (0, 0));
+
+        tester.platformDispatcher.textScaleFactorTestValue = 1.0;
+        phone(tester, const Size(412, 915));
+        await tester.pump(chatOpenEvery);
+        await settle(tester);
+        expect(c.read, c.last, reason: 'with room, reading works as before');
+        await finish(tester, session);
+      });
+    }
+  });
 }

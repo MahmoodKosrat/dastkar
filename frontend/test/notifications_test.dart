@@ -1070,4 +1070,48 @@ void main() {
       );
     }
   }
+
+  testWidgets('marking in the centre clears the Artisan Studio banner too', (
+    tester,
+  ) async {
+    phone(tester, const Size(420, 900));
+    final server = FakeNotices([notice(1, 'shop_order_placed', shop: true)]);
+    var asked = 0;
+    final session = await signedIn(
+      server,
+      roles: ['customer', 'artisan'],
+      other: (r) async {
+        if (r.url.path == '/api/artisans/me/') {
+          asked++;
+          final unread = server.rows.where((n) => n['read'] == false).length;
+          return json({
+            'profile': null,
+            'application': null,
+            'can_apply': true,
+            'unread_notifications': 0,
+            'unread_shop_order_notices': unread,
+            'terms': <String, Object?>{},
+          });
+        }
+        return json(page([]));
+      },
+    );
+    await tester.pumpWidget(DastkarApp(session: session));
+    await settle(tester);
+    await tester.tap(find.text(T.artisanStudio.en).last);
+    await settle(tester);
+    final banner = T.ordNewShopUpdates.en.replaceAll('{n}', ltr('1'));
+    expect(find.text(banner), findsOneWidget);
+    final before = asked;
+    await tester.tap(find.byTooltip(T.notifTitle.en));
+    await settle(tester);
+    await tapText(tester, T.notifMarkAll.en);
+    await settle(tester);
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+    await settle(tester);
+    expect(asked, greaterThan(before));
+    expect(find.text(banner), findsNothing);
+    await finish(tester, session);
+  });
 }

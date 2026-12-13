@@ -705,7 +705,8 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     final view = _viewKey.currentContext?.findRenderObject();
-    if (view is! RenderBox || !view.hasSize) return;
+    // Only a sliver of messages (a keyboard, landscape, large text, a tall card below): none is being read.
+    if (view is! RenderBox || !view.hasSize || view.size.height < 96) return;
     final seen = <int>[];
     for (final m in chat.messages) {
       if (m.mine) continue;
@@ -719,11 +720,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final whole = box.size.height < view.size.height
           ? box.size.height
           : view.size.height;
-      // With the keyboard up and only a sliver of list left, a tall message is not being read.
-      final squeezed =
-          MediaQuery.viewInsetsOf(context).bottom > 0 && view.size.height < 96;
-      final need = squeezed ? box.size.height : whole;
-      if (shown > 0 && shown >= need * 0.6) seen.add(m.seq);
+      if (shown > 0 && shown >= whole * 0.6) seen.add(m.seq);
     }
     if (seen.isNotEmpty) chat.seen(seen);
   }

@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from accounts.permissions import IsAdmin, IsCustomer
 from accounts.views import Pagination
 from dastkar.images import clean_image, reject
+from dastkar.params import whole
 
 from . import serializers as s, services
 from .models import (
@@ -277,7 +278,8 @@ SCOPES = {
 
 def _scoped(user, scope):
     """`scope` is orders (the Customer's), shop_orders (the shop owner's), custom (the Customer's custom
-    requests), shop_custom (those the shop received) or, by default, the review decisions."""
+    requests), shop_custom (those the shop received) or, by default, everything else but messages:
+    application and specialty decisions, selling restriction and restoration, product removal and restoration."""
     rows = Notification.objects.filter(user=user)
     if scope not in SCOPES:  # the default scope: decisions and moderation, never another app's kinds
         return rows.exclude(SCOPES["orders"] | SCOPES["shop_orders"] | SCOPES["custom"] | SCOPES["shop_custom"] | message_q())
@@ -349,8 +351,8 @@ class AdminApplicationListView(APIView):
                 Q(business_name__icontains=term) | Q(user__full_name__icontains=term) | Q(user__email__icontains=term)
             )
         for param, lookup in (("category", "specialties__subcategory__category_id"), ("subcategory", "specialties__subcategory_id")):
-            if q.get(param, "").isdigit():
-                rows = rows.filter(**{lookup: int(q[param])})
+            if q.get(param, "").isdecimal():
+                rows = rows.filter(**{lookup: whole(q[param], param)})
         order = "submitted_at" if q.get("ordering") == "submitted_at" else "-submitted_at"
         rows = rows.distinct().order_by(order, "-id")
         paginator = Pagination()

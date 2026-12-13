@@ -277,7 +277,8 @@ class DeadlineTests(CustomCase):
         self.assertEqual((self.fresh(request).status, self.fresh(quote).status), ("expired", "expired"))
         self.assertFalse(Quote.objects.filter(status="offered").exists())
         plain = self.mksubmitted(account("customer"))
-        self.assertEqual(services.expire_overdue(now=late), 1)
+        # its own deadline: the first one's covers it only when both were submitted within a second
+        self.assertEqual(services.expire_overdue(now=plain.expires_at + timedelta(seconds=1)), 1)
         self.assertEqual(self.fresh(plain).status, "expired")
         self.assertIsNotNone(self.fresh(plain).decided_at)
 

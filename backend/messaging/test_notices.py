@@ -1,11 +1,9 @@
 """Grouped message notices (one unread row per recipient and conversation, written with the message), and that the
 five legacy notification scopes, their counters and their bulk mark-read are exactly what they were."""
 
-from datetime import timedelta
 from unittest import mock
 
 from django.db import IntegrityError, transaction
-from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
 from artisans.models import Notification

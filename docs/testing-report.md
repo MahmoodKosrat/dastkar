@@ -1117,3 +1117,107 @@ Reading the staged changes found a seventh defect: an older page asked with **Lo
 | `e2e/security_e2e.py` | 314 of 314 |
 
 The real database is unchanged: 53 migrations, none pending. No new migration or dependency. Individual and bulk notification marking never marks a message notice read; only reading the conversation does. The remaining obligations are listed under Stage 10.7 in [ROADMAP.md](../ROADMAP.md).
+
+## Phase 10.7: Integration, security and regression review (13 December 2026)
+
+Performed on 13 December 2026; **Stage 10.7 and Phase 10 are completed and owner-approved (13 December 2026)**. Starting point `0e94a67`, clean; 53 applied migrations, none pending. No new feature, migration or package. All mutating runs used test databases or disposable `dastkar_demo_*` databases with their own media folders.
+
+**Push notifications are not implemented.** The former Stage 10.6 moved to Stage 13.1; push remains a confirmed, outstanding requirement. Local tests do not certify a production deployment. Physical devices, iOS and production-scale behaviour are unverified. `expire_orders` and `expire_custom_requests` still have to be scheduled, and the other deployment blockers stand.
+
+### Findings
+
+No Critical, High or Medium defect was found.
+
+| Severity | Finding and evidence | Root cause and correction | Test |
+|---|---|---|---|
+| Low | A number of thousands of digits in `limit`, `before`, `after` or `lookup/?order=`/`request=` answered `500` | `int()` refuses such strings; the length is now judged first (`reading.digits`) | `HostileNumberTests` (also huge ids in bodies: already refused) |
+| Low | An inbox answer asked before **Mark as read** and arriving after it brought the unread badge back until the next poll | No ordering guard; the page is now asked again (`refreshInbox`) | Widget test, failed before |
+| Low | A page or send answer asked before **Close** and arriving after it reopened the composer until the next poll | Only the read marker was monotonic; answers older than a toggle no longer change the flags (`ChatController`) | Two widget tests, failed before |
+| Low (test) | `test_a_request_expires_with_its_quotation` failed in a full run | The second request had to be submitted within one second of the first; reproduced with a 1.5 s delay; it now uses its own deadline | Same test |
+| Minor | Unused imports; a vacuous owner assertion in the lookup test; bare-string privacy assertions | Removed; completed; replaced by field allowlists and nested-value checks | `messaging/test_api.py` |
+| Test tools | The new emulator steps typed into an unfocused field, asserted while pumping, and the restart test forced English | Corrected in the integration tests only | Emulator runs below |
+
+**Reported for the owner, and changed afterwards** (see Final targeted corrections). With the keyboard down the message area can be very small (28 px in landscape at double text size, 42 px with a refused-message card, measured in widget tests), and a 1750-character message is still marked read. Applying the 96 px minimum to every layout is a one-line change.
+
+**Older endpoints (Low, from before Phase 10), corrected afterwards** (see Final targeted corrections). On a live server a 5000-digit number answers `500` on `GET /api/products/?category=` and `/api/shops/?category=` (public), and on the audit-log `actor`, application, shop-profile, admin-product `shop` and attribute `category` filters. With `DEBUG` on, that also renders Django's debug page.
+
+### What was added
+
+- `messaging/test_concurrency.py`: a send and two competing writers in all six arrival orders for five combinations (order/confirmation/suspension, product/checkout/hide, custom/conversion/lapse, general/category change/restriction, general/reorder/restriction), with no deadlock, including one retried inside a send; send against closure in both orders.
+- `notifications/test_invariants.py`: a seeded walk of messaging and the centre, four seeds of 400 steps, invariants after every step (`MESSAGING_WALK=<seed>:<steps>` repeats one). A walk is evidence, not proof.
+- `e2e/pagination_e2e.py`: parallel HTTP clients paging while others write.
+- `e2e/integrity.sql`: custom-order, messaging and notification invariants.
+- Emulator: `LANG_CODE` for the messaging and notification journeys; `messaging_recovery_emulator_test.dart`.
+- The seven Stage 10.5 corrections were each undone temporarily: a test failed for every one.
+
+### Results before the final targeted corrections
+
+| Run | Result |
+|---|---|
+| `manage.py test` (whole suite, alone) | **955 passed** (1777 s) |
+| `flutter test`; `flutter analyze` | 409 passed, 2 skipped; no issues |
+| `dart format --set-exit-if-changed` (changed files), `check`, `makemigrations --check`, `git diff --check` | Clean |
+| `security_e2e.py` | 314 of 314 |
+| `orders_e2e.py`, `custom_e2e.py` | 180 of 180, 95 of 95 |
+| `messaging_e2e.py`, `notifications_e2e.py` | 46 of 46, 37 of 37 |
+| `pagination_e2e.py` | 24 of 24 |
+| `live_api_test`, `live_ui_test` | Passed |
+| `integrity.sql` on the messaging data (58 conversations, 543 messages, 72 notices) and on the order data (15 orders, 84 notices) | 29 of 29 both times; the three Super Admin probes refused (seen on the first) |
+| Image and upload concurrency (`PictureRaceTests`) | Part of the full suite |
+
+The only `429` answers were the scripts' own limit checks (messaging 3, notifications 1, security 6); no `5xx` and no traceback in any server log. The 29 integrity checks ran only on disposable databases.
+
+**Randomized lifecycles** (from the final full run): messaging and notifications, seeds 1 to 4, 400 operations each (1,600), no failure; refusals outnumber successful sends, as closures, account and role changes and wrong-party attempts are frequent. Orders, seed 88, 320 steps, and custom orders, seed 97, 600 steps, passed unchanged.
+
+**Pagination.** Older history pages and forward polling, during 56 concurrent sends by both sides, held every sequence once. Inbox and notification pages repeated nothing; five inbox rows moved past the reader while they were paged (the accepted deep-page staleness) and a reload held every row once. Cursors of one account reached nothing of another's; after role loss the next pages were refused or held no message notice, and restoring the role restored the same rows.
+
+**Migration rehearsal** (disposable copy of the backup `dastkar-20261213-175530.dump`; files unchanged since their review, same SHA-256). Reversing `messaging` 0001 and `artisans` 0006 unpopulated left every earlier table identical except `django_migrations`, with two old-style notices keeping their read states. Reversing after messages existed dropped both messaging tables and the three message notices; the two legacy notices and the order and custom-request notices kept their rows and read states. Forward again left messaging empty. After the first forward run, constraint and index text differed only as PostgreSQL re-prints the same expressions after a dump restore; a second reverse and forward was identical. `makemigrations --check` clean.
+
+**Emulator** (`Medium_Phone_API_37.0`, debug, disposable server): messaging, two-launch restart recovery, key-conflict and refused-text recovery, and the notification centre passed in **English, Kurdish Sorani and Arabic**, with right-to-left layout and a mixed Sorani, Arabic, English and emoji message. The restart and recovery runs in Kurdish and Arabic followed a test-only language fix, on the data of the already passed main journeys. Network failures were simulated by the test's HTTP client; no connection was cut. **Only in widget or server tests:** the Studio banner reload, inaccessible targets, the applicant without the role, custom-origin order routing, narrow layouts, role loss, session expiry, backoff and background behaviour. Kurdish and Arabic wording was not reviewed by a native speaker.
+
+**Queries** (600 conversations, 5,600 messages, 20,602 notices; in-process, one machine): inbox 3 queries at 5, 30 and 50 rows (9 to 13 ms median), history 5 at every page size (11 to 14 ms), notification list 2 (4 ms), notification summary 2 (15 ms), messaging summary 3, lookups 4 to 6. No per-row query. With the throttle counters per process and no shared cache, this says nothing about capacity.
+
+**Real database and media.** A read-only snapshot after all of it equals the one taken at the start: all 43 tables by row hash, 264 constraints, 18 triggers, 186 indexes, 15 functions and 53 migrations; 3 accounts, 3 audit entries, 7 categories, 37 subcategories, no conversation, message, notification, order or request; one Super Admin; the two real media folders still do not exist. The verified backup made first is `dastkar-20261213-175530.dump`.
+
+**Accepted limits, unchanged:** R-1, R-3, R-4, R-5; deadlock freedom is shown by tests, not proved; throttle counters are per process; notification pages are not a snapshot.
+
+### Final targeted corrections (13 December 2026)
+
+Authorized by the owner after the report above. **The 955-test Django run, the 409-test Flutter run and the live, pagination, integrity and emulator results above preceded these changes**; only what follows was run after them. No migration or dependency.
+
+| Correction | What changed |
+|---|---|
+| Oversized numbers | Seven endpoints answered `500`: `GET /api/products/` and `/api/shops/` (public), and the Admin lists of the audit log, applications, shop profiles, products and attributes. Seventeen number parameters and the `attr` filter now share `dastkar/params.py` and answer `400`. Text that is not a number is treated as before |
+| Small message area | The 96 px minimum applies with the keyboard down too, to every message |
+| Documentation | The eight Stage 10.1 inconsistencies were checked: `README.md` and the `ROADMAP.md` header were already current; the default notification scope, stale `PROGRESS.md` statements, `DastKar.md` sections 5.6, 5.8 and 13 and the `IsApprovedArtisan` description were corrected (comments only in code; no permission changed) |
+
+| Focused run | Result |
+|---|---|
+| `manage.py test dastkar catalog marketplace`, `accounts`, `artisans` | 132, 148 and 124 passed (404), including 5 new tests in `dastkar/test_params.py`, which failed 33 times before the fix |
+| Live HTTP on a disposable server: 34 oversized filter requests, ordinary values, guests, `attr` | 61 of 61 |
+| `messaging_test.dart` and `notifications_test.dart`; then `flutter test` | 106 passed; 411 passed, 2 skipped. The two new layout tests failed before the change |
+| `flutter analyze`, format of the changed files, `check`, `makemigrations --check`, `git diff --check` | Clean |
+| Real database, read-only | Equal to the starting snapshot; 53 migrations; only `dastkar` and `postgres` |
+
+The first combined backend run was lost when the database container stopped while the machine was short of memory (1.4 GB free): every one of its 37 failures was a lost connection, and the batches above then passed. The emulator journeys were not repeated: their message areas were 327 to 345 px.
+
+**Found by that live probe and corrected on approval:** `?shop=%C2%B2` (a superscript two) answered `500` on the Super Admin's order and custom-request lists. Both now require decimal digits and answer `400`; other decimal digits and permissions are as before. A new test in `dastkar/test_params.py` failed on both lists first. `manage.py test dastkar.test_params orders.test_administration customorders.test_admin`: 38 passed; live HTTP on a disposable server: 24 of 24, no `5xx`; `check` and `makemigrations --check` clean. No other suite was repeated.
+
+### Stage 10.7 results of record (approved 13 December 2026)
+
+| Run | Result | When |
+|---|---|---|
+| Django full suite | 955 of 955 | Before the final targeted corrections |
+| Django, affected apps | 404 of 404 | After the targeted corrections |
+| Django, the two `shop=` filters | 38 of 38; live HTTP 24 of 24 | Last correction |
+| Flutter full suite | 411 passed, 2 skipped | After the targeted corrections |
+| Targeted live HTTP, oversized numbers | 61 of 61 | After the targeted corrections |
+| Security E2E | 314 of 314 | Before the targeted corrections |
+| Database integrity | 29 of 29 | Before |
+| Parallel pagination | 24 of 24 | Before |
+| Ordinary orders; custom orders (live) | 180 of 180; 95 of 95 | Before |
+| Messaging; notifications (live) | 46 of 46; 37 of 37 | Before |
+| Emulator: four journeys in English, Kurdish Sorani and Arabic | All twelve combinations passed | Before |
+| Randomized lifecycles: messaging and notifications 1,600, orders 320, custom orders 600 | 2,520 operations, no failure | Before |
+
+**Still outstanding after Phase 10:** push notifications (Stage 13.1, confirmed and not implemented); scheduling `expire_orders` and `expire_custom_requests`; the deployment prerequisites (`DEBUG` off, HTTPS, least-privilege database roles, a shared rate-limit cache, media served and backed up properly, a real application ID and signing); the unresolved Driver scope (Phase 11). Physical devices, iOS, production-scale behaviour and native-speaker review are not covered. Nothing here certifies production readiness or complete security.

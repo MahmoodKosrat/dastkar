@@ -15,6 +15,7 @@ from artisans.models import Product, ProductAttributeValue
 from artisans.products import public_list_item, public_products
 from catalog.attributes import _num, effective_definitions
 from catalog.models import AttributeDefinition as D, AttributeOption as O, Category, Subcategory
+from dastkar.params import whole
 from dastkar.search import search_q
 
 T = D.Type
@@ -34,9 +35,9 @@ def _int(q, name, high=None):
     raw = q.get(name)
     if raw in (None, ""):
         return None
-    if not raw.isascii() or not raw.isdigit() or (high is not None and int(raw) > high):
+    if not raw.isascii() or not raw.isdigit() or (high is not None and whole(raw, name) > high):
         bad(name, "invalid", "A whole number.")
-    return int(raw)
+    return whole(raw, name)
 
 
 def _flag(q, name):
@@ -130,7 +131,7 @@ def _attribute_filters(q, category, subcategory):
         head, _, spec = raw.partition(":")
         if not (head.isascii() and head.isdigit()) or not spec:
             bad("attr", "invalid", "Use <definition>:<value>.")
-        d = allowed.get(int(head))
+        d = allowed.get(whole(head, "attr"))
         if d is None:
             bad("attr", "unknown_attribute", "Not a filter of this category.")
         if d.pk in seen:
@@ -145,9 +146,10 @@ def _attribute_filters(q, category, subcategory):
             if any(not (i.isascii() and i.isdigit()) for i in ids) or len(set(ids)) != len(ids):
                 bad("attr", "invalid_option", "Choose options by id.")
             usable = {o.pk for o in (getattr(d, "usable", None) or d.options.all()) if o.is_active and o.archived_at is None}
-            if any(int(i) not in usable for i in ids):
+            chosen = [whole(i, "attr") for i in ids]
+            if any(i not in usable for i in chosen):
                 bad("attr", "invalid_option", "An option is not available.")
-            cond = {"options__in": [int(i) for i in ids]}
+            cond = {"options__in": chosen}
         else:
             low, sep, high = spec.partition("~")
             if not sep or not (low or high):

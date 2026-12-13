@@ -22,7 +22,6 @@ from orders.services import fail
 
 from . import access, reading, serializers, services
 from .access import CUSTOMER, SHOP
-from .models import Conversation
 
 
 class _Send(ScopedRateThrottle):
@@ -124,13 +123,14 @@ class LookupView(Mine):
                 fail("shop", "invalid", "That is not a shop.")
             c = reading.rows().filter(kind="shop", customer=request.user, shop__slug=value).first()
         else:
-            if not value.isascii() or not value.isdigit() or not 1 <= int(value) <= reading.MAX_SEQ:
+            pk = reading.digits(value, 1, reading.MAX_SEQ)
+            if pk is None:
                 fail(name, "invalid", "Send a number.")
             if name == "request":
-                c = reading.rows().filter(kind="custom", request_id=int(value)).first()
+                c = reading.rows().filter(kind="custom", request_id=pk).first()
             else:
-                order = Order.objects.filter(pk=int(value)).values("customer_id", "shop_id").first()
-                made_from = Quote.objects.filter(order_id=int(value)).values_list("request_id", flat=True).first()
+                order = Order.objects.filter(pk=pk).values("customer_id", "shop_id").first()
+                made_from = Quote.objects.filter(order_id=pk).values_list("request_id", flat=True).first()
                 if made_from:  # a custom order is discussed only in its request's conversation
                     c = reading.rows().filter(kind="custom", request_id=made_from).first()
                 elif order:

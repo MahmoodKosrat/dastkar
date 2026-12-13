@@ -182,6 +182,11 @@ class FakeMessaging {
   /// Answers wait until this completes.
   Completer<void>? gate;
 
+  /// The next request whose log line starts with [holdOf] is answered now and delivered only when
+  /// this completes: an answer that was computed before something changed.
+  Completer<void>? hold;
+  String holdOf = '';
+
   void add(FakeChat chat) {
     chat.activity = chats.length;
     chats[chat.ref] = chat;
@@ -195,6 +200,15 @@ class FakeMessaging {
       chats.values.where((c) => c.shop == shop && c.unread > 0).length;
 
   Future<http.Response> call(http.Request r) async {
+    final line = '${r.method} ${r.url.path.replaceFirst('/api/messages/', '')}';
+    final waiting = hold != null && line.startsWith(holdOf) ? hold : null;
+    if (waiting != null) hold = null;
+    final answer = await _answer(r);
+    if (waiting != null) await waiting.future;
+    return answer;
+  }
+
+  Future<http.Response> _answer(http.Request r) async {
     var path = r.url.path.replaceFirst('/api/messages/', '');
     final query = r.url.query.isEmpty ? '' : '?${r.url.query}';
     log.add('${r.method} $path$query');

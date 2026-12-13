@@ -19,8 +19,8 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `lib/screens/checkout.dart` | Checkout; recovery of an unanswered submission (held by the cart store) |
 | `integration_test/orders_emulator_test.dart`, `orders_restart_emulator_test.dart` | Phase 8 on a device: cart to delivery in each language for the Customer, Artisan and Super Admin; checkout recovery across a real app restart (run twice, `--no-uninstall` for the first) |
 | `lib/screens/chat.dart`, `lib/messaging.dart` | Message inboxes, conversations and the buttons that lead there; the session's messaging store, polling and unanswered sends ([docs/artisans.md](../docs/artisans.md#messaging-screens-stage-104)) |
-| `integration_test/messaging_emulator_test.dart`, `messaging_restart_emulator_test.dart` | Messaging on a device: Customer and Artisan in turn; recovery across two app launches (`--no-uninstall` for the first). Both need `DEMO_PASSWORD` and `STAMP` |
-| `lib/screens/notifications.dart`, `lib/notices.dart` | The notification bell and centre; its session store ([docs/artisans.md](../docs/artisans.md#notification-centre-stage-105)). `integration_test/notifications_emulator_test.dart` needs `DEMO_PASSWORD` and `STAMP` |
+| `integration_test/messaging_emulator_test.dart`, `messaging_restart_emulator_test.dart`, `messaging_recovery_emulator_test.dart` | Messaging on a device: Customer and Artisan in turn; recovery across two app launches (`--no-uninstall` for the first); a taken key and a refusal after the field changed (run after the first, same `STAMP`). All need `DEMO_PASSWORD` and `STAMP`; `LANG_CODE=en\|ckb\|ar` picks the language |
+| `lib/screens/notifications.dart`, `lib/notices.dart` | The notification bell and centre; its session store ([docs/artisans.md](../docs/artisans.md#notification-centre-stage-105)). `integration_test/notifications_emulator_test.dart` needs `DEMO_PASSWORD` and `STAMP` and takes `LANG_CODE` |
 | `lib/screens/orders_admin.dart` | Super Admin: all orders with search and filters (the order screen opens in administration mode) |
 | `lib/screens/orders.dart` | My Orders, Shop orders and the order screen (also the checkout result): payment simulation, cancellation, the shop's steps, history |
 | `lib/screens/marketplace.dart`, `lib/favorites.dart` | Marketplace home section, product list with search, filters and sorting, product cards, hearts and the Favorites screen; the shared favorites store |
@@ -29,7 +29,7 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `integration_test/` | Phase 1 workflow on an emulator against a disposable server (see [docs/catalog.md](../docs/catalog.md)) |
 | `assets/fonts/` | Vazirmatn, Fraunces, Noto Naskh Arabic (SIL OFL) |
 
-State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only added packages are `http`, `material_ui` and `flutter_secure_storage`.
+State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only added packages are `http`, `material_ui`, `flutter_secure_storage` and `image_picker`.
 
 ## Behaviour
 

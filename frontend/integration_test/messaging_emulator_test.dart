@@ -1,4 +1,5 @@
-/// Phase 10 (Stage 10.4) on a device or emulator, against a disposable server, in English: the
+/// Phase 10 (Stage 10.4) on a device or emulator, against a disposable server, in the language of
+/// `--dart-define=LANG_CODE=en|ckb|ar` (English by default): the
 /// real app as the Customer and as the Artisan in turn, on one phone and one secure store. It
 /// covers asking about a product, writing from an order and from a custom request, unread badges,
 /// read markers, a message arriving while the conversation is open, closing and reopening, a
@@ -30,8 +31,28 @@ import 'orders_emulator_test.dart' show png, settle;
 
 const _password = String.fromEnvironment('DEMO_PASSWORD');
 const _stamp = String.fromEnvironment('STAMP');
+const _code = String.fromEnvironment('LANG_CODE', defaultValue: 'en');
 
-String tr(T key) => key.text(AppLanguage.en);
+final language = AppLanguage.values.firstWhere((l) => l.code == _code);
+
+String tr(T key) => key.text(language);
+
+/// Kurdish, Arabic, Latin, digits and an emoji in one line.
+const mixedText = 'سڵاو! The price is 9,000 IQD؟ مرحبا 👍';
+
+/// Marks a point the runner may photograph (`SHOT <name>` in its output) and waits for it.
+Future<void> shot(WidgetTester tester, String name) async {
+  await settle(tester);
+  debugPrint('SHOT $name-$_code');
+  await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 3)));
+  await tester.pump();
+}
+
+/// The app reads right to left in Kurdish and Arabic, and left to right in English.
+void expectDirection(WidgetTester tester) => expect(
+  Directionality.of(tester.element(find.byType(Scaffold).last)),
+  language == AppLanguage.en ? TextDirection.ltr : TextDirection.rtl,
+);
 
 /// A message from the other participant, sent straight to the API.
 Future<(int, dynamic)> say(String token, String ref, String text) async {
@@ -279,7 +300,7 @@ void main() {
       if (session.user != null) await session.logout();
       await tester.pump(const Duration(seconds: 1));
       await session.login(email, _password);
-      await session.setLanguage(AppLanguage.en);
+      await session.setLanguage(language);
       await tester.pump(const Duration(seconds: 1));
     }
 
@@ -297,6 +318,9 @@ void main() {
 
     Future<void> write(String text) async {
       await until(tester, find.byType(TextField));
+      // A second message in the same field: enterText alone does not focus it again.
+      await tester.tap(find.byType(TextField));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.enterText(find.byType(TextField), text);
       await tester.pump(const Duration(milliseconds: 300));
       await tap(tester, find.byIcon(Icons.send));
@@ -328,6 +352,7 @@ void main() {
     );
     expect(find.text(tr(T.chatPrivacy)), findsOneWidget);
     expect(find.byType(InputChip), findsOneWidget);
+    expectDirection(tester);
     await write('Is it dishwasher safe?');
     expect(find.byType(InputChip), findsNothing);
     var rows =
@@ -382,6 +407,7 @@ void main() {
     await tap(tester, find.text(tr(T.artisanStudio)));
     await tap(tester, find.widgetWithText(ListTile, tr(T.chatShopTitle)));
     await until(tester, find.text('Can you write my name on it?'));
+    await shot(tester, 'shop-inbox');
     expect(find.text('When will it arrive?'), findsOneWidget);
     expect(
       find.textContaining('Buyer'),
@@ -401,6 +427,14 @@ void main() {
       'the shop read what it saw',
     );
     await write('Yes, it is.');
+    expect((await say(buyer, general, mixedText)).$1, 201);
+    await until(tester, find.text(mixedText));
+    await write('شكرا جزيلا، زۆر سوپاس 🙏 OK');
+    expect(
+      (await history(artisan, general)).last['body'],
+      'شكرا جزيلا، زۆر سوپاس 🙏 OK',
+    );
+    await shot(tester, 'conversation-shop');
     expect((await say(buyer, general, 'One more question')).$1, 201);
     await until(tester, find.text('One more question')); // by polling alone
     await eventually(
@@ -492,6 +526,7 @@ void main() {
     debugPrint(
       'KEYBOARD inset=$inset messageArea=${tester.getSize(find.byType(CustomScrollView)).height}',
     );
+    await shot(tester, 'long-message-keyboard');
     FocusManager.instance.primaryFocus?.unfocus();
     await settle(tester);
 
@@ -506,6 +541,7 @@ void main() {
       200,
     );
     await until(tester, find.text(tr(T.chatOrderOnly)));
+    await shot(tester, 'restricted-order-only');
     await tester.enterText(find.byType(TextField), 'About my order, please');
     await tester.pump(const Duration(milliseconds: 500));
     expect(

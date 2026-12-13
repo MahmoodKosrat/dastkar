@@ -59,7 +59,7 @@ In `accounts/permissions.py`:
 | Class | Allows (active accounts only) |
 |---|---|
 | `IsCustomer` | Any non-staff account |
-| `IsApprovedArtisan` | Artisans |
+| `IsApprovedArtisan` | Accounts holding the Artisan role (`is_artisan`), not staff. It checks the role only, despite its name: no approval record, business profile, specialty or selling restriction. Where those matter use `artisans.eligibility.publishing_eligibility` and the shop rules |
 | `IsDriver` | Drivers |
 | `IsAdmin` | Admins and Super Admins |
 | `IsSuperAdmin` | Super Admins |

@@ -16,7 +16,6 @@ from django.db.models import Count, IntegerField, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from rest_framework.exceptions import NotFound
 
-from artisans.products import public_products
 from artisans.shop import public_profiles
 from customorders.models import CustomRequest, Quote
 from orders.models import Order
@@ -110,20 +109,30 @@ def order_exception(conversation):
 # --- Cursors ----------------------------------------------------------------------------------------------------
 
 
+def digits(value, low, high):
+    """The number in a query parameter, or None. The length is judged first: Python refuses to convert
+    thousands of digits, which would be a server error."""
+    if not isinstance(value, str) or len(value) > len(str(high)) or not value.isascii() or not value.isdigit():
+        return None
+    return int(value) if low <= int(value) <= high else None
+
+
 def number(name, value, minimum):
     """A sequence parameter: digits only, within range, else a stable `invalid_cursor`."""
-    if not isinstance(value, str) or not value.isascii() or not value.isdigit() or not minimum <= int(value) <= MAX_SEQ:
+    found = digits(value, minimum, MAX_SEQ)
+    if found is None:
         fail(name, "invalid_cursor", "That is not a valid position in this conversation.")
-    return int(value)
+    return found
 
 
 def limit_of(params):
     value = params.get("limit")
     if value is None:
         return DEFAULT_LIMIT
-    if not value.isascii() or not value.isdigit() or not 1 <= int(value) <= MAX_LIMIT:
+    found = digits(value, 1, MAX_LIMIT)
+    if found is None:
         fail("limit", "invalid", f"Use a whole number from 1 to {MAX_LIMIT}.")
-    return int(value)
+    return found
 
 
 def only_params(params, allowed):

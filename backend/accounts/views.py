@@ -17,6 +17,8 @@ from rest_framework_simplejwt.views import (
     TokenRefreshView,
 )
 
+from dastkar.params import whole
+
 from . import services
 from .models import AuditLog, User
 from .permissions import IsAdmin, IsSuperAdmin
@@ -270,7 +272,7 @@ class AuditLogListView(generics.ListAPIView):
             if q.get(param):
                 if not (q[param].isascii() and q[param].isdigit()):
                     bad(param, "A number.")
-                rows = rows.filter(**{lookup: int(q[param])})
+                rows = rows.filter(**{lookup: whole(q[param], param)})
         for param, lookup in (("date_from", "created_at__date__gte"), ("date_to", "created_at__date__lte")):
             if q.get(param):
                 try:

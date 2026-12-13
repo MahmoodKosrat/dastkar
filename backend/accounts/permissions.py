@@ -22,6 +22,9 @@ class IsCustomer(_ActiveAccount):
 
 
 class IsApprovedArtisan(_ActiveAccount):
+    """The Artisan role only (and not staff), whatever the name says: no profile, specialty or restriction is
+    checked here. Publishing uses `artisans.eligibility.publishing_eligibility`."""
+
     def allows(self, user):
         return user.is_artisan and not user.is_staff
 

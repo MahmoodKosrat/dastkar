@@ -33,6 +33,36 @@ API = "/api/messages/"
 CONVERSATIONS = API + "conversations/"
 SECRET = "my private words 12345"
 
+# Every field a shop-facing answer may carry, as dotted paths (list items share their list's path).
+_STATE = ["read_seq", "last_seq", "first_unread_seq", "unread", "closed_by_me", "closed_by_other"]
+_DETAIL = [
+    "ref", "kind", "side", "counterpart", "context", "writable", "read_only_reason", "created_at", "last_activity_at", "order_exception", *_STATE,
+    "counterpart.kind", "counterpart.name", "counterpart.code", "context.type", "context.shop", "context.request", "context.order",
+    *(f"context.request.{k}" for k in ("id", "number", "status")), *(f"context.order.{k}" for k in ("type", "available", "id", "number", "status")),
+]  # fmt: skip
+_MESSAGE = ["seq", "side", "mine", "body", "created_at", "reference", "prev_seq",
+            *(f"reference.{k}" for k in ("type", "available", "id", "number", "status", "title", "price_iqd"))]  # fmt: skip
+SHOP_FIELDS = {
+    *_DETAIL, "conversation", *(f"conversation.{k}" for k in _DETAIL), "message", *(f"message.{k}" for k in _MESSAGE), "replayed",
+    "state", *(f"state.{k}" for k in _STATE), "results", "has_older", "has_newer", "before", "after", "next",
+    *(f"results.{k}" for k in _MESSAGE), "customer_unread_conversations", "shop_unread_conversations",
+    *(f"results.{k}" for k in ("ref", "kind", "side", "counterpart", "preview", "last_from_me", "last_activity_at", "last_seq", "unread",
+                               "unread_count", "writable", "read_only_reason", "closed_by_me", "closed_by_other")),
+    *(f"results.counterpart.{k}" for k in ("kind", "name", "code")),
+}  # fmt: skip
+
+
+def walk(value, path=""):
+    """(dotted path, key, value) of every field of a JSON answer, however deep."""
+    if isinstance(value, dict):
+        for name, inner in value.items():
+            here = f"{path}.{name}" if path else name
+            yield here, name, inner
+            yield from walk(inner, here)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from walk(inner, path)
+
 
 class ApiCase(ServiceCase):
     def setUp(self):
@@ -70,6 +100,23 @@ class ApiCase(ServiceCase):
 
     def owner_now(self):
         return User.objects.get(pk=self.owner.pk)
+
+    def assert_anonymous(self, response, customer, *elsewhere):
+        """A shop-facing answer holds only listed fields; its counterpart is a nameless label; no field holds the
+        Customer's id or contact details, or any of `elsewhere` (another conversation's reference)."""
+        self.assertIn(response.status_code, (200, 201), response.content)
+        data = response.json()
+        for path, name, value in walk(data):
+            self.assertIn(path, SHOP_FIELDS, path)
+            if name == "counterpart":
+                self.assertEqual((set(value), value["kind"], value["name"]), ({"kind", "name", "code"}, "customer", None), path)
+            if name == "shop":
+                self.assertIsNone(value, path)  # the shop's own side never needs it
+            if not isinstance(value, (dict, list)):
+                if name in ("id", "code", "number"):
+                    self.assertNotIn(value, (customer.pk, str(customer.pk)), path)
+                for private in (customer.email, customer.full_name, customer.phone_number, *elsewhere):
+                    self.assertNotIn(private, str(value), path)
 
     def writes(self, work):
         """The data-changing statements `work` made."""
@@ -194,6 +241,7 @@ class UnauthorizedReferenceTests(ApiCase):
 
 class CustomLookupPrivacyTests(ApiCase):
     def test_every_contextual_path_of_a_custom_order_hides_the_customer(self):
+        self.me = account("customer", id=987654321)  # no request or order id can equal it by chance
         ordinary = self.talk()
         request, order = self.custom_order(self.me)
         start = lambda body: self.api("post", CONVERSATIONS, self.owner, {"body": "Hi", **body}, key())  # noqa: E731
@@ -206,9 +254,7 @@ class CustomLookupPrivacyTests(ApiCase):
             f"{CONVERSATIONS}{ref}/", f"{CONVERSATIONS}{ref}/messages/")]  # fmt: skip
         self.assertEqual(responses[-3].json(), {"conversation": None})  # a slug is the Customer side only
         for r in responses:
-            text = r.content.decode()
-            for private in (self.me.email, self.me.full_name, self.me.phone_number, "customer_id", '"sender', ordinary, ordinary[:6]):
-                self.assertNotIn(private, text, private)
+            self.assert_anonymous(r, self.me, ordinary, ordinary[:6])
 
 
 class MalformedIdentifierTests(ApiCase):
@@ -339,6 +385,46 @@ class HostileTextTests(ApiCase):
         self.assertEqual((Conversation.objects.count(), c.last_seq, c.customer_closed_at), (1, 1, None))
 
 
+class HostileNumberTests(ApiCase):
+    """Numbers no row can have, in every place a client puts one: a refusal with a code, never a server error."""
+
+    HUGE = (2**31, 2**63 - 1, 2**63, 2**64 + 1, 10**30)
+
+    def refused(self, response, *statuses):
+        self.assertIn(response.status_code, statuses or (400, 404), response.content)
+        self.assertIn("code", response.json()["error"])
+
+    def test_identifiers_in_a_body(self):
+        ref = self.talk()
+        request, _ = self.custom_order(self.me)
+        custom_ref = self.ok(self.api("post", CONVERSATIONS, self.me, {"kind": "custom", "request": request.pk, "body": "Hi"}, key()), 201)["conversation"]["ref"]
+        stranger = self.customer()
+        for n in self.HUGE:
+            cache.clear()
+            for target in (ref, custom_ref):
+                self.refused(self.post_send(target, order=n))
+                self.refused(self.post_send(target, product=n))
+            self.refused(self.post_start(product=n))  # an existing conversation
+            self.refused(self.post_start(stranger, product=n))  # a new one
+            self.refused(self.api("post", CONVERSATIONS, self.me, {"kind": "shop", "order": n, "body": "x"}, key()))
+            self.refused(self.api("post", CONVERSATIONS, self.me, {"kind": "custom", "request": n, "body": "x"}, key()))
+            self.refused(self.api("post", f"{CONVERSATIONS}{ref}/read/", self.me, {"through": n}), 400)
+        self.assertEqual(Conversation.objects.count(), 2)
+        self.assertEqual(Message.objects.count(), 2)
+
+    def test_numbers_in_an_address(self):
+        ref = self.talk()
+        digits = "9" * 5000  # longer than Python will convert to a number
+        for url in (f"{CONVERSATIONS}?limit={digits}", f"{CONVERSATIONS}{ref}/messages/?limit={digits}",
+                    f"{CONVERSATIONS}{ref}/messages/?before={digits}", f"{CONVERSATIONS}{ref}/messages/?after={digits}",
+                    f"{CONVERSATIONS}lookup/?order={digits}", f"{CONVERSATIONS}lookup/?request={digits}", f"/api/notifications/?limit={digits}"):  # fmt: skip
+            self.refused(self.api("get", url, self.me), 400)
+        for n in (*self.HUGE, digits):
+            self.refused(self.api("post", f"/api/notifications/{n}/read/", self.me), 404)
+        forged = base64.urlsafe_b64encode(json.dumps(["2026-01-01T00:00:00+00:00", 10**30]).encode()).decode().rstrip("=")
+        self.refused(self.api("get", f"/api/notifications/?cursor={forged}", self.me), 400)
+
+
 class LookupTests(ApiCase):
     def lookup(self, query, user=None):
         return self.ok(self.api("get", CONVERSATIONS + "lookup/" + query, user or self.me))["conversation"]
@@ -371,8 +457,24 @@ class LookupTests(ApiCase):
         self.ok(self.api("post", CONVERSATIONS, self.me, {"kind": "custom", "request": request.pk, "body": "Hi"}, key()), 201)
         for query in (f"?shop={self.shop.slug}", f"?order={order.pk}", f"?request={request.pk}", "?shop=no-such", "?order=99999", "?request=99999"):
             self.assertIsNone(self.lookup(query, stranger), query)
-        for who in (account("artisan"), self.owner_now()):  # an Artisan of another shop; the owner for a request that is not theirs is covered above
-            self.assertIsNone(self.lookup(f"?order={order.pk}", who) if who.pk != self.owner.pk else None)
+        self.assertIsNone(self.lookup(f"?order={order.pk}", account("artisan")))
+
+    def test_the_shop_owner_finds_their_own_shops_conversations_and_nobody_elses(self):
+        ref = self.talk()
+        order, request = self.order(self.me), self.submitted(self.me)
+        custom_ref = self.ok(self.api("post", CONVERSATIONS, self.me, {"kind": "custom", "request": request.pk, "body": "Hi"}, key()), 201)["conversation"]["ref"]
+        other, profile = self.other_shop()
+        self.assertEqual(self.lookup(f"?order={order.pk}", self.owner)["ref"], ref)
+        self.assertEqual(self.lookup(f"?request={request.pk}", self.owner)["ref"], custom_ref)
+        self.assertIsNone(self.lookup(f"?shop={self.shop.slug}", self.owner))  # a slug is the Customer side only
+        for query in (f"?order={order.pk}", f"?request={request.pk}"):
+            self.assertIsNone(self.lookup(query, other), query)
+        # the owner as a Customer of the other shop: their own conversation, never that shop's others
+        self.ok(self.post_start(self.me, shop=profile.slug), 201)
+        self.assertIsNone(self.lookup(f"?shop={profile.slug}", self.owner_now()))
+        mine = self.ok(self.post_start(self.owner, shop=profile.slug), 201)["conversation"]["ref"]
+        found = self.lookup(f"?shop={profile.slug}", self.owner_now())
+        self.assertEqual((found["ref"], found["side"]), (mine, "customer"))
 
     def test_lookup_input_is_strict(self):
         for query in ("", "?shop=a&order=1", "?order=abc", "?order=-1", "?order=0", "?request=1.5", "?request=" + "9" * 30, "?shop=" + "x" * 61, "?other=1", "?shop=a&other=1"):
@@ -406,15 +508,8 @@ class DetailPrivacyTests(ApiCase):
         ]  # fmt: skip
         pages.append(self.api("get", "/api/messages/submissions/" + Message.objects.filter(sender=self.owner).first().idempotency_key + "/", self.owner))
         for r in pages:
-            self.assertIn(r.status_code, (200, 201), r.content)
-            text = r.content.decode()
-            for private in (self.me.email, self.me.full_name, self.me.phone_number, str(self.me.pk), '"customer"', "customer_id"):
-                if private == '"customer"':
-                    continue  # the word is a side name and a counterpart kind, not an identity
-                self.assertNotIn(private, text.replace(f'"customer_unread_conversations"', ""), private)
-            if "audience=shop" not in r.request["QUERY_STRING"]:  # the inbox lists both threads, separately
-                self.assertNotIn(ordinary, text)  # nothing links the request to the Customer's ordinary conversation
-                self.assertNotIn(ordinary[:6], text)
+            inbox = "audience=shop" in r.request["QUERY_STRING"]  # the inbox lists both threads, separately
+            self.assert_anonymous(r, self.me, *(() if inbox else (ordinary, ordinary[:6])))
         detail = self.ok(self.api("get", f"{CONVERSATIONS}{custom}/", self.owner))
         self.assertEqual(detail["counterpart"], {"kind": "customer", "name": None, "code": request.number})
         self.assertEqual(detail["context"]["request"], {"id": request.pk, "number": request.number, "status": "submitted"})
@@ -427,9 +522,13 @@ class DetailPrivacyTests(ApiCase):
         m = Message.objects.get(conversation__ref=ref)
         for user in (self.me, self.owner):
             for url in (f"{CONVERSATIONS}{ref}/", f"{CONVERSATIONS}{ref}/messages/", CONVERSATIONS + ("" if user == self.me else "?audience=shop")):
-                text = self.api("get", url, user).content.decode()
-                for forbidden in (m.fingerprint, m.idempotency_key, '"sender', '"conversation_id', '"customer_id', '"shop_id', '"fingerprint', '"idempotency_key'):
-                    self.assertNotIn(forbidden, text, (url, forbidden))
+                for path, name, value in walk(self.api("get", url, user).json()):
+                    self.assertNotIn(name, ("sender", "sender_id", "conversation_id", "customer_id", "shop_id", "user", "fingerprint", "idempotency_key"), (url, path))
+                    if isinstance(value, str):
+                        self.assertNotIn(m.fingerprint, value, (url, path))
+                        self.assertNotIn(m.idempotency_key, value, (url, path))
+                    if name == "id":
+                        self.assertIn(path.rsplit(".", 2)[-2], ("request", "order", "reference"), (url, path))  # never a conversation or message
 
     def test_an_inaccessible_product_becomes_a_placeholder(self):
         ref = self.talk()

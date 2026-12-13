@@ -307,6 +307,7 @@ class MessagingStore extends ChangeNotifier {
   /// there disappear; older pages already loaded stay until a [full] reload.
   Future<void> refreshInbox(bool shop, {bool full = false}) async {
     final epoch = _epoch;
+    final asked = reads;
     final box = inbox(shop);
     final ({List<ChatRow> rows, String? next}) page;
     try {
@@ -319,6 +320,8 @@ class MessagingStore extends ChangeNotifier {
       rethrow;
     }
     if (epoch != _epoch || !identical(box, inbox(shop))) return;
+    // Something was acknowledged while this was on its way: its unread counts are old.
+    if (asked != reads) return refreshInbox(shop, full: full);
     final seen = {for (final r in page.rows) r.ref};
     var deeper = const <ChatRow>[];
     // Older rows are kept only when the page overlaps what is held: otherwise some could be missed.
@@ -715,6 +718,7 @@ class ChatController extends ChangeNotifier {
   bool _loadingOlder = false;
   bool _acking = false;
   int _refused = 0; // an acknowledgement that failed waits for the next tick
+  int _toggles = 0; // closed or reopened: an answer asked before is out of date
   final _seen = <int>{};
   bool _disposed = false;
 
@@ -813,6 +817,7 @@ class ChatController extends ChangeNotifier {
         state?.closedByMe != old?.closedByMe ||
         state?.closedByOther != old?.closedByOther;
     // Writability can change without a message, so the header is read again now and then.
+    final toggles = _toggles;
     final header = flags || _ticks % 6 == 0 ? await store.api.chat(ref) : null;
     if (_stale) return;
     var changed =
@@ -820,7 +825,7 @@ class ChatController extends ChangeNotifier {
         flags ||
         messages.length != before ||
         state?.fields != old?.fields;
-    if (header != null) {
+    if (header != null && toggles == _toggles) {
       changed = changed || header.fields != this.header?.fields;
       this.header = header;
     }
@@ -832,10 +837,11 @@ class ChatController extends ChangeNotifier {
   /// Fetches after the newest message held until nothing newer is left.
   Future<void> _catchUp() async {
     for (var i = 0; i < _catchUpPages && messages.isNotEmpty; i++) {
+      final toggles = _toggles;
       final page = await store.api.chatMessages(ref, after: messages.last.seq);
       if (_stale) return;
       _add(page.messages);
-      _apply(page.state);
+      if (toggles == _toggles) _apply(page.state);
       if (!page.hasNewer) return;
     }
   }
@@ -878,7 +884,10 @@ class ChatController extends ChangeNotifier {
     touched();
     final m = sent.message;
     final last = messages.lastOrNull?.seq;
-    if (sent.state != null) _apply(sent.state!);
+    // A send's answer may be older than a closure: it never changes the viewer's own flag.
+    if (sent.state != null && sent.state!.closedByMe == state?.closedByMe) {
+      _apply(sent.state!);
+    }
     if (last != null && (m.prevSeq ?? m.seq - 1) > last) {
       try {
         await _catchUp();
@@ -895,6 +904,7 @@ class ChatController extends ChangeNotifier {
     try {
       final next = await store.api.chatToggle(ref, close: closed);
       if (_stale) return;
+      _toggles++;
       header = next;
       state = next.state;
       notifyListeners();
@@ -932,11 +942,14 @@ class ChatController extends ChangeNotifier {
       return;
     }
     _acking = true;
+    final toggles = _toggles;
     try {
       final next = await store.api.chatRead(ref, through);
       if (_stale) return;
-      header = next;
-      _apply(next.state);
+      if (toggles == _toggles) {
+        header = next;
+        _apply(next.state);
+      }
       store._noteRead();
       notifyListeners();
     } on ApiError catch (e) {

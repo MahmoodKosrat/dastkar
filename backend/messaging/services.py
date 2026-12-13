@@ -21,7 +21,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 
 from accounts.models import User
 from artisans.eligibility import publishing_eligibility
-from artisans.models import BusinessProfile, Notification
+from artisans.models import Notification
 from artisans.notices import CONVERSATION, CUSTOMER_MESSAGE, MESSAGE_KINDS, SHOP_MESSAGE
 from artisans.products import public_products
 from artisans.shop import public_profiles

@@ -136,7 +136,7 @@ class AdminOrderListView(AdminOrders):
                     fail(name, "invalid", "Unknown filter.")
                 rows = rows.filter(**{name: q[name]})
         if q.get("shop"):
-            if not q["shop"].isdigit() or len(q["shop"]) > 9:
+            if not q["shop"].isdecimal() or len(q["shop"]) > 9:
                 fail("shop", "invalid", "Use a shop id.")
             rows = rows.filter(shop_id=int(q["shop"]))
         if q.get("from"):

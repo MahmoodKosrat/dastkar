@@ -26,11 +26,14 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'marketplace_emulator_test.dart' show call, login, tap, until, upload;
-import 'messaging_emulator_test.dart' show eventually, get, say, tr;
+import 'messaging_emulator_test.dart'
+    show eventually, expectDirection, get, language, say, shot, tr;
 import 'orders_emulator_test.dart' show png, settle;
 
 const _password = String.fromEnvironment('DEMO_PASSWORD');
 const _stamp = String.fromEnvironment('STAMP');
+
+String trn(T key, String number) => tr(key).replaceAll('{n}', ltr(number));
 
 /// The unread counts the server reports to one account.
 Future<(int, int, int, int)> counts(String token) async {
@@ -282,7 +285,7 @@ void main() {
       if (session.user != null) await session.logout();
       await tester.pump(const Duration(seconds: 1));
       await session.login(email, _password);
-      await session.setLanguage(AppLanguage.en);
+      await session.setLanguage(language);
       await tester.pump(const Duration(seconds: 1));
     }
 
@@ -313,8 +316,10 @@ void main() {
       await until(tester, find.text(banner));
     }
     await openCentre();
-    await until(tester, find.text('Order ${ltr(number)}'));
-    expect(find.text('Custom request ${ltr(requestNumber)}'), findsOneWidget);
+    await until(tester, find.text(trn(T.notifOrder, number)));
+    expectDirection(tester);
+    await shot(tester, 'centre-customer');
+    expect(find.text(trn(T.notifRequest, requestNumber)), findsOneWidget);
     expect(find.text(tr(T.notifMessages)), findsOneWidget);
     expect(find.text(tr(T.notifQuoted)), findsOneWidget);
     expect(
@@ -365,7 +370,7 @@ void main() {
       'the bell follows',
     );
 
-    await tap(tester, find.text('Order ${ltr(number)}'));
+    await tap(tester, find.text(trn(T.notifOrder, number)));
     await until(tester, find.byType(OrderScreen));
     await until(tester, find.text(ltr(number)));
     await back();
@@ -408,16 +413,17 @@ void main() {
     await until(tester, bell('4')); // approval, order, request, message
     await tap(tester, find.text(tr(T.artisanStudio)));
     await tap(tester, find.widgetWithText(ListTile, tr(T.notifTitle)));
-    await until(tester, find.text('Shop order ${ltr(number)}'));
+    await until(tester, find.text(trn(T.notifShopOrder, number)));
+    await shot(tester, 'centre-shop');
     expect(find.text(tr(T.notifNewRequest)), findsOneWidget);
     expect(find.text(tr(T.notifApplication)), findsOneWidget);
     expect(find.textContaining('Buyer'), findsNothing);
 
-    await tap(tester, find.text('Custom request ${ltr(requestNumber)}'));
+    await tap(tester, find.text(trn(T.notifRequest, requestNumber)));
     await until(tester, find.byType(ShopCustomRequestScreen));
     await until(tester, find.text('A named cup'));
     await back();
-    await tap(tester, find.text('Shop order ${ltr(number)}'));
+    await tap(tester, find.text(trn(T.notifShopOrder, number)));
     await until(tester, find.byType(OrderScreen));
     await back();
 

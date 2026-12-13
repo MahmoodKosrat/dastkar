@@ -18,6 +18,7 @@ from accounts.views import Pagination
 from catalog import attributes as attrs
 from catalog.models import LANGUAGES
 from dastkar.images import clean_image, reject
+from dastkar.params import whole
 
 from . import products as svc
 from .eligibility import publishing_eligibility
@@ -251,8 +252,8 @@ class AdminProductListView(AdminView):
         if q.get("status") in Product.Status.values:
             rows = rows.filter(status=q["status"])
         for param, lookup in (("shop", "profile_id"), ("category", "subcategory__category_id"), ("subcategory", "subcategory_id")):
-            if q.get(param, "").isdigit():
-                rows = rows.filter(**{lookup: int(q[param])})
+            if q.get(param, "").isdecimal():
+                rows = rows.filter(**{lookup: whole(q[param], param)})
         if q.get("search", "").strip():
             term = q["search"].strip()
             rows = rows.filter(Q(title__icontains=term) | Q(profile__business_name__icontains=term))

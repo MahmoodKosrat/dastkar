@@ -758,7 +758,7 @@ class ApiClient {
   Future<Product> restoreProduct(int id) async =>
       _product(await _send('POST', 'admin/artisans/products/$id/restore/'));
 
-  /// [scope]: orders (as a Customer), shop_orders (as the shop's owner); none: review decisions.
+  /// [scope]: orders (as a Customer), shop_orders (as the shop's owner); none: decisions and product moderation.
   Future<void> markNotificationsRead({String? scope}) async {
     await _send('POST', 'artisans/notifications/', query: {'scope': ?scope});
   }

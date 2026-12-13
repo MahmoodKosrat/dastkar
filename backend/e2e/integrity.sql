@@ -15,7 +15,72 @@ SELECT check_name, found, expected, CASE WHEN found = expected THEN 'PASS' ELSE 
     WHERE p.reserved_quantity <> COALESCE((SELECT sum(i.quantity) FROM orders_orderitem i JOIN orders_order o ON o.id = i.order_id
       WHERE i.product_id = p.id AND i.production_mode = 'ready_made' AND o.stock_state = 'held'), 0)
   UNION ALL SELECT 'audit log is empty', CASE WHEN count(*) = 0 THEN 1 ELSE 0 END, 0 FROM accounts_auditlog
+  -- Custom orders
+  UNION ALL SELECT 'ordered requests and accepted quotations disagree', count(*), 0 FROM customorders_customrequest r
+    WHERE (r.status = 'ordered') <> EXISTS (SELECT 1 FROM customorders_quote q WHERE q.request_id = r.id AND q.status = 'accepted' AND q.order_id IS NOT NULL)
+  -- Messaging
+  UNION ALL SELECT 'empty conversations', count(*), 0 FROM messaging_conversation c
+    WHERE NOT EXISTS (SELECT 1 FROM messaging_message m WHERE m.conversation_id = c.id)
+  UNION ALL SELECT 'two general conversations for a pair', count(*), 0 FROM
+    (SELECT 1 FROM messaging_conversation WHERE kind = 'shop' GROUP BY customer_id, shop_id HAVING count(*) > 1) d
+  UNION ALL SELECT 'two conversations for a request', count(*), 0 FROM
+    (SELECT 1 FROM messaging_conversation WHERE request_id IS NOT NULL GROUP BY request_id HAVING count(*) > 1) d
+  UNION ALL SELECT 'conversations with oneself', count(*), 0 FROM messaging_conversation c
+    JOIN artisans_businessprofile s ON s.id = c.shop_id WHERE s.user_id = c.customer_id
+  UNION ALL SELECT 'conversation context does not match its request', count(*), 0 FROM messaging_conversation c
+    LEFT JOIN customorders_customrequest r ON r.id = c.request_id
+    WHERE (c.kind = 'custom') <> (c.request_id IS NOT NULL)
+      OR (c.kind = 'custom' AND (r.status = 'draft' OR r.customer_id <> c.customer_id OR r.shop_id <> c.shop_id))
+  UNION ALL SELECT 'messages from the wrong account for their side', count(*), 0 FROM messaging_message m
+    JOIN messaging_conversation c ON c.id = m.conversation_id JOIN artisans_businessprofile s ON s.id = c.shop_id
+    WHERE m.sender_id <> CASE m.side WHEN 'customer' THEN c.customer_id WHEN 'shop' THEN s.user_id END OR m.side NOT IN ('customer', 'shop')
+  UNION ALL SELECT 'sequences with gaps or counters that differ from the messages', count(*), 0 FROM messaging_conversation c
+    CROSS JOIN LATERAL (SELECT count(*) AS n, min(seq) AS low, max(seq) AS high,
+        coalesce(max(seq) FILTER (WHERE side = 'customer'), 0) AS customer, coalesce(max(seq) FILTER (WHERE side = 'shop'), 0) AS shop
+      FROM messaging_message m WHERE m.conversation_id = c.id) x
+    WHERE x.n <> c.last_seq OR x.high <> c.last_seq OR x.low <> 1 OR x.customer <> c.last_customer_seq OR x.shop <> c.last_shop_seq
+  UNION ALL SELECT 'read markers out of range', count(*), 0 FROM messaging_conversation
+    WHERE customer_read_seq NOT BETWEEN 0 AND last_seq OR shop_read_seq NOT BETWEEN 0 AND last_seq
+  UNION ALL SELECT 'latest side or activity differs from the latest message', count(*), 0 FROM messaging_conversation c
+    LEFT JOIN messaging_message m ON m.conversation_id = c.id AND m.seq = c.last_seq
+    WHERE m.id IS NULL OR m.side <> c.last_side OR m.created_at <> c.last_activity_at
+  UNION ALL SELECT 'product references outside the conversation', count(*), 0 FROM messaging_message m
+    JOIN messaging_conversation c ON c.id = m.conversation_id JOIN artisans_product p ON p.id = m.product_id
+    WHERE p.profile_id <> c.shop_id OR c.kind <> 'shop' OR m.order_id IS NOT NULL
+  UNION ALL SELECT 'order references outside the conversation', count(*), 0 FROM messaging_message m
+    JOIN messaging_conversation c ON c.id = m.conversation_id JOIN orders_order o ON o.id = m.order_id
+    WHERE o.customer_id <> c.customer_id OR o.shop_id <> c.shop_id
+      OR (c.kind = 'shop' AND EXISTS (SELECT 1 FROM customorders_quote q WHERE q.order_id = o.id))
+      OR (c.kind = 'custom' AND NOT EXISTS (SELECT 1 FROM customorders_quote q WHERE q.order_id = o.id AND q.request_id = c.request_id))
+  UNION ALL SELECT 'an idempotency key used twice by one sender', count(*), 0 FROM
+    (SELECT 1 FROM messaging_message GROUP BY sender_id, idempotency_key HAVING count(*) > 1) d
+  -- Notifications
+  UNION ALL SELECT 'two unread message notices for one conversation', count(*), 0 FROM
+    (SELECT 1 FROM artisans_notification WHERE read_at IS NULL AND target_type = 'conversation' GROUP BY user_id, target_id HAVING count(*) > 1) d
+  UNION ALL SELECT 'message notices with a wrong recipient, target or text', count(*), 0 FROM artisans_notification n
+    LEFT JOIN messaging_conversation c ON c.id = n.target_id LEFT JOIN artisans_businessprofile s ON s.id = c.shop_id
+    WHERE n.kind IN ('message_new', 'shop_message_new') AND (n.target_type IS DISTINCT FROM 'conversation' OR c.id IS NULL
+      OR n.user_id <> CASE n.kind WHEN 'message_new' THEN c.customer_id ELSE s.user_id END OR n.message <> '')
+  UNION ALL SELECT 'unread message notices that disagree with the read markers', count(*), 0 FROM (
+      SELECT c.id, c.customer_id AS user_id, c.last_shop_seq > c.customer_read_seq AS unread FROM messaging_conversation c
+      UNION ALL SELECT c.id, s.user_id, c.last_customer_seq > c.shop_read_seq
+        FROM messaging_conversation c JOIN artisans_businessprofile s ON s.id = c.shop_id
+    ) side WHERE side.unread <> EXISTS (SELECT 1 FROM artisans_notification n
+      WHERE n.user_id = side.user_id AND n.target_type = 'conversation' AND n.target_id = side.id AND n.read_at IS NULL)
+  UNION ALL SELECT 'order notices pointing at another account''s order', count(*), 0 FROM artisans_notification n
+    LEFT JOIN orders_order o ON o.id = n.target_id LEFT JOIN artisans_businessprofile s ON s.id = o.shop_id
+    WHERE n.target_type = 'order' AND (o.id IS NULL OR n.message <> 'DK-' || lpad(o.id::text, greatest(6, length(o.id::text)), '0')
+      OR n.user_id <> CASE WHEN n.kind LIKE 'shop\_%' THEN s.user_id ELSE o.customer_id END)
+  UNION ALL SELECT 'request notices pointing at another account''s request', count(*), 0 FROM artisans_notification n
+    LEFT JOIN customorders_customrequest r ON r.id = n.target_id LEFT JOIN artisans_businessprofile s ON s.id = r.shop_id
+    WHERE n.target_type = 'custom_request' AND (r.id IS NULL OR n.message <> 'CR-' || lpad(r.id::text, greatest(6, length(r.id::text)), '0')
+      OR n.user_id <> CASE WHEN n.kind LIKE 'shop\_%' THEN s.user_id ELSE r.customer_id END)
+  UNION ALL SELECT 'product notices pointing at another account''s product', count(*), 0 FROM artisans_notification n
+    LEFT JOIN artisans_product p ON p.id = n.target_id LEFT JOIN artisans_businessprofile s ON s.id = p.profile_id
+    WHERE n.target_type = 'product' AND (p.id IS NULL OR n.user_id <> s.user_id)
 ) checks;
+SELECT (SELECT count(*) FROM messaging_conversation) AS conversations, (SELECT count(*) FROM messaging_message) AS messages,
+  (SELECT count(*) FROM artisans_notification) AS notices, (SELECT count(*) FROM orders_order) AS orders;
 SELECT count(*) AS accounts, count(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted, count(*) FILTER (WHERE suspended_at IS NOT NULL) AS suspended FROM accounts_user;
 -- The database itself must refuse these.
 \set ON_ERROR_STOP off

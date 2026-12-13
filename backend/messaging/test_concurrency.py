@@ -5,12 +5,16 @@ reports it blocked (`pg_stat_activity.wait_event_type = 'Lock'`) before it lets 
 These are the evidence for the lock sequences in `locking.py`: every scenario runs in each arrival order and must
 finish with no deadlock, no lost update and the outcome the approved rules give."""
 
+import itertools
 import threading
 import time
+from datetime import timedelta
 from unittest import mock
 
 from django.db import OperationalError, connection, transaction
 from django.test import TransactionTestCase
+from django.utils import timezone
+from rest_framework.exceptions import APIException
 
 from accounts import services as accounts
 from accounts.models import AuditLog, User
@@ -630,3 +634,163 @@ class FinalVerificationRaces(RaceCase):
         outs = self.finish(sender, approving)
         self.assertEqual(self.value(outs[0]).message.seq, 2)
         self.assertTrue(ApprovedSpecialty.objects.filter(profile=self.shop, subcategory=third).exists())
+
+
+class ThreeTransactionRaces(RaceCase):
+    """A send and the two writers it can meet, in all six arrival orders (Stage 10.7). The first is held inside its
+    locks; each of the others starts and either blocks behind it or runs to its end. Nothing may deadlock: a
+    deadlock PostgreSQL found and messaging retried would be counted and fails the test."""
+
+    def waiting(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()"
+            )
+            return cursor.fetchone()[0]
+
+    def settled(self, thread, before):
+        end = time.time() + WAIT
+        while time.time() < end:
+            if not thread.is_alive() or self.waiting() > before:
+                return
+            time.sleep(0.01)
+        self.fail("a transaction neither finished nor waited for a lock")
+
+    def check_conversation(self, pk):
+        c = Conversation.objects.get(pk=pk)
+        seqs = list(Message.objects.filter(conversation=c).order_by("seq").values_list("seq", flat=True))
+        self.assertEqual((seqs, c.last_seq), (list(range(1, len(seqs) + 1)), len(seqs)))
+        for user_id, latest, marker in ((c.shop.user_id, c.last_customer_seq, c.shop_read_seq), (c.customer_id, c.last_shop_seq, c.customer_read_seq)):
+            unread = Notification.objects.filter(user_id=user_id, target_type="conversation", target_id=c.pk, read_at=None).count()
+            self.assertEqual(unread, int(latest > marker))
+
+    def race(self, scenario):
+        for order in itertools.permutations(("send", "first", "second")):
+            self.reset_shop()
+            conversation, jobs = scenario()
+            names = [{"send": "send", "first": list(jobs)[1], "second": list(jobs)[2]}[n] for n in order]
+            with self.subTest(order=names):
+                deadlocks, real = [], locking.is_deadlock
+
+                def spy(error):
+                    deadlocks.append(real(error))
+                    return real(error)
+
+                work, hook = jobs[names[0]]
+                with mock.patch.object(locking, "is_deadlock", spy), Pause(*hook) as held:
+                    spawned = [self.spawn(work)]
+                    self.reached(held)
+                    for name in names[1:]:
+                        before = self.waiting()
+                        spawned.append(self.spawn(jobs[name][0]))
+                        self.settled(spawned[-1][0], before)
+                    held.release.set()
+                    outs = dict(zip(names, self.finish(*spawned)))
+                self.assertEqual(deadlocks, [])
+                for name, out in outs.items():
+                    if "error" in out:  # a business refusal with a code is a legitimate end; anything else is not
+                        self.assertIsInstance(out["error"], APIException, (names, name, out["error"]))
+                        self.assertNotIn("try_again", str(out["error"].get_codes()), (names, name))
+                self.check_conversation(conversation.pk)
+                sent = "error" not in outs["send"]
+                self.assertEqual(Message.objects.filter(conversation=conversation, body="During").count(), int(sent))
+                if names[0] == "send":
+                    self.assertTrue(sent, outs["send"])  # it held its locks before either writer arrived
+
+    def test_an_order_send_a_confirmation_and_a_suspension(self):
+        def scenario():
+            me = self.customer()
+            c = self.converse(me)
+            order = self.order(me)
+            status = {"status": "suspended"}
+            return c, {
+                "send": (lambda: services.send(me, c.ref, {"body": "During", "order": order.pk}, key()), (services, "_judge")),
+                "confirm": (lambda: fulfillment.act(self.owner, order.pk, "confirm"), (checkout, "record_event")),
+                "suspend": (lambda: accounts.change_account(self.boss_user, self.owner.pk, AuditLog.Action.ACCOUNT_UPDATED, status), (AuditLog.objects, "create")),
+            }
+
+        self.race(scenario)
+
+    def test_a_product_send_a_checkout_and_a_product_change(self):
+        from orders import services as cart
+
+        def scenario():
+            me, buyer, product = self.customer(), self.customer(), self.make_product()
+            c = self.converse(me)
+            cart.add_item(buyer, product.pk, 1)
+            body = {"fulfillment": "pickup", "address": None, "payment_method": "cod", "delivery_fee_iqd": 0, "total_iqd": 100,
+                    "items": [{"product": product.pk, "quantity": 1, "unit_price_iqd": 100}]}  # fmt: skip
+            return c, {
+                "send": (lambda: services.send(me, c.ref, {"body": "During", "product": product.pk}, key()), (services, "_judge")),
+                "place": (lambda: checkout.place(buyer, key(), body), (checkout, "record_event")),
+                "hide": (lambda: products.hide(self.owner, product.pk), (products, "_locked", True)),
+            }
+
+        self.race(scenario)
+
+    def test_a_custom_send_a_conversion_and_a_lapse(self):
+        def scenario():
+            me = self.customer()
+            request, quote = self.quoted(me)
+            c = services.start(me, {"kind": "custom", "request": request.pk, "body": "Hi"}, key()).conversation
+            later = timezone.now() + timedelta(days=60)  # past every deadline, so the lapse really ends the request
+            return c, {
+                "send": (lambda: services.send(me, c.ref, {"body": "During"}, key()), (services, "_judge")),
+                "accept": (lambda: custom.accept_quote(me, request.pk, quote.pk, PICKUP), (custom, "_record")),
+                "lapse": (lambda: custom.lapse(request.pk, now=later), (custom, "_apply_deadlines", True)),
+            }
+
+        self.race(scenario)
+
+    def test_a_general_send_a_category_change_and_a_restriction(self):
+        def scenario():
+            me = self.customer()
+            c = self.converse(me)
+            return c, {
+                "send": (lambda: services.send(me, c.ref, {"body": "During"}, key()), (services, "_judge")),
+                "catalog": (lambda: catalog.update(self.boss_user, Category, self.sub.category_id, {"is_active": False}), (catalog, "_audit")),
+                "restrict": (lambda: artisan_services.set_restriction(self.boss_user, self.shop.pk, "x"), (artisan_services, "_audit")),
+            }
+
+        self.race(scenario)
+
+    def test_a_general_send_a_reorder_and_a_restriction(self):
+        Subcategory.objects.create(category_id=self.sub.category_id, slug="s9", name_en="S9", name_ckb="s9", name_ar="s9", is_active=True)
+
+        def scenario():
+            me = self.customer()
+            c = self.converse(me)
+            parent = Category.objects.get(pk=self.sub.category_id)
+            ids = list(Subcategory.objects.filter(category=parent).order_by("display_order", "pk").values_list("pk", flat=True))
+            return c, {
+                "send": (lambda: services.send(me, c.ref, {"body": "During"}, key()), (services, "_judge")),
+                "reorder": (lambda: catalog.reorder(self.boss_user, Subcategory, ids[::-1], parent=parent), (catalog, "_save")),
+                "restrict": (lambda: artisan_services.set_restriction(self.boss_user, self.shop.pk, "x"), (artisan_services, "_audit")),
+            }
+
+        self.race(scenario)
+
+
+class ClosureRaceTests(RaceCase):
+    def test_a_send_and_a_closure_in_both_orders(self):
+        c = self.converse()
+        send = lambda: services.send(self.me, c.ref, {"body": "Racing"}, key())  # noqa: E731
+        close = lambda: services.close(self.owner, c.ref)  # noqa: E731
+        with Pause(services, "_judge") as held:  # the send first: it commits, then the closure
+            sender = self.spawn(send)
+            self.reached(held)
+            closer = self.spawn(close)
+            self.blocked(1)
+            held.release.set()
+        outs = self.finish(sender, closer)
+        self.assertEqual((self.value(outs[0]).message.seq, self.value(outs[1])["closed_by_me"]), (2, True))
+        services.reopen(self.owner, c.ref)
+        with Pause(services, "state") as held:  # the closure first: the send waits for it and is refused
+            closer = self.spawn(close)
+            self.reached(held)
+            sender = self.spawn(send)
+            self.blocked(1)
+            held.release.set()
+        outs = self.finish(closer, sender)
+        self.assertEqual(self.code(outs[1]), "conversation_closed")
+        self.assertEqual(Message.objects.filter(conversation=c).count(), 2)
