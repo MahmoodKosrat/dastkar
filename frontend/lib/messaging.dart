@@ -220,6 +220,13 @@ class MessagingStore extends ChangeNotifier {
   DateTime? _hiddenAt;
   bool foreground = true;
 
+  /// How often the app came back after more than [chatReloadAfter]: lists then reload from the top.
+  int longAbsences = 0;
+
+  /// How many acknowledgements the server took: whatever counts message notices asks again, even
+  /// when the conversation counts did not change.
+  int reads = 0;
+
   // --- Polling --------------------------------------------------------------
 
   Poller poll(Future<void> Function() task, Duration Function() every) {
@@ -251,6 +258,8 @@ class MessagingStore extends ChangeNotifier {
     if (since != null && now().difference(since) > chatReloadAfter) {
       _customer.stale = true;
       _shop.stale = true;
+      longAbsences++;
+      notifyListeners();
     }
     _expire();
     for (final p in [..._pollers]) {
@@ -273,6 +282,12 @@ class MessagingStore extends ChangeNotifier {
   }
 
   void summaryNow() => _summary?.now();
+
+  void _noteRead() {
+    reads++;
+    summaryNow();
+    notifyListeners();
+  }
 
   Future<void> refreshSummary() async {
     final epoch = _epoch;
@@ -366,7 +381,7 @@ class MessagingStore extends ChangeNotifier {
     final epoch = _epoch;
     await api.chatRead(row.ref, row.lastSeq);
     if (epoch != _epoch) return;
-    summaryNow();
+    _noteRead();
     await refreshInbox(row.shop);
   }
 
@@ -922,7 +937,7 @@ class ChatController extends ChangeNotifier {
       if (_stale) return;
       header = next;
       _apply(next.state);
-      store.summaryNow();
+      store._noteRead();
       notifyListeners();
     } on ApiError catch (e) {
       _refused = through;

@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "orders",
     "customorders",
     "messaging",
+    "notifications",
     "dastkar",
 ]
 
@@ -90,6 +91,7 @@ REST_FRAMEWORK = {
         "messages_send": "30/min",  # every message, also a conversation's first; per account
         "messages_create": "10/hour",  # new conversations; per account
         "messages_read": "120/min",  # reads, polling, acknowledgements, close, reopen, recovery; per account
+        "notifications": "120/min",  # the notification centre: lists, counts and marking read; per account
     },
     # 0 ignores X-Forwarded-For, which clients can forge. Behind reverse proxies,
     # set this to how many there are.

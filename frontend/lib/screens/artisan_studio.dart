@@ -12,6 +12,7 @@ import '../widgets.dart';
 import 'artisan_apply.dart';
 import 'chat.dart';
 import 'home.dart';
+import 'notifications.dart';
 import 'shop_custom.dart' show ShopCustomRequestsScreen;
 import 'orders.dart';
 import 'product_studio.dart';
@@ -38,6 +39,29 @@ class ArtisanStudio extends StatefulWidget {
 class _ArtisanStudioState extends State<ArtisanStudio> {
   int _version = 0;
   T? _notice;
+  late int _marks = widget.session.notices.changes;
+
+  /// Its banners count the same rows as the notification centre.
+  void _noticed() {
+    if (_marks == widget.session.notices.changes) return;
+    setState(() {
+      _marks = widget.session.notices.changes;
+      _version++;
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _marks = widget.session.notices.changes;
+    widget.session.notices.addListener(_noticed);
+  }
+
+  @override
+  void dispose() {
+    widget.session.notices.removeListener(_noticed);
+    super.dispose();
+  }
 
   Future<_Studio> _load() async {
     final api = widget.session.api;
@@ -155,6 +179,15 @@ class _ArtisanStudioState extends State<ArtisanStudio> {
               title: Text(context.tr(T.chatShopTitle)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => openInbox(context, session, shop: true),
+            ),
+            ListTile(
+              leading: ListenableBuilder(
+                listenable: session.notices,
+                builder: (context, _) => unreadBadge(session.notices.counts.shop, const Icon(Icons.notifications_outlined)),
+              ),
+              title: Text(context.tr(T.notifTitle)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openNotifications(context, session, shop: true),
             ),
             action(Icons.receipt_long_outlined, T.ordShopTitle, OrdersScreen(session: session, artisan: true)),
             action(Icons.brush_outlined, T.csTitle, ShopCustomRequestsScreen(session: session)),

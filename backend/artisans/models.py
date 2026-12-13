@@ -349,8 +349,9 @@ class Notification(models.Model):
     message = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     read_at = models.DateTimeField(null=True, blank=True)
-    # Phase 10 (additive): what a grouped notice points at, and when its group last grew. Older kinds leave
-    # them empty. A message notice holds no text; its read state follows the conversation's read marker.
+    # Phase 10 (additive): what a notice points at, and when a grouped one last grew. Order, custom-request and
+    # product moderation notices carry a target since Stage 10.5; rows written before it, and the review
+    # decisions, have none. A message notice holds no text; its read state follows the conversation's read marker.
     target_type = models.CharField(max_length=20, null=True, blank=True)
     target_id = models.PositiveBigIntegerField(null=True, blank=True)
     activity_at = models.DateTimeField(null=True, blank=True)

@@ -463,7 +463,7 @@ After that the order's own notices apply ([Phase 8.7](#order-administration-and-
 
 ## Messaging (Phase 10)
 
-Code: `backend/messaging/` (`models.py`, `validation.py`, `access.py`, `locking.py`, `services.py`, migration `0001_initial`). Status (11 December 2026): the Stage 10.1 architecture and business rules are **owner-approved**; **Stage 10.2 (backend foundation) is complete and owner-approved (11 December 2026); its migrations are applied to the real database**. **Stage 10.3 (the [REST API](#messaging-rest-api-stage-103)) is complete and owner-approved (12 December 2026).** **Stage 10.4 (the [Flutter screens](#messaging-screens-stage-104)) is complete and owner-approved (13 December 2026).** There is **no notification centre or push** yet: Stage 10.5 (notification centre) and 10.7 (integration and security review) follow, each separately approved. The former Stage 10.6 (push) moved to **Stage 13.1, Production Push Notification Integration**; push remains a confirmed, **unimplemented** requirement (it needs a provider, the real application ID, production HTTPS, signing and a scheduled-job runner).
+Code: `backend/messaging/` (`models.py`, `validation.py`, `access.py`, `locking.py`, `services.py`, migration `0001_initial`). Status (11 December 2026): the Stage 10.1 architecture and business rules are **owner-approved**; **Stage 10.2 (backend foundation) is complete and owner-approved (11 December 2026); its migrations are applied to the real database**. **Stage 10.3 (the [REST API](#messaging-rest-api-stage-103)) is complete and owner-approved (12 December 2026).** **Stage 10.4 (the [Flutter screens](#messaging-screens-stage-104)) is complete and owner-approved (13 December 2026).** **Stage 10.5 (the [notification centre](#notification-centre-stage-105)) is complete and owner-approved (13 December 2026).** There is **no push** yet; Stage 10.7 (integration and security review) follows, separately approved. The former Stage 10.6 (push) moved to **Stage 13.1, Production Push Notification Integration**; push remains a confirmed, **unimplemented** requirement (it needs a provider, the real application ID, production HTTPS, signing and a scheduled-job runner).
 
 **Conversations.** Two kinds, both between one Customer and one shop (`BusinessProfile`, never a second shop model). `shop`: one per Customer and shop; a message may reference a product of the shop or an ordinary order of the pair. `custom`: one per submitted request, never a draft. Each has a random public `ref` (96 bits), its own per-conversation sequence numbers, and shares no identifier with any other conversation, so nothing links an unconverted request to its Customer's `shop` conversation. A custom order is discussed only in its request's conversation: starting from a custom-origin order resolves to it, and a custom-origin order reference in a `shop` conversation is refused. The shop never receives the Customer's name, contact or a stable alias; it sees the request number. Identity is not hidden from what the Customer types, and timing can still correlate (the approved limits of the design). Old references are checked again on every future display (a product no longer public or an order the viewer cannot see shows nothing); nothing is copied into a message.
 
@@ -483,7 +483,7 @@ Code: `backend/messaging/` (`models.py`, `validation.py`, `access.py`, `locking.
 
 **Database rules** (migration `messaging` 0001; they read other tables but take no row locks): one `shop` conversation per pair and one per request; a custom conversation belongs to its non-draft request's Customer and shop; no self-messaging; a conversation starts empty and open, its identity never changes, it is never deleted, counters and read markers never decrease and never exceed `last_seq`; commit-time check that the counters equal the messages and that no conversation is empty; messages are immutable, take the next sequence, come from the right side, and may reference only a product of the shop, an order of the pair that is not custom-origin (or, in a custom conversation, only its own order), at most one of them; unique `(conversation, seq)` and `(sender, key)`; 1 to 2000 characters.
 
-**Migrations and rollback.** `artisans` 0006 and `messaging` 0001 are new and add only. Rehearsed on a restored copy of the real database (see the testing report): reversing both on an unpopulated copy leaves every pre-existing table identical. **Reversing `messaging` 0001 after messages exist drops every conversation and message, and reversing `artisans` 0006 then removes the message notices** (their targets are gone); every other notice keeps its row and read state. Migrating forward again leaves the messaging tables empty. Back up first.
+**Migrations and rollback.** `artisans` 0006 and `messaging` 0001 are new and add only. Rehearsed on a restored copy of the real database (see the testing report): reversing both on an unpopulated copy leaves every pre-existing table identical. **Reversing `messaging` 0001 after messages exist drops every conversation and message, and reversing `artisans` 0006 then removes the message notices** (their targets are gone); every other notice keeps its row and read state. Migrating forward again leaves the messaging tables empty. Since Stage 10.5 the order, custom-request and product moderation producers fill `target_type` and `target_id`, so reversing `artisans` 0006 also drops those values: the rows and their read state stay, and the notification centre then opens the matching list. Back up first.
 
 ### Messaging REST API (Stage 10.3)
 
@@ -559,6 +559,42 @@ Failures back off with jitter up to 60 s; `429` waits for `Retry-After`; one req
 **Long messages** (approved 13 December 2026). A message counts as seen when at least 60% of it is visible; a taller one when it fills at least 60% of a usable message area, so it need not be read to its end. The screen must be active and on top, and the marker never passes an incoming message that was not seen. A usable area is enforced while the keyboard is up (under 96 px a tall message does not count); without the keyboard there is no separate minimum.
 
 **Limits.** A message passed in a single fast jump counts only when shown again. On a short screen the context row is hidden while typing. No search or new-message jump button. Only the new inbox was made pullable when its content is short; older screens with the same pattern were not checked. Kurdish and Arabic wording is a draft; built-in Flutter labels appear in Arabic for Kurdish.
+
+### Notification centre (Stage 10.5)
+
+Code: `backend/notifications/` (`audience.py`, `serializers.py`, `views.py`; **no models, no migration**: the rows are `artisans.Notification`), `frontend/lib/notices.dart` and `lib/screens/notifications.dart`. **Complete and owner-approved** (13 December 2026). It may import `artisans` and `messaging.access`; nothing imports it.
+
+**Audiences.** Built from the legacy scopes and the message kinds, so they cannot drift:
+
+| Audience | Kinds | Who sees them |
+|---|---|---|
+| `customer` | `order_*`, `custom_*`, `message_new` | the account they were sent to; `message_new` only while its conversation is readable |
+| `shop` (Artisan and applicant) | `application_*`, `specialty_*`, `selling_*`, `product_*` and any unknown kind (the legacy default scope) | the account they were sent to, applicant and former Artisan included |
+| | `shop_order_*`, `shop_custom_*` | only while the account holds the Artisan role |
+| | `shop_message_new` | only while `messaging.access` shows the conversation |
+
+A hidden row is never deleted or marked read; it comes back with the access. Staff, the Super Admin too, get `403`; a guest, suspended or deleted account `401`.
+
+**API** (`/api/notifications/`, throttle `notifications`, 120 a minute per account, `429` with `Retry-After`):
+
+| Method and path | Body or query | Success |
+|---|---|---|
+| `GET ''` | `audience=customer` (default) or `shop`, `limit` (20, at most 50), `cursor` | `{results, next}` |
+| `GET summary/` | | `{customer: {unread, unread_messages}, shop: {unread, unread_messages}}` |
+| `POST <id>/read/` | empty | the item; `409 message_notice` for a message notice; `404` for another's, hidden or missing |
+| `POST read/` | `{audience}` | the summary. Marks every visible notice of that audience except message notices |
+
+An item is `id`, `kind`, `audience`, `created_at`, `activity_at`, `read`, `can_mark_read`, `target`, `number` and nothing else: no free text, names or internal conversation ids. `target` is `{type: "conversation", ref}`, `{type: "order" | "custom_request" | "product", id}` or `null`; `number` is the order's or request's own. Only the kinds listed in `serializers.py` get a number or an order, request or product target; an unknown kind gets neither, is named generically by the app and opens nothing. A product target is given only while the account holds the Artisan role. The order, custom-request and moderation producers now write `target_type` and `target_id` in the same transaction; older rows have none and are not backfilled. Errors: `400 validation_error` with `unknown`, `invalid`, `required` or `invalid_cursor`.
+
+**Order and pages.** Keyset on (`activity_at` or `created_at`, `id`), both descending; the cursor holds only those two, and every page is filtered by account and audience again. It is not a snapshot: a grouped notice bumped between pages moves to the front and is seen on the next reload.
+
+**Read state.** A message notice follows its conversation's read marker and nothing else, so for each audience: visible unread message notices = `messages/summary/` = unread inbox rows. Opening the centre or tapping a message notice reads nothing.
+
+**Legacy.** `artisans/me`, its five counters, `artisans/notifications/` (scopes, order by id, mark read) and `messages/summary/` are unchanged, and share the same rows: a notice marked here lowers its legacy counter, and the existing list screens still mark their own scope read when opened. One difference by design: the legacy `unread_shop_order_notices` and `unread_shop_custom_notices` still count a former Artisan's rows that the centre hides.
+
+**App.** A bell in the app bar (everyone but staff) with the unread total; Artisan Studio has a **Notifications** row. Two tabs, Customer and Artisan. A tap marks an ordinary notice read and opens its screen, which checks access itself; an order, request or product that answers `403` or `404`, or an Artisan screen for an account without the role, shows **No longer available** and keeps the notice. Older notices without a target open the matching list. **Mark all as read** and the row menu never touch message notices, and the list says why. The store runs on the messaging store's pollers, so it pauses in the background, backs off and stops with the session; nothing is written to disk. The bell asks every 60 s; an open list asks for its first page and the counts every 30 s (notices are not urgent, and chats have their own badge), and both again on resume, after marking, on return from a screen, after a conversation is acknowledged and when messaging's unread counts change. An answer asked before something was marked is dropped. After marking, the home and Studio screens reload their older banners, which count the same rows.
+
+**Limits.** A message notice does not say which conversation it is until opened. The application status screen and the list screens still mark their whole legacy scope read on opening, so opening one application notice also clears product, selling and specialty notices. A count above the first page is correct but its rows need **Load more**. Query cost at scale is unmeasured; throttle counters are per process until Phase 13.
 
 ## Specialty rules
 

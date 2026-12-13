@@ -121,7 +121,7 @@ def record_event(order, actor, from_status, to_status, reason="", from_payment="
     if to_payment == "refunded":
         notes.append((customer, "order_refunded"))
     for user_id, kind in notes:
-        Notification.objects.create(user_id=user_id, kind=kind, message=order.number)
+        Notification.objects.create(user_id=user_id, kind=kind, message=order.number, target_type="order", target_id=order.pk)
     return event
 
 

@@ -7,6 +7,7 @@ import 'favorites.dart';
 import 'l10n.dart';
 import 'messaging.dart';
 import 'models.dart';
+import 'notices.dart';
 import 'storage.dart';
 
 enum SessionStatus { loading, signedOut, signedIn, offline }
@@ -26,6 +27,8 @@ class Session extends ChangeNotifier {
     _store,
     onRoleRefused: refreshUser,
   );
+
+  late final notices = NotificationStore(api, messaging);
 
   SessionStatus status = SessionStatus.loading;
   Account? user;
@@ -96,7 +99,9 @@ class Session extends ChangeNotifier {
       final wasArtisan = user!.isArtisan;
       final account = await api.me();
       if (wasArtisan && !account.isArtisan) messaging.dropShop();
+      if (wasArtisan != account.isArtisan) notices.rolesChanged();
       if (account.isAdmin != user!.isAdmin) {
+        if (account.isAdmin) notices.reset();
         account.isAdmin
             ? messaging.reset()
             : await messaging.restore(account.id, artisan: account.isArtisan);
@@ -135,6 +140,7 @@ class Session extends ChangeNotifier {
     status = SessionStatus.signedIn;
     favorites.clear(); // never carry the previous account's hearts over
     cart.reset();
+    notices.reset();
     messaging.reset();
     _forgetPictures();
     await cart.restore(account.id);
@@ -156,6 +162,7 @@ class Session extends ChangeNotifier {
     user = null;
     favorites.clear();
     cart.reset();
+    notices.reset();
     messaging.reset();
     _forgetPictures();
     notice = reason;

@@ -199,7 +199,7 @@ def _record(request, actor, subject, before, after, quote=None, note=""):
     )
     for user_id, kind in _notices(request, actor, subject, before, after, quote):
         if actor is None or user_id != actor.pk:
-            Notification.objects.create(user_id=user_id, kind=kind, message=request.number)
+            Notification.objects.create(user_id=user_id, kind=kind, message=request.number, target_type="custom_request", target_id=request.pk)
     return event
 
 

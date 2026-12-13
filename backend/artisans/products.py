@@ -378,7 +378,10 @@ def remove_product(actor, pk, reason):
         actor=actor, target=product.profile.user, object_type="product", object_id=product.pk,
         action=AuditLog.Action.PRODUCT_REMOVED, changes={"status": [before, P.REMOVED], "reason": reason},
     )  # fmt: skip
-    Notification.objects.create(user=product.profile.user, kind="product_removed", message=f"{product.title}: {reason}"[:500])
+    Notification.objects.create(
+        user=product.profile.user, kind="product_removed", message=f"{product.title}: {reason}"[:500],
+        target_type="product", target_id=product.pk,
+    )  # fmt: skip
     return product
 
 
@@ -394,7 +397,9 @@ def restore_product(actor, pk):
         actor=actor, target=product.profile.user, object_type="product", object_id=product.pk,
         action=AuditLog.Action.PRODUCT_RESTORED, changes={"status": [P.REMOVED, P.HIDDEN]},
     )  # fmt: skip
-    Notification.objects.create(user=product.profile.user, kind="product_restored", message=product.title[:500])
+    Notification.objects.create(
+        user=product.profile.user, kind="product_restored", message=product.title[:500], target_type="product", target_id=product.pk
+    )  # fmt: skip
     return product
 
 

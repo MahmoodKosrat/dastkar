@@ -354,6 +354,18 @@ check("malformed pagination", [call("GET", f"messages/conversations/?{q}", None,
 # (this customer was given the Artisan role above and has no shop; the 403 for a plain Customer is in messaging/test_api.py)
 check("an Artisan with no shop has an empty shop inbox", call("GET", "messages/conversations/?audience=shop", None, c_token)[1].get("results"), [])
 
+# Notification centre (Stage 10.5): private to its recipient, closed to staff, firm with hostile input.
+centre = [("GET", "notifications/"), ("GET", "notifications/summary/"), ("POST", "notifications/read/"), ("POST", "notifications/1/read/")]
+for method, path in centre:
+    body = {"audience": "customer"} if method == "POST" else None
+    check(f"guest {method} {path}", call(method, path, body)[0], 401)
+    check(f"limited admin {method} {path}", call(method, path, body, a_token)[0], 403)
+    check(f"super admin {method} {path}", call(method, path, body, r_token)[0], 403)
+check("a customer marking a missing notice", call("POST", "notifications/999999999/read/", None, c_token)[0], 404)
+check("an id past the database's range", call("POST", "notifications/99999999999999999999/read/", None, c_token)[0], 404)
+check("a forged recipient", call("POST", "notifications/read/", {"audience": "customer", "user": r_id}, c_token)[1]["error"]["codes"].get("user"), ["unknown"])
+check("a forged audience", [call("GET", f"notifications/?{q}", None, c_token)[0] for q in ("audience=admin", "audience=%00", "cursor=%00", "limit=1000", "user=1")], [400] * 5)
+
 # The Super Admin account itself.
 for method, path, body in [("PATCH", f"admin/users/{r_id}/", {"status": "suspended"}),
                            ("DELETE", f"admin/users/{r_id}/", None),

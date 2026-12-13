@@ -1701,3 +1701,75 @@ class ChatPage {
   final bool hasNewer;
   final ChatState state;
 }
+
+// --- Notification centre -------------------------------------------------------
+
+/// One entry of the notification centre. It holds what names the event and opens its screen,
+/// nothing else.
+class AppNotice {
+  AppNotice.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      kind = json['kind'] as String,
+      shop = json['audience'] == 'shop',
+      activityAt = _date(json['activity_at'])!,
+      read = json['read'] as bool,
+      canMarkRead = json['can_mark_read'] as bool,
+      targetType = (json['target'] as Map<String, dynamic>?)?['type'] as String?,
+      targetId = (json['target'] as Map<String, dynamic>?)?['id'] as int?,
+      targetRef = (json['target'] as Map<String, dynamic>?)?['ref'] as String?,
+      number = json['number'] as String?;
+
+  final int id;
+  final String kind;
+
+  /// The Artisan and applicant side.
+  final bool shop;
+
+  /// When it last happened: a grouped message notice moves up as messages arrive.
+  final DateTime activityAt;
+  final bool read;
+
+  /// False for message notices: only reading the conversation clears them.
+  final bool canMarkRead;
+  final String? targetType; // order, custom_request, product or conversation
+  final int? targetId;
+  final String? targetRef;
+  final String? number; // the order's or request's own
+
+  bool get isMessage => kind == 'message_new' || kind == 'shop_message_new';
+
+  /// The server's order: newest activity first, then the id.
+  bool after(AppNotice other) =>
+      activityAt.isBefore(other.activityAt) || (activityAt == other.activityAt && id < other.id);
+
+  Object get fields => (id, activityAt, read);
+}
+
+/// Unread notices per audience, message notices among them.
+class NoticeCounts {
+  const NoticeCounts({this.customer = 0, this.customerMessages = 0, this.shop = 0, this.shopMessages = 0});
+
+  factory NoticeCounts.fromJson(Map<String, dynamic> json) {
+    final customer = json['customer'] as Map<String, dynamic>;
+    final shop = json['shop'] as Map<String, dynamic>;
+    return NoticeCounts(
+      customer: customer['unread'] as int,
+      customerMessages: customer['unread_messages'] as int,
+      shop: shop['unread'] as int,
+      shopMessages: shop['unread_messages'] as int,
+    );
+  }
+
+  final int customer;
+  final int customerMessages;
+  final int shop;
+  final int shopMessages;
+
+  int get total => customer + shop;
+  int of(bool shopSide) => shopSide ? shop : customer;
+
+  /// What "mark all as read" can clear.
+  int markable(bool shopSide) => shopSide ? shop - shopMessages : customer - customerMessages;
+
+  Object get fields => (customer, customerMessages, shop, shopMessages);
+}

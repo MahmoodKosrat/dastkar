@@ -1106,6 +1106,40 @@ class ApiClient {
   /// What became of a submission of this account; `not_found` when there is no record to show.
   Future<ChatSent> chatSubmission(String key) => _chat('GET', 'submissions/$key/', ChatSent.fromJson);
 
+  // --- Notification centre ----------------------------------------------------
+
+  Future<V> _notices<V>(
+    String method,
+    String path,
+    V Function(Map<String, dynamic>) read, {
+    Map<String, Object?>? body,
+    Map<String, Object>? query,
+  }) async {
+    final json = await _send(method, 'notifications/$path', body: body, query: query);
+    try {
+      return read(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  /// One audience, newest activity first; [shop] is the Artisan and applicant side.
+  Future<({List<AppNotice> rows, String? next})> notices({required bool shop, String? cursor}) => _notices(
+    'GET',
+    '',
+    (j) => (rows: [for (final n in j['results'] as List<dynamic>) AppNotice.fromJson(n as Map<String, dynamic>)], next: j['next'] as String?),
+    query: {'audience': shop ? 'shop' : 'customer', 'cursor': ?cursor},
+  );
+
+  Future<NoticeCounts> noticeCounts() => _notices('GET', 'summary/', NoticeCounts.fromJson);
+
+  /// Not for message notices: the server refuses them.
+  Future<AppNotice> readNotice(int id) => _notices('POST', '$id/read/', AppNotice.fromJson);
+
+  /// Every notice of one audience except message notices; answers the counts as they now are.
+  Future<NoticeCounts> readAllNotices({required bool shop}) =>
+      _notices('POST', 'read/', NoticeCounts.fromJson, body: {'audience': shop ? 'shop' : 'customer'});
+
   // --- Transport ------------------------------------------------------------
 
   Future<Map<String, dynamic>> _send(

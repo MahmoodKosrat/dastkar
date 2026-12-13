@@ -1413,7 +1413,42 @@ enum T {
   chatErrOwnShop('You cannot message your own shop.', 'ناتوانیت نامە بۆ دوکانی خۆت بنێریت.', 'لا يمكنك مراسلة متجرك.'),
   chatErrReference('That product or order cannot be added to this message.', 'ئەو بەرهەم یان داواکارییە ناتوانرێت بخرێتە سەر ئەم نامەیە.', 'لا يمكن إرفاق هذا المنتج أو الطلب بهذه الرسالة.'),
   chatSignInTitle('Sign in to send messages', 'بۆ ناردنی نامە بچۆ ژوورەوە', 'سجّل الدخول للمراسلة'),
-  chatSignInText('Messages with shops need an account.', 'نامەگۆڕینەوە لەگەڵ دوکانەکان پێویستی بە هەژمارە.', 'المراسلة مع المتاجر تتطلب حساباً.');
+  chatSignInText('Messages with shops need an account.', 'نامەگۆڕینەوە لەگەڵ دوکانەکان پێویستی بە هەژمارە.', 'المراسلة مع المتاجر تتطلب حساباً.'),
+
+  // Notification centre
+  notifTitle('Notifications', 'ئاگادارکردنەوەکان', 'الإشعارات'),
+  notifOk('OK', 'باشە', 'حسناً'),
+  notifMarkAll('Mark all as read', 'هەموو وەک خوێندراوە دیاری بکە', 'تعليم الكل كمقروء'),
+  notifMessagesNote('Message notifications clear when you read the conversation.', 'ئاگادارکردنەوەی نامەکان کاتێک نامێنن کە گفتوگۆکە دەخوێنیتەوە.', 'تُمسح إشعارات الرسائل عند قراءة المحادثة.'),
+  notifEmpty('No notifications yet', 'هێشتا هیچ ئاگادارکردنەوەیەک نییە', 'لا توجد إشعارات بعد'),
+  notifGoneTitle('No longer available', 'ئیتر بەردەست نییە', 'لم يعد متاحاً'),
+  notifGoneText('What this notification is about can no longer be opened.', 'ئەوەی ئەم ئاگادارکردنەوەیە باسی دەکات ئیتر ناکرێتەوە.', 'لم يعد بالإمكان فتح ما يخصه هذا الإشعار.'),
+  notifOrder('Order {n}', 'داواکاری {n}', 'الطلب {n}'),
+  notifShopOrder('Shop order {n}', 'داواکاری دوکان {n}', 'طلب المتجر {n}'),
+  notifRequest('Custom request {n}', 'داواکاری تایبەت {n}', 'الطلب الخاص {n}'),
+  notifMessages('New messages', 'نامەی نوێ', 'رسائل جديدة'),
+  notifMessagesText('Open the conversation to read them.', 'بۆ خوێندنەوەیان گفتوگۆکە بکەرەوە.', 'افتح المحادثة لقراءتها.'),
+  notifApplication('Artisan application', 'داواکاری دەستکار', 'طلب الأُسْطَة'),
+  notifSpecialty('Specialty request', 'داواکاری پسپۆڕی', 'طلب تخصص'),
+  notifSelling('Selling', 'فرۆشتن', 'البيع'),
+  notifProduct('Product', 'بەرهەم', 'منتج'),
+  notifOther('Notification', 'ئاگادارکردنەوە', 'إشعار'),
+  notifOtherText('Something changed on your account.', 'شتێک لە هەژمارەکەتدا گۆڕا.', 'حدث تغيير في حسابك.'),
+  notifNewOrder('New order', 'داواکاری نوێ', 'طلب جديد'),
+  notifCustomerCancelled('The Customer cancelled it', 'کڕیار هەڵیوەشاندەوە', 'ألغاه الزبون'),
+  notifShopCancelled('The shop cancelled it', 'دوکانەکە هەڵیوەشاندەوە', 'ألغاه المتجر'),
+  notifAdminCancelled('Cancelled by an administrator', 'بەڕێوەبەر هەڵیوەشاندەوە', 'ألغته الإدارة'),
+  notifQuoted('New quotation', 'نرخنامەی نوێ', 'عرض سعر جديد'),
+  notifQuoteRevised('Quotation updated', 'نرخنامەکە نوێ کرایەوە', 'تم تحديث عرض السعر'),
+  notifQuoteWithdrawn('Quotation withdrawn', 'نرخنامەکە کێشرایەوە', 'سُحب عرض السعر'),
+  notifQuoteExpired('Quotation expired', 'نرخنامەکە بەسەرچوو', 'انتهت صلاحية عرض السعر'),
+  notifQuoteDeclined('The Customer declined the quotation', 'کڕیار نرخنامەکەی ڕەت کردەوە', 'رفض الزبون عرض السعر'),
+  notifNewRequest('New custom request', 'داواکاری تایبەتی نوێ', 'طلب خاص جديد'),
+  notifRequestWithdrawn('The Customer withdrew it', 'کڕیار کشاندیەوە', 'سحبه الزبون'),
+  notifRestricted('Selling restricted', 'فرۆشتن سنووردار کرا', 'تم تقييد البيع'),
+  notifRestored('Selling restored', 'فرۆشتن گەڕێندرایەوە', 'استُعيدت صلاحية البيع'),
+  notifRemoved('Removed by moderation', 'لەلایەن چاودێرییەوە لابرا', 'أزالته الإدارة'),
+  notifProductRestored('Restored', 'گەڕێندرایەوە', 'تمت استعادته');
 
   const T(this.en, this.ckb, this.ar);
 

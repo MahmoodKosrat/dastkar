@@ -319,7 +319,8 @@ void main() {
         if (r.url.path == '/api/products/' || r.url.path == '/api/shops/') return json(page([]));
         if (r.url.path.startsWith('/api/catalog/') ||
             r.url.path.startsWith('/api/artisans/') ||
-            r.url.path.startsWith('/api/messages/')) {
+            r.url.path.startsWith('/api/messages/') ||
+            r.url.path.startsWith('/api/notifications/')) {
           return json({'results': []});
         }
         sent.add('${r.method} ${r.body}');

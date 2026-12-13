@@ -35,10 +35,20 @@ class CustomerHome extends StatefulWidget {
 
 class _CustomerHomeState extends State<CustomerHome> {
   ArtisanMe? _me;
+  late int _marks = widget.session.notices.changes;
+
+  /// The banners count the same rows as the notification centre: marked there, asked again here.
+  void _noticed() {
+    if (_marks == widget.session.notices.changes) return;
+    _marks = widget.session.notices.changes;
+    _loadMe();
+  }
 
   @override
   void initState() {
     super.initState();
+    _marks = widget.session.notices.changes;
+    widget.session.notices.addListener(_noticed);
     _loadMe();
     if (widget.session.applyAfterSignIn) {
       widget.session.applyAfterSignIn = false;
@@ -65,6 +75,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   @override
   void dispose() {
+    widget.session.notices.removeListener(_noticed);
     // The welcome message is shown once. A notice set because the session ended (status already
     // signed out) belongs to the next screen and must stay.
     if (widget.session.status == SessionStatus.signedIn) widget.session.notice = null;

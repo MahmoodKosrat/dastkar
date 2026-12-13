@@ -62,9 +62,10 @@ Future<List<Map<String, dynamic>>> history(String token, String ref) async =>
 Future<void> eventually(
   WidgetTester tester,
   Future<bool> Function() check,
-  String what,
-) async {
-  for (var i = 0; i < 100; i++) {
+  String what, {
+  int tries = 100,
+}) async {
+  for (var i = 0; i < tries; i++) {
     if (await check()) return;
     await tester.pump(const Duration(milliseconds: 300));
   }

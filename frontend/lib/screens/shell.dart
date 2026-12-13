@@ -16,6 +16,7 @@ import 'categories.dart';
 import 'chat.dart';
 import 'custom_admin.dart';
 import 'home.dart';
+import 'notifications.dart';
 import 'orders_admin.dart';
 import 'product_admin.dart';
 import 'shops_admin.dart';
@@ -97,12 +98,18 @@ class _RoleShellState extends State<RoleShell> {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: widget.session.refreshUser);
     _messaging = !widget.session.user!.isAdmin;
-    if (_messaging) widget.session.messaging.watch();
+    if (_messaging) {
+      widget.session.messaging.watch();
+      widget.session.notices.watch();
+    }
   }
 
   @override
   void dispose() {
-    if (_messaging) widget.session.messaging.unwatch();
+    if (_messaging) {
+      widget.session.notices.unwatch();
+      widget.session.messaging.unwatch();
+    }
     _lifecycle.dispose();
     super.dispose();
   }
@@ -235,6 +242,7 @@ class _RoleShellState extends State<RoleShell> {
                 tone: user.isSuperAdmin ? Tone.saffron : Tone.teal,
               ),
             ),
+          if (!user.isAdmin) NotificationBell(session: widget.session),
           if (!user.isAdmin)
             _unread(
               (context) => IconButton(

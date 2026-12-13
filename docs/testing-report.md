@@ -1051,3 +1051,69 @@ Checked against the server's order: key and body validation, the lookup under th
 Final results on the committed tree: `flutter analyze` clean; format check clean on the new files and `session.dart`; `flutter test test/messaging_test.dart` **69 of 69**; `flutter test` **374 passed, 2 skipped**.
 
 **Verified by widget tests only**, because they were made after the last emulator runs: a refusal after the field was changed during a send (with refused texts no longer overwritten) and this classification correction. The emulator journey and restart test were not repeated. Also never run live: the small-screen keyboard rule, throttling, backoff, background and resume, role loss and session expiry.
+
+## Phase 10.5: Notification centre (13 December 2026)
+
+Complete and owner-approved on 13 December 2026. Starting point `683adc7`, clean; 53 applied migrations, none pending. No migration and no new dependency.
+
+| Check | Result |
+|---|---|
+| `manage.py test` (whole Django suite, one run) | **934 passed**. It includes all 224 messaging tests, run together for the first time |
+| `manage.py test notifications`, repeated after one test was tightened | **32 of 32** (29 centre tests and 3 concurrency tests) |
+| `check`, `makemigrations --check` | Clean |
+| `flutter analyze`; format check on the new files, `messaging.dart`, `session.dart` and the two integration tests | Clean |
+| `flutter test test/notifications_test.dart` | **25 of 25** |
+| `flutter test` (all) | **399 passed, 2 skipped** |
+| `e2e/notifications_e2e.py`, disposable server on 8001 | **36 of 36** |
+| `e2e/security_e2e.py`, its own disposable server | **314 of 314** (16 new centre checks) |
+| `integration_test/notifications_emulator_test.dart`, `Medium_Phone_API_37.0`, English | **Passed**: real order, custom request and message notices; the bell and both tabs; mark all leaving the message notice; reading a conversation from its notice; a second burst arriving by polling; order and request screens; account switching; sign-out |
+
+**Changed existing behaviour:** the order, custom-request and product moderation producers now write `target_type` and `target_id`. **Changed existing tests:** `app_test.dart`'s fake server answers the new count request; `eventually` in the messaging emulator test gained an optional `tries` limit; its default is unchanged, so that test behaves as before and was not rerun.
+
+**Expected legacy behaviour:** some screens the centre opens still mark their own legacy scope read, as before. An application notice opens the status screen, which clears the whole default scope (product, selling and specialty notices too); an order or request notice without a target opens a list that clears its scope.
+
+**Only in widget tests:** the applicant's path, the 320-wide app bar, polling cadence, background and resume, session expiry, role loss, staff hiding, pagination in the app, "No longer available", right-to-left and narrow or wide layouts. **Not tested:** emulator in Kurdish or Arabic; a real device or iOS; query time with many notices (query counts stay constant at 1, 10 and 50 rows); `messaging_e2e.py` and the order and custom live scripts were not rerun.
+
+The real database was not written: accounts, audit and notification rows hash the same before and after (3, 3, 0), no conversations, messages or orders, 53 migrations; both real media folders empty. The disposable databases `dastkar_demo_m105s` and `dastkar_demo_m105n` and their folders were removed.
+
+### Phase 10.5 final verification (13 December 2026)
+
+No production code had changed after the first passing emulator journey. These checks then found six defects, all corrected:
+1. A former Artisan's moderation notices still named the product.
+2. An unknown kind shaped like an order or request kind passed its stored text through as a number.
+3. A kind the app does not know could open a list or Artisan Studio.
+4. A conversation read before messaging had counted it left the bell stale.
+5. An answer asked before "mark all" could bring the old counts back.
+6. The home and Artisan Studio banners stayed after marking. A test covers the home screen; none covers Studio's reload (10.7).
+
+| Check (after those corrections) | Result |
+|---|---|
+| `manage.py test notifications` | **40 of 40** (8 new: no orphan when a producer fails after the notice, no second moderation notice, targets and numbers by named kind only, unknown kinds, former Artisan, endpoints a target cannot open, nothing linking two conversations) |
+| `flutter test test/notifications_test.dart` | **30 of 30** (5 new: read before counted, stale answer, home banner, unknown kind, one summary request at a time) |
+| `flutter test` (all) | **404 passed, 2 skipped** |
+| `e2e/notifications_e2e.py` | **37 of 37** |
+| `integration_test/notifications_emulator_test.dart` (now also: the home banners clear after "mark all") | **Passed** |
+| `check`, `makemigrations --check`, `flutter analyze`, format check, `git diff --check` | Clean |
+
+Existing tests already cover rollback of an order cancellation and of a custom-order step, and that repeated order actions write no notice (all in the 934-test run). The full Django suite, the security script and the messaging emulator journeys were not repeated: the backend correction is confined to the centre's serializer. The real database hashes are unchanged and `dastkar_demo_m105v` was removed.
+
+### Phase 10.5 staged review before commit (13 December 2026)
+
+Reading the staged changes found a seventh defect: an older page asked with **Load more** just before **Mark all as read** was added back as unread. `loadMore` now drops such an answer, as the other two requests do. One new widget test failed before the change. Afterwards: `flutter test test/notifications_test.dart` **31 of 31**, `flutter test` **405 passed, 2 skipped**, analyzer and format check clean, and the notification emulator journey **passed** again (it does not press Load more). No backend code changed. The real database hashes are unchanged and `dastkar_demo_m105c` was removed.
+
+### Phase 10.5 results of record (approved 13 December 2026)
+
+| Run on the final code | Result |
+|---|---|
+| `manage.py test notifications` | 40 of 40 |
+| `flutter test test/notifications_test.dart` | 31 of 31 |
+| `flutter test` (all) | 405 passed, 2 skipped |
+| `e2e/notifications_e2e.py` | 37 of 37 |
+| English notification emulator journey | Passed |
+
+| Run before the final corrections, not repeated | Result |
+|---|---|
+| `manage.py test` (whole Django suite) | 934 of 934 |
+| `e2e/security_e2e.py` | 314 of 314 |
+
+The real database is unchanged: 53 migrations, none pending. No new migration or dependency. Individual and bulk notification marking never marks a message notice read; only reading the conversation does. The remaining obligations are listed under Stage 10.7 in [ROADMAP.md](../ROADMAP.md).
