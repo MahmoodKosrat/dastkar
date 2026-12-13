@@ -12,7 +12,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart'
-    show account7, adminAccount, menu, phone, pumpApp, tapText;
+    show account7, adminAccount, menu, openSection, phone, pumpApp, openStaffMenu, tapText;
 import 'fakes.dart';
 
 /// A session whose server is entirely [handler], including `auth/me/`.
@@ -65,7 +65,7 @@ Future<List<http.Request>> openDetails(
     return json(page([]));
   }, user: me);
   await pumpApp(tester, session);
-  await tester.tap(menu(tester, 'Users'));
+  await openSection(tester, 'Users');
   await tester.pumpAndSettle();
   await tapText(tester, target['full_name']! as String);
   return log;
@@ -214,7 +214,7 @@ void main() {
         user: adminAccount(),
       );
       await pumpApp(tester, session);
-      await tester.tap(menu(tester, 'Users'));
+      await openSection(tester, 'Users');
       await tester.pumpAndSettle();
       expect(find.textContaining('Something went wrong'), findsOneWidget);
       broken = false;
@@ -270,8 +270,9 @@ void main() {
       });
       await pumpApp(tester, session);
       demoted = true;
-      await tester.tap(menu(tester, 'Users'));
+      await openSection(tester, 'Users');
       await tester.pumpAndSettle();
+      await openStaffMenu(tester);
       expect(menu(tester, 'Home'), findsOneWidget);
       expect(menu(tester, 'Users'), findsNothing);
     });
@@ -284,6 +285,7 @@ void main() {
             json(account(roles: ['customer', if (approved) 'artisan'])),
       );
       await pumpApp(tester, session);
+      await openStaffMenu(tester);
       expect(menu(tester, 'Artisan Studio'), findsNothing);
       approved = true;
       for (final state in [
@@ -297,6 +299,7 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pumpAndSettle();
+      await openStaffMenu(tester);
       expect(menu(tester, 'Artisan Studio'), findsOneWidget);
     });
 
@@ -338,7 +341,7 @@ void main() {
       user: superAdmin,
     );
     await pumpApp(tester, session);
-    await tester.tap(menu(tester, 'Audit log'));
+    await openSection(tester, 'Audit log');
     await tester.pumpAndSettle();
     expect(find.textContaining('No » Yes'), findsOneWidget);
     // Vazirmatn lacks these, so the web app would fetch another font online.
@@ -373,7 +376,7 @@ void main() {
         user: superAdmin,
       );
       await pumpApp(tester, session);
-      await tester.tap(menu(tester, 'Audit log'));
+      await openSection(tester, 'Audit log');
       await tester.pumpAndSettle();
       expect(find.textContaining('Artisan'), findsWidgets);
       expect(find.textContaining('Manage artisans'), findsWidgets);
@@ -398,7 +401,7 @@ void main() {
             : json(created);
       }, user: adminAccount());
       await pumpApp(tester, session);
-      await tester.tap(menu(tester, 'Users'));
+      await openSection(tester, 'Users');
       await tester.pumpAndSettle();
       await tapText(tester, 'Create user');
       await tapButton<FilledButton>(tester, 'Create user');

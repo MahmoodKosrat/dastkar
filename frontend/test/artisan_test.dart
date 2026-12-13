@@ -9,7 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
-import 'app_test.dart' show adminAccount, menu, phone, pumpApp, tapText;
+import 'app_test.dart'
+    show adminAccount, menu, openSection, phone, pumpApp, openStaffMenu, tapText;
 import 'fakes.dart';
 import 'flows_test.dart' show tapButton;
 
@@ -545,7 +546,7 @@ void main() {
           canApply: false,
         ),
       );
-      await tester.tap(menu(tester, 'Artisan Studio'));
+      await openSection(tester, 'Artisan Studio');
       await tester.pumpAndSettle();
       expect(find.text('My specialties'), findsOneWidget);
       expect(find.text('Food · Cakes'), findsOneWidget);
@@ -560,7 +561,7 @@ void main() {
         user: artisan(),
         me: meJson(profile: profileJson(), canApply: false),
       );
-      await tester.tap(menu(tester, 'Artisan Studio'));
+      await openSection(tester, 'Artisan Studio');
       await tester.pumpAndSettle();
       await press(tester, 'Request additional specialties');
       expect(find.text('Food'), findsNothing); // Cakes held, Bread waiting: nothing left to ask
@@ -575,7 +576,7 @@ void main() {
 
     testWidgets('an Artisan role without a business profile is guided to apply', (tester) async {
       await openApp(tester, user: artisan(), me: meJson(canApply: true));
-      await tester.tap(menu(tester, 'Artisan Studio'));
+      await openSection(tester, 'Artisan Studio');
       await tester.pumpAndSettle();
       expect(find.text('Finish your Artisan setup'), findsOneWidget);
       expect(find.text('Become an Artisan'), findsOneWidget);
@@ -651,7 +652,7 @@ void main() {
       final log = <http.Request>[];
       final session = await fakeSession(adminServer(log, status: status), user: {...(user ?? reviewer()), 'preferred_language': language});
       await pumpApp(tester, session);
-      await tester.tap(menu(tester, T.manageApplications.text(AppLanguage.fromCode(language))));
+      await openSection(tester, T.manageApplications.text(AppLanguage.fromCode(language)));
       await tester.pumpAndSettle();
       return log;
     }
@@ -660,10 +661,12 @@ void main() {
       phone(tester);
       final without = await fakeSession(adminServer([]), user: adminAccount(['manage_users']));
       await pumpApp(tester, without);
+      await openStaffMenu(tester);
       expect(menu(tester, 'Artisan Applications'), findsNothing);
       final root = await fakeSession(adminServer([]), user: account(id: 1, roles: ['super_admin']));
       await tester.pumpWidget(const SizedBox());
       await pumpApp(tester, root);
+      await openStaffMenu(tester);
       expect(menu(tester, 'Artisan Applications'), findsOneWidget);
     });
 

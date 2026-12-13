@@ -16,7 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'marketplace_emulator_test.dart' show call, fillAt, login, tap, until, upload;
+import 'marketplace_emulator_test.dart' show call, fillAt, login, openSection, tap, until, upload;
 
 const _password = String.fromEnvironment('DEMO_PASSWORD');
 
@@ -146,7 +146,7 @@ void main() {
       await until(tester, find.text(tr(T.ovAttention)));
       expect(find.text(tr(T.ovAttention)), findsOneWidget);
       expect(Directionality.of(tester.element(find.text(tr(T.ovAttention)))), TextDirection.rtl);
-      await tap(tester, find.text(tr(T.shopsAdminTitle)));
+      await openSection(tester, tr(T.shopsAdminTitle));
       await until(tester, find.text('Shop $stamp'));
       await session.setLanguage(AppLanguage.en); // leave the shared Super Admin account as it was found
       await session.logout();

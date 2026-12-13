@@ -89,8 +89,10 @@ flowchart TD
 | Artisan | Home, Artisan Studio, Profile |
 | Driver | Home, Deliveries, Profile |
 | Artisan and driver | Home, Artisan Studio, Deliveries, Profile |
-| Admin | Dashboard, Users, Profile, Log out |
-| Super Admin | Dashboard, Users, Admins, Audit log, Profile, Log out |
+| Admin | Bottom bar: the first three of Overview, Users, Applications, Categories, Profile the account may open, then Menu |
+| Super Admin | Bottom bar: Overview, Users, Orders, Menu |
+
+Staff reach every section through one grouped menu (a drawer on a phone, a side menu from 900 wide): Dashboard; User management; Artisan management; Marketplace management; Transaction management; Security; Account; Log out. Only sections the account may open are listed, and an empty group is left out. A new section joins a group in `screens/shell.dart`.
 
 Build tabs from `roles`. Hiding a control is only convenience; the server enforces permissions.
 

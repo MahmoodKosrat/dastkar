@@ -17,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'marketplace_emulator_test.dart' show button, call, fillAt, login, tap, until, upload;
+import 'marketplace_emulator_test.dart' show button, call, fillAt, login, openSection, tap, until, upload;
 
 const _password = String.fromEnvironment('DEMO_PASSWORD');
 
@@ -96,7 +96,7 @@ void main() {
     expect(find.text('Roles overlap: one account can be an Artisan and a Driver, so these are groups, not numbers to add up.'), findsOneWidget);
 
     // 3. Shops: find the shop, restrict it with a reason, then restore it.
-    await tap(tester, find.text('Artisan shops'));
+    await openSection(tester, 'Artisan shops');
     await until(tester, find.text(shopName));
     await tap(tester, find.text(shopName));
     await until(tester, find.text('Restrict selling'));
@@ -118,7 +118,7 @@ void main() {
     // 4. Products: remove with a reason, check it is gone, restore it hidden.
     Navigator.of(tester.element(find.byType(Scaffold).first)).popUntil((r) => r.isFirst);
     await tester.pump(const Duration(seconds: 1));
-    await tap(tester, find.text('Products'));
+    await openSection(tester, 'Products');
     await until(tester, find.text(title));
     await tap(tester, find.text(title));
     await until(tester, find.text('Remove from the marketplace'));
@@ -143,7 +143,7 @@ void main() {
     // 5. The audit history shows every step with its reason.
     Navigator.of(tester.element(find.byType(Scaffold).first)).popUntil((r) => r.isFirst);
     await tester.pump(const Duration(seconds: 1));
-    await tap(tester, find.text('Audit log'));
+    await openSection(tester, 'Audit log');
     await until(tester, find.text('Reason: Emulator removal'));
     await until(tester, find.text('Reason: Emulator check'));
     final (_, log) = await call('GET', 'admin/audit-logs/?search=ad$stamp', token: root);

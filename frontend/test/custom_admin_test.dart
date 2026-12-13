@@ -108,6 +108,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(server.queries.last, 'search=cr-12');
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Declined by the shop'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'Declined by the shop'));
     await tester.pumpAndSettle();
     expect(server.queries.last, 'search=cr-12&status=declined');
@@ -169,6 +171,8 @@ void main() {
     phone(tester, const Size(1280, 900));
     final server = Server();
     await pumpApp(tester, await fakeSession(server.call, user: superAdmin()));
+    await tester.ensureVisible(find.widgetWithText(ListTile, 'Custom requests'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ListTile, 'Custom requests'));
     await tester.pumpAndSettle();
     expect(server.paths, containsAll(['GET /api/admin/custom/statistics/', 'GET /api/admin/custom/requests/']));

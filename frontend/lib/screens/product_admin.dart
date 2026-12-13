@@ -80,9 +80,7 @@ class _AttributesViewState extends State<AttributesView> {
               icon: const Icon(Icons.add),
               label: Text(context.tr(T.attrAdd)),
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            ChipRow(
               children: [
                 for (final (code, label) in [(null, T.all), ('active', T.active), ('inactive', T.inactive), ('archived', T.archived)])
                   ChoiceChip(
@@ -487,7 +485,7 @@ class _ProductsAdminViewState extends State<ProductsAdminView> {
       children: [
         AppField(
           label: context.tr(T.search),
-          hint: context.tr(T.searchHint),
+          hint: context.tr(T.adminProductSearchHint),
           icon: Icons.search,
           controller: _search,
           onChanged: (text) {
@@ -502,9 +500,7 @@ class _ProductsAdminViewState extends State<ProductsAdminView> {
             });
           },
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        ChipRow(
           children: [
             for (final (code, label) in [
               (null, T.all), ('draft', T.statusDraft), ('published', T.prodPublishedTag),
@@ -520,9 +516,7 @@ class _ProductsAdminViewState extends State<ProductsAdminView> {
               ),
           ],
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        ChipRow(
           children: [
             for (final (code, label) in [(null, T.all), ('true', T.prodVisible), ('false', T.prodNotVisible)])
               ChoiceChip(

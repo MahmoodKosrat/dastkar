@@ -57,7 +57,15 @@ Future<void> signIn(WidgetTester tester, String email) async {
 }
 
 Future<void> logOut(WidgetTester tester) async {
-  await tap(tester, menu('Profile'));
+  if (menu('Profile').evaluate().isEmpty) {
+    await tap(
+      tester,
+      find.byIcon(Icons.menu),
+    ); // staff keep their profile in the menu
+    await tap(tester, find.widgetWithText(ListTile, 'Profile'));
+  } else {
+    await tap(tester, menu('Profile'));
+  }
   await tap(tester, find.text('Log out'));
   await until(tester, find.text('Stay signed in'));
   await tap(tester, button<FilledButton>('Log out'));
@@ -138,7 +146,7 @@ void main() {
       await until(tester, find.textContaining('not correct'));
       await fill(tester, [_email, _password]);
       await tap(tester, button<FilledButton>('Sign in'));
-      await until(tester, menu('Audit log'));
+      await until(tester, menu('Orders'));
 
       // Create, edit, assign a role, suspend, activate and delete.
       await tap(tester, menu('Users'));

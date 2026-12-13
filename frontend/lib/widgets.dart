@@ -331,6 +331,111 @@ class Section extends StatelessWidget {
   );
 }
 
+/// A count with its name and, when it leads somewhere, where a tap goes.
+typedef Stat = ({String label, String value, Tone tone, VoidCallback? onTap});
+
+/// Counts in even columns, as many as fit at the person's text size.
+class StatGrid extends StatelessWidget {
+  const StatGrid(this.stats, {super.key});
+
+  final List<Stat> stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final styles = Theme.of(context).textTheme;
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    Widget tile(Stat s) => Material(
+      color: Palette.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Palette.line)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: s.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(s.value, style: styles.titleLarge?.copyWith(color: s.tone.strong)),
+              ),
+              Text(s.label, style: styles.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        var columns = (box.maxWidth / (108 * scale)).floor().clamp(1, 4);
+        // Four counts read better as two pairs than as three and one.
+        if (columns > 2 && stats.length % columns == 1 && stats.length % (columns - 1) != 1) columns--;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            for (var i = 0; i < stats.length; i += columns)
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [
+                    for (var j = i; j < i + columns; j++)
+                      Expanded(child: j < stats.length ? tile(stats[j]) : const SizedBox()),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Filter chips on one scrolling line. A choice made elsewhere (an overview card) is brought into view.
+class ChipRow extends StatefulWidget {
+  const ChipRow({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  State<ChipRow> createState() => _ChipRowState();
+}
+
+class _ChipRowState extends State<ChipRow> {
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      void visit(Element element) {
+        if (element.widget case ChoiceChip(selected: true)) {
+          _scroll.position.ensureVisible(element.renderObject!, alignment: 0.5);
+        } else {
+          element.visitChildren(visit);
+        }
+      }
+
+      if (mounted && _scroll.hasClients) context.visitChildElements(visit);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    controller: _scroll,
+    scrollDirection: Axis.horizontal,
+    child: Row(spacing: 8, children: widget.children),
+  );
+}
+
 enum Tone {
   teal(Palette.primary, Palette.primarySoft),
   saffron(Palette.warning, Palette.saffronSoft),

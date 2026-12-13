@@ -169,7 +169,7 @@ Code: `backend/marketplace/overview.py`, `accounts/views.py` (audit filters), `a
 
 ### Navigation
 
-Overview, Users, Categories, Artisan applications, Artisan shops, Product attributes, Products, Admins, Audit log, Profile. A section appears only when the account may open it (`manage_artisans` for applications and shops; Super Admin for attributes, products, admins, audit log and the full overview). The server enforces every endpoint on its own.
+A grouped menu: Overview; Users and Admins; Artisan applications and shops; Categories, Product attributes and Products; Orders and Custom requests; Audit log; Profile ([layout](ui-design.md#navigation-by-role)). A section appears only when the account may open it (`manage_artisans` for applications and shops; Super Admin for attributes, products, admins, audit log and the full overview). The server enforces every endpoint on its own.
 
 ### `GET /api/admin/overview/` (Super Admin only)
 

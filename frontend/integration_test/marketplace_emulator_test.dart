@@ -58,6 +58,17 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
   await tester.pump(const Duration(milliseconds: 500));
 }
 
+/// A section of the signed-in app: from the bottom bar, else through the staff menu.
+Future<void> openSection(WidgetTester tester, String label) async {
+  await until(tester, find.byType(NavigationBar));
+  var entry = find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+  if (entry.evaluate().isEmpty) {
+    await tap(tester, find.descendant(of: find.byType(NavigationBar), matching: find.byIcon(Icons.menu)));
+    entry = find.descendant(of: find.byType(Drawer), matching: find.widgetWithText(ListTile, label));
+  }
+  await tap(tester, entry);
+}
+
 Future<void> fillAt(WidgetTester tester, Map<int, String> values) async {
   await until(tester, find.byType(TextFormField));
   for (final e in values.entries) {

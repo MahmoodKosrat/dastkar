@@ -8,7 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
-import 'app_test.dart' show adminAccount, menu, phone, pumpApp, tapText;
+import 'app_test.dart'
+    show adminAccount, menu, openSection, phone, pumpApp, openStaffMenu, tapText;
 import 'artisan_test.dart' show appJson, body, fillFields, flip, meJson, press, profileJson, sent, textLike;
 import 'fakes.dart';
 import 'flows_test.dart' show tapButton;
@@ -143,7 +144,7 @@ Future<List<http.Request>> openProducts(
     user: {...account(roles: ['customer', 'artisan']), 'preferred_language': language},
   );
   await pumpApp(tester, session);
-  await tester.tap(menu(tester, T.artisanStudio.text(AppLanguage.fromCode(language))));
+  await openSection(tester, T.artisanStudio.text(AppLanguage.fromCode(language)));
   await tester.pumpAndSettle();
   await flip(tester, find.text(T.myProducts.text(AppLanguage.fromCode(language))));
   return log;
@@ -490,7 +491,7 @@ void main() {
       final log = <http.Request>[];
       final session = await fakeSession(server(log, def: def, override: override), user: {...account(id: 1, roles: ['super_admin']), 'preferred_language': language});
       await pumpApp(tester, session);
-      await tester.tap(menu(tester, section.text(AppLanguage.fromCode(language))));
+      await openSection(tester, section.text(AppLanguage.fromCode(language)));
       await tester.pumpAndSettle();
       return log;
     }
@@ -499,11 +500,13 @@ void main() {
       phone(tester);
       final admin = await fakeSession(server([]), user: adminAccount(['manage_users', 'manage_categories', 'manage_artisans']));
       await pumpApp(tester, admin);
+      await openStaffMenu(tester);
       expect(menu(tester, 'Product attributes'), findsNothing);
       expect(menu(tester, 'Products'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       final root = await fakeSession(server([]), user: account(id: 1, roles: ['super_admin']));
       await pumpApp(tester, root);
+      await openStaffMenu(tester);
       expect(menu(tester, 'Product attributes'), findsOneWidget);
       expect(menu(tester, 'Products'), findsOneWidget);
     });

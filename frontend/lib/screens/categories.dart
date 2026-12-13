@@ -301,28 +301,10 @@ class _CategoriesViewState extends State<CategoriesView> with _Acting {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 12,
               children: [
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final columns = box.maxWidth >= 760 ? 5 : 2;
-                    final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-                    return Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        for (final (label, value) in cards)
-                          SizedBox(
-                            width: width,
-                            child: Section(
-                              children: [
-                                Text(context.tr(label), style: styles.bodySmall),
-                                Text('$value', style: styles.headlineMedium),
-                              ],
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
+                StatGrid([
+                  for (final (label, value) in cards)
+                    (label: context.tr(label), value: '$value', tone: Tone.teal, onTap: null),
+                ]),
                 if (list.isEmpty)
                   MessageState(
                     icon: Icons.category_outlined,
@@ -365,15 +347,12 @@ class _CategoriesViewState extends State<CategoriesView> with _Acting {
   List<Widget> _controls(BuildContext context) => [
     AppField(
       label: context.tr(T.search),
-      hint: context.tr(T.searchHint),
+      hint: context.tr(T.categorySearchHint),
       icon: Icons.search,
       controller: _search,
       onChanged: _typed,
     ),
-    Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    ChipRow(
       children: [
         for (final (code, label) in _statuses)
           ChoiceChip(
@@ -384,12 +363,15 @@ class _CategoriesViewState extends State<CategoriesView> with _Acting {
               notice = null;
             }),
           ),
-        FilledButton.icon(
+      ],
+    ),
+    Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FilledButton.icon(
           onPressed: busy ? null : _create,
           icon: const Icon(Icons.add),
           label: Text(context.tr(T.createCategory)),
         ),
-      ],
     ),
   ];
 }

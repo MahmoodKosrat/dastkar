@@ -15,6 +15,7 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `lib/screens/` | One file per area; `categories.dart` holds the category dashboard, details and forms |
 | `lib/screens/product_studio.dart`, `product_public.dart`, `product_admin.dart` | My Products, the product editor and product page; the public product list and page; Super Admin attribute definitions and product moderation |
 | `lib/screens/overview.dart`, `shops_admin.dart` | Super Admin overview with navigable cards; Artisan shops oversight |
+| `lib/screens/shell.dart` | The signed-in frame: bottom bar and, for staff, the grouped menu. `integration_test/admin_navigation_emulator_test.dart` opens every staff section (needs `DEMO_PASSWORD`, takes `LANG_CODE`) |
 | `lib/screens/cart.dart`, `addresses.dart`, `lib/cart.dart` | Cart badge, Add to cart, cart screen, saved addresses; the shared cart store |
 | `lib/screens/checkout.dart` | Checkout; recovery of an unanswered submission (held by the cart store) |
 | `integration_test/orders_emulator_test.dart`, `orders_restart_emulator_test.dart` | Phase 8 on a device: cart to delivery in each language for the Customer, Artisan and Super Admin; checkout recovery across a real app restart (run twice, `--no-uninstall` for the first) |

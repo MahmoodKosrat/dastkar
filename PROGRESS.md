@@ -19,6 +19,10 @@
 
 Not built at that point (later phases built some of these, see the sections below): shops, products, media, catalog, favorites, orders, payments, custom orders, messaging, reviews, reports, notifications, password reset, profile editing beyond language.
 
+## Super Admin navigation and dashboard redesign (13 December 2026)
+
+Presentation only, technically approved by the owner: a grouped staff menu with a short bottom bar, a compact dashboard and tidier admin screens. No backend, permission, package name or logo change. 420 Flutter tests passed with 2 skipped, the staff walkthrough passed on the emulator in English, Kurdish and Arabic, and 112 affected tests passed after the last placeholder correction. Results and limitations: [docs/testing-report.md](docs/testing-report.md#super-admin-navigation-and-dashboard-redesign-13-december-2026).
+
 ## Phase 10.7: Integration, security and regression review (completed and owner-approved 13 December 2026; Phase 10 complete)
 
 No new feature or migration. Before the final targeted corrections: Django 955 of 955, Flutter 409 passed and 2 skipped, security E2E 314 of 314, the live HTTP workflows, and the messaging and notification emulator journeys in English, Kurdish and Arabic. Results and findings: [docs/testing-report.md](docs/testing-report.md#phase-107-integration-security-and-regression-review-13-december-2026).

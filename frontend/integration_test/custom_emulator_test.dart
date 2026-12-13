@@ -19,7 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'marketplace_emulator_test.dart' show call, fillAt, login, tap, until, upload;
+import 'marketplace_emulator_test.dart' show call, fillAt, login, openSection, tap, until, upload;
 import 'orders_emulator_test.dart' show accept, closeApp, openApp, png, settle;
 
 const _password = String.fromEnvironment('DEMO_PASSWORD');
@@ -220,7 +220,7 @@ void main() {
 
       // --- Super Admin: the request by number, read only, and its order without contact details -------
       session = await openApp(tester, language, 'root@example.test');
-      await tap(tester, find.text(tr(T.csTitle)));
+      await openSection(tester, tr(T.csTitle));
       await until(tester, find.byType(TextField));
       await tester.enterText(find.byType(TextField).first, 'CR-${'$requestId'.padLeft(6, '0')}');
       await tester.pump(const Duration(seconds: 1));

@@ -109,7 +109,6 @@ class _ArtisanAdminViewState extends State<ArtisanAdminView> {
 
   @override
   Widget build(BuildContext context) {
-    final styles = Theme.of(context).textTheme;
     return PageBody(
       maxWidth: 1000,
       children: [
@@ -120,9 +119,7 @@ class _ArtisanAdminViewState extends State<ArtisanAdminView> {
           controller: _search,
           onChanged: _typed,
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        ChipRow(
           children: [
             for (final (code, label) in _statuses)
               ChoiceChip(
@@ -150,38 +147,10 @@ class _ArtisanAdminViewState extends State<ArtisanAdminView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 12,
               children: [
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final columns = box.maxWidth >= 760 ? 6 : 2;
-                    final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-                    return Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        for (final (label, value, tap) in cards)
-                          SizedBox(
-                            width: width,
-                            child: Card(
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                onTap: tap,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(context.tr(label), style: styles.bodySmall),
-                                      Text('$value', style: styles.headlineMedium),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
+                StatGrid([
+                  for (final (label, value, tap) in cards)
+                    (label: context.tr(label), value: '$value', tone: Tone.teal, onTap: tap),
+                ]),
                 Wrap(
                   spacing: 12,
                   runSpacing: 12,

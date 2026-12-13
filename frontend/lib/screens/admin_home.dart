@@ -113,19 +113,36 @@ class _AdminHomeState extends State<AdminHome> {
                 onPressed: canCreate ? _create : null,
                 child: Text(context.tr(T.createUser)),
               ),
-            OutlinedButton(
-              onPressed: () => widget.onUsers(),
-              child: Text(context.tr(T.viewUsers)),
-            ),
+            if (me.isSuperAdmin) ...[
+              OutlinedButton(
+                onPressed: () => widget.nav('applications', {'status': 'pending'}),
+                child: Text(context.tr(T.manageApplications)),
+              ),
+              OutlinedButton(
+                onPressed: () => widget.nav('orders'),
+                child: Text(context.tr(T.adminOrders)),
+              ),
+            ] else ...[
+              OutlinedButton(
+                onPressed: () => widget.onUsers(),
+                child: Text(context.tr(T.viewUsers)),
+              ),
+              if (me.can(Permission.artisans))
+                OutlinedButton(
+                  onPressed: () => widget.nav('applications', {'status': 'pending'}),
+                  child: Text(context.tr(T.manageApplications)),
+                ),
+            ],
             if (me.can(Permission.categories))
               OutlinedButton(
                 onPressed: widget.onCategories,
                 child: Text(context.tr(T.manageCategories)),
               ),
-            OutlinedButton(
-              onPressed: () => widget.onUsers(status: 'suspended'),
-              child: Text(context.tr(T.reviewSuspended)),
-            ),
+            if (!me.isSuperAdmin)
+              OutlinedButton(
+                onPressed: () => widget.onUsers(status: 'suspended'),
+                child: Text(context.tr(T.reviewSuspended)),
+              ),
           ],
         ),
         if (!canCreate)
@@ -135,8 +152,10 @@ class _AdminHomeState extends State<AdminHome> {
 
     return PageBody(
       maxWidth: 1100,
+      padding: 16,
       children: [
-        if (me.isSuperAdmin) OverviewView(key: ValueKey('overview $_version'), session: widget.session, nav: widget.nav),
+        if (me.isSuperAdmin)
+          OverviewView(key: ValueKey('overview $_version'), session: widget.session, nav: widget.nav, actions: quickActions),
         if (!me.isSuperAdmin)
         Loader<_Overview>(
           key: ValueKey(_version),
@@ -146,28 +165,10 @@ class _AdminHomeState extends State<AdminHome> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 14,
             children: [
-              LayoutBuilder(
-                builder: (context, box) {
-                  final columns = box.maxWidth >= 800 ? data.counts.length : 2;
-                  final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      for (final (label, value) in data.counts)
-                        SizedBox(
-                          width: width,
-                          child: Section(
-                            children: [
-                              Text(context.tr(label), style: styles.bodySmall),
-                              Text('$value', style: styles.headlineMedium),
-                            ],
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
+              StatGrid([
+                for (final (label, value) in data.counts)
+                  (label: context.tr(label), value: '$value', tone: Tone.teal, onTap: null),
+              ]),
               quickActions,
               if (me.isSuperAdmin)
                 Section(

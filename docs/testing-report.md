@@ -1221,3 +1221,26 @@ The first combined backend run was lost when the database container stopped whil
 | Randomized lifecycles: messaging and notifications 1,600, orders 320, custom orders 600 | 2,520 operations, no failure | Before |
 
 **Still outstanding after Phase 10:** push notifications (Stage 13.1, confirmed and not implemented); scheduling `expire_orders` and `expire_custom_requests`; the deployment prerequisites (`DEBUG` off, HTTPS, least-privilege database roles, a shared rate-limit cache, media served and backed up properly, a real application ID and signing); the unresolved Driver scope (Phase 11). Physical devices, iOS, production-scale behaviour and native-speaker review are not covered. Nothing here certifies production readiness or complete security.
+
+## Super Admin navigation and dashboard redesign (13 December 2026)
+
+Technically approved by the owner. Presentation only: no backend, API, database, permission, dependency, package name or logo change. Starting point `e3ee670`.
+
+| Change | Detail |
+|---|---|
+| Navigation | A grouped staff menu (drawer on a phone, side menu from 900 wide) and a bottom bar of three sections plus Menu ([layout](ui-design.md#navigation-by-role)). Customers, Artisans and Drivers are unchanged |
+| Dashboard | A highlighted Needs attention card, quick actions to already authorized screens, compact count tiles with every earlier figure |
+| Admin screens | Filter rows on one scrolling line, the same count tiles, repeated page titles removed; a header row that overflowed at 320 px with double text fixed |
+| Search placeholders | Categories now says it matches the name or identifier, Products the product or shop name (three languages) |
+
+| Run | Result |
+|---|---|
+| `flutter test` (before the placeholder correction) | 420 passed, 2 skipped (the live tests, which need a server) |
+| Affected widget tests after it (navigation, control center, catalog, product, app) | 112 passed, including 3 new placeholder tests |
+| `flutter analyze`, `git diff --check` | Clean |
+| `test/live_ui_test.dart` on a disposable server | Passed |
+| `integration_test/admin_navigation_emulator_test.dart`, `Medium_Phone_API_37.0s`: every Super Admin section and an Admin with two permissions | Passed in English, Kurdish Sorani and Arabic (before the placeholder correction, not repeated) |
+
+The new widget tests cover three Admin permission sets and a 320 x 568 screen at double text size in the three languages.
+
+**Limitations.** The six older emulator tests whose navigation steps were updated (`admin`, `catalog`, `crossrole_i18n`, `custom`, `marketplace` helpers, `orders`) were only analyzed, not run. Some filter chips need a sideways swipe. Menu groups do not collapse. The new Kurdish and Arabic labels need a native speaker's review. No physical device or iOS; the wide side menu was checked in widget tests only. Still inaccurate and not changed: the "Name, email or phone" placeholder on the application, shop and audit searches (phone is not searched) and on the public shop directory (it searches the shop's name, description and biography).

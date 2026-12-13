@@ -24,12 +24,39 @@ Future<void> tapText(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
-/// A navigation entry in the bottom bar or the side menu.
+/// A navigation entry: in the open staff menu, else in the bottom bar or the side menu.
 Finder menu(WidgetTester tester, String label) {
+  if (find.byType(Drawer).evaluate().isNotEmpty) {
+    return find.descendant(
+      of: find.byType(Drawer),
+      matching: find.widgetWithText(ListTile, label),
+    );
+  }
   final bar = find.byType(NavigationBar);
   return bar.evaluate().isEmpty
       ? find.widgetWithText(ListTile, label)
       : find.descendant(of: bar, matching: find.text(label));
+}
+
+/// Opens the staff menu where there is one; other accounts have only the bar.
+Future<void> openStaffMenu(WidgetTester tester) async {
+  final button = find.descendant(
+    of: find.byType(NavigationBar),
+    matching: find.byIcon(Icons.menu),
+  );
+  if (find.byType(Drawer).evaluate().isEmpty && button.evaluate().isNotEmpty) {
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+}
+
+/// Goes to a section, through the staff menu when the bottom bar does not hold it.
+Future<void> openSection(WidgetTester tester, String label) async {
+  if (menu(tester, label).evaluate().isEmpty) await openStaffMenu(tester);
+  await tester.ensureVisible(menu(tester, label)); // a long menu scrolls
+  await tester.pumpAndSettle();
+  await tester.tap(menu(tester, label));
+  await tester.pumpAndSettle();
 }
 
 Future<void> pumpApp(WidgetTester tester, Session session) async {
@@ -103,20 +130,14 @@ void main() {
           user: account(roles: roles),
         );
         await pumpApp(tester, session);
-        final bar = find.byType(NavigationBar);
+        await openStaffMenu(tester);
         for (final label in shown) {
-          expect(
-            find.descendant(of: bar, matching: find.text(label)),
-            findsOneWidget,
-            reason: label,
-          );
+          await openStaffMenu(tester);
+          expect(menu(tester, label), findsOneWidget, reason: label);
         }
         for (final label in hidden) {
-          expect(
-            find.descendant(of: bar, matching: find.text(label)),
-            findsNothing,
-            reason: label,
-          );
+          await openStaffMenu(tester);
+          expect(menu(tester, label), findsNothing, reason: label);
         }
       });
     }
@@ -495,14 +516,12 @@ void main() {
               T.profile,
             ];
             for (final label in labels) {
-              await tester.ensureVisible(menu(tester, label.text(language))); // the menu scrolls on a short screen
-              await tester.tap(menu(tester, label.text(language)));
+              await openSection(tester, label.text(language));
               await tester.pumpAndSettle();
               expect(tester.takeException(), isNull, reason: '$roles $label');
             }
             if (roles.contains('super_admin')) {
-              await tester.ensureVisible(menu(tester, T.users.text(language))); // the menu scrolls on a short screen
-              await tester.tap(menu(tester, T.users.text(language)));
+              await openSection(tester, T.users.text(language));
               await tester.pumpAndSettle();
               await tapText(
                 tester,

@@ -84,16 +84,9 @@ class _CustomRequestsAdminViewState extends State<CustomRequestsAdminView> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final styles = Theme.of(context).textTheme;
     return PageBody(
       maxWidth: 900,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text(context.tr(T.csTitle), style: styles.titleLarge)),
-            IconButton(tooltip: context.tr(T.ordRefresh), icon: const Icon(Icons.refresh), onPressed: () => setState(() => _version++)),
-          ],
-        ),
         Loader<CustomStats>(
           key: ValueKey('stats $_version'),
           session: session,
@@ -112,22 +105,25 @@ class _CustomRequestsAdminViewState extends State<CustomRequestsAdminView> {
             });
           },
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Row(
           children: [
-            ActionChip(
-              avatar: const Icon(Icons.date_range, size: 18),
-              label: Text(_range == null ? context.tr(T.ordDateRange) : ltr('${_day(_range!.start)} – ${_day(_range!.end)}')),
-              onPressed: _pickRange,
+            Expanded(
+              child: ChipRow(
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.date_range, size: 18),
+                    label: Text(_range == null ? context.tr(T.ordDateRange) : ltr('${_day(_range!.start)} – ${_day(_range!.end)}')),
+                    onPressed: _pickRange,
+                  ),
+                  if (_range != null) InputChip(label: Text(context.tr(T.filtersClearAll)), onDeleted: () => _filter(() => _range = null)),
+                  if (_shop != null) InputChip(label: Text(context.tr(T.cadShopFilter, _shop)), onDeleted: () => _filter(() => _shop = null)),
+                ],
+              ),
             ),
-            if (_range != null) InputChip(label: Text(context.tr(T.filtersClearAll)), onDeleted: () => _filter(() => _range = null)),
-            if (_shop != null) InputChip(label: Text(context.tr(T.cadShopFilter, _shop)), onDeleted: () => _filter(() => _shop = null)),
+            IconButton(tooltip: context.tr(T.ordRefresh), icon: const Icon(Icons.refresh), onPressed: () => setState(() => _version++)),
           ],
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        ChipRow(
           children: [
             for (final code in [null, ..._statuses])
               ChoiceChip(
@@ -189,20 +185,8 @@ class CustomStatsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final styles = Theme.of(context).textTheme;
     final c = stats;
-    Widget stat(String label, int value, String? status, {Tone tone = Tone.teal}) => InkWell(
-      onTap: onStatus == null ? null : () => onStatus!(status),
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(ltr('$value'), style: styles.headlineSmall?.copyWith(color: tone.strong)),
-            Text(label, style: styles.bodySmall),
-          ],
-        ),
-      ),
-    );
+    Stat stat(String label, int value, String? status, {Tone tone = Tone.teal}) =>
+        (label: label, value: ltr('$value'), tone: tone, onTap: onStatus == null ? null : () => onStatus!(status));
     final stats_ = [
       stat(context.tr(T.cadTotal), c.submitted, null),
       stat(context.tr(_status('submitted')), c.awaitingQuotation, 'submitted', tone: Tone.saffron),
@@ -215,17 +199,7 @@ class CustomStatsSection extends StatelessWidget {
     return Section(
       title: context.tr(T.csTitle),
       children: [
-        LayoutBuilder(
-          builder: (context, box) {
-            final columns = box.maxWidth >= 520 ? 4 : 2;
-            final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-            return Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: [for (final s in stats_) SizedBox(width: width, child: s)],
-            );
-          },
-        ),
+        StatGrid(stats_),
         Text(
           c.conversionRate == null ? context.tr(T.cadNoConversion) : context.tr(T.cadConversion, c.conversionRate!.toStringAsFixed(1)),
           style: styles.bodySmall,

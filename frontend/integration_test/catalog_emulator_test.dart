@@ -77,6 +77,13 @@ Finder menu(String label) =>
 Finder navIcon(IconData icon) =>
     find.descendant(of: find.byType(NavigationBar), matching: find.byIcon(icon));
 
+/// A staff section by its icon: from the bottom bar, else through the staff menu.
+Future<void> openByIcon(WidgetTester tester, IconData icon) async {
+  if (navIcon(icon).evaluate().isNotEmpty) return tap(tester, navIcon(icon));
+  await tap(tester, navIcon(Icons.menu));
+  await tap(tester, find.descendant(of: find.byType(Drawer), matching: find.byIcon(icon)));
+}
+
 final _base = apiBaseUrl;
 
 Future<dynamic> get(String path, {String? token}) async {
@@ -123,7 +130,7 @@ void main() {
     await tap(tester, button<FilledButton>('Sign in'));
 
     // 2. Open Categories: the numbers come from the server (7 and 37 seeded).
-    await tap(tester, menu('Categories'));
+    await openByIcon(tester, Icons.category_outlined);
     await until(tester, find.text('37'));
     await until(tester, find.text('Homemade Food'));
 
@@ -201,14 +208,14 @@ void main() {
       ('English', 'Homemade Food', TextDirection.ltr),
     ]) {
       await tap(tester, find.byType(BackButton));
-      await tap(tester, navIcon(Icons.person_outline));
+      await openByIcon(tester, Icons.person_outline);
       await tap(tester, find.text(label));
       await until(tester, find.byType(NavigationBar));
       expect(
         Directionality.of(tester.element(find.byType(NavigationBar))),
         direction,
       );
-      await tap(tester, navIcon(Icons.category_outlined));
+      await openByIcon(tester, Icons.category_outlined);
       await until(tester, find.text(food));
       final edge = direction == TextDirection.rtl
           ? tester.getTopRight(find.text(food).first).dx

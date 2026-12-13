@@ -37,10 +37,13 @@ T _attention(String key) => switch (key) {
 };
 
 class OverviewView extends StatefulWidget {
-  const OverviewView({super.key, required this.session, required this.nav});
+  const OverviewView({super.key, required this.session, required this.nav, required this.actions});
 
   final Session session;
   final Nav nav;
+
+  /// Shortcuts shown under what needs attention.
+  final Widget actions;
 
   @override
   State<OverviewView> createState() => _OverviewViewState();
@@ -57,72 +60,108 @@ class _OverviewViewState extends State<OverviewView> {
       session: widget.session,
       load: () => widget.session.api.adminOverview(),
       builder: (context, o, _) {
-        Widget stat(String label, int value, {VoidCallback? onTap, Tone tone = Tone.teal}) => InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(ltr('$value'), style: styles.headlineSmall?.copyWith(color: tone.strong)),
-                Text(label, style: styles.bodySmall),
-              ],
-            ),
-          ),
-        );
+        Stat stat(String label, int value, {VoidCallback? onTap, Tone tone = Tone.teal}) =>
+            (label: label, value: ltr('$value'), tone: tone, onTap: onTap);
 
-        Widget group(String title, List<Widget> stats, {String? note}) => Section(
+        Widget group(String title, List<Stat> stats, {String? note}) => Section(
           title: title,
           children: [
-            LayoutBuilder(
-              builder: (context, box) {
-                final columns = box.maxWidth >= 520 ? 4 : 2;
-                final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [for (final s in stats) SizedBox(width: width, child: s)],
-                );
-              },
-            ),
+            StatGrid(stats),
             if (note != null) Text(note, style: styles.bodySmall),
           ],
         );
 
+        /// A catalog total with its breakdown on one wrapping line.
+        Widget catalog(T label, String key, VoidCallback onTap) {
+          Widget part(T state, String code, Tone tone) => Tag('${context.tr(state)} ${ltr('${o.n('$key.$code')}')}', tone: tone);
+          return InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
+                children: [
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(child: Text(context.tr(label), style: styles.labelLarge)),
+                      Text(ltr('${o.n('$key.total')}'), style: styles.titleMedium?.copyWith(color: Palette.primary)),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      part(T.active, 'active', Tone.success),
+                      part(T.ovInactive, 'inactive', Tone.neutral),
+                      part(T.ovArchived, 'archived', Tone.neutral),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
         int byStatus(String code) => o.n('products.by_status.$code');
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 14,
+          spacing: 12,
           children: [
-            Row(
-              children: [
-                Expanded(child: Text(context.tr(T.ovAttention), style: styles.titleMedium)),
-                IconButton(
-                  tooltip: context.tr(T.ovRefresh),
-                  icon: const Icon(Icons.refresh),
-                  onPressed: () => setState(() => _version++),
-                ),
-              ],
-            ),
-            if (o.attention.isEmpty)
-              Notice.success(context.tr(T.ovNothing))
-            else
-              Section(
-                children: [
-                  for (final a in o.attention)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.flag_outlined, color: Palette.primary),
-                      title: Text(context.tr(_attention(a.key))),
-                      trailing: Tag(ltr('${a.count}'), tone: Tone.saffron),
-                      onTap: () {
-                        final (section, args) = _attentionTarget(a.key);
-                        widget.nav(section, args);
-                      },
-                    ),
-                ],
+            Card(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: o.attention.isEmpty ? Palette.success : Palette.saffron, width: 1.5),
               ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 6, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(context.tr(T.ovAttention), style: styles.titleMedium)),
+                        IconButton(
+                          tooltip: context.tr(T.ovRefresh),
+                          icon: const Icon(Icons.refresh),
+                          onPressed: () => setState(() => _version++),
+                        ),
+                      ],
+                    ),
+                    if (o.attention.isEmpty)
+                      Row(
+                        spacing: 8,
+                        children: [
+                          const Icon(Icons.check_circle_outline, color: Palette.success, size: 20),
+                          Expanded(child: Text(context.tr(T.ovNothing))),
+                        ],
+                      )
+                    else
+                      for (final a in o.attention)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.flag_outlined, color: Palette.warning),
+                          title: Text(context.tr(_attention(a.key)), style: styles.bodyMedium),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Tag(ltr('${a.count}'), tone: Tone.saffron),
+                              const Icon(Icons.chevron_right, color: Palette.muted),
+                            ],
+                          ),
+                          onTap: () {
+                            final (section, args) = _attentionTarget(a.key);
+                            widget.nav(section, args);
+                          },
+                        ),
+                  ],
+                ),
+              ),
+            ),
+            widget.actions,
             group(context.tr(T.ovAccountsTitle), [
               stat(context.tr(T.allAccounts), o.n('accounts.total'), onTap: () => widget.nav('users')),
               stat(context.tr(T.active), o.n('accounts.active'), tone: Tone.success, onTap: () => widget.nav('users', {'status': 'active'})),
@@ -166,29 +205,27 @@ class _OverviewViewState extends State<OverviewView> {
             ], note: context.tr(T.ovOrdersNote)),
             if (o.raw['custom_requests'] case final Map<String, dynamic> custom)
               CustomStatsSection(CustomStats.fromJson(custom), onStatus: (status) => widget.nav('custom', {'status': ?status})),
-            group(context.tr(T.ovCatalogTitle), [
-              stat(context.tr(T.ovCategories), o.n('categories.total'), onTap: () => widget.nav('categories')),
-              stat('${context.tr(T.ovCategories)} · ${context.tr(T.active)}', o.n('categories.active')),
-              stat('${context.tr(T.ovCategories)} · ${context.tr(T.ovInactive)}', o.n('categories.inactive')),
-              stat('${context.tr(T.ovCategories)} · ${context.tr(T.ovArchived)}', o.n('categories.archived')),
-              stat(context.tr(T.ovSubcategories), o.n('subcategories.total'), onTap: () => widget.nav('categories')),
-              stat('${context.tr(T.ovSubcategories)} · ${context.tr(T.active)}', o.n('subcategories.active')),
-              stat('${context.tr(T.ovSubcategories)} · ${context.tr(T.ovInactive)}', o.n('subcategories.inactive')),
-              stat('${context.tr(T.ovSubcategories)} · ${context.tr(T.ovArchived)}', o.n('subcategories.archived')),
-              stat(context.tr(T.ovAttributes), o.n('attributes.total'), onTap: () => widget.nav('attributes')),
-              stat('${context.tr(T.ovAttributes)} · ${context.tr(T.active)}', o.n('attributes.active')),
-              stat('${context.tr(T.ovAttributes)} · ${context.tr(T.ovInactive)}', o.n('attributes.inactive')),
-              stat('${context.tr(T.ovAttributes)} · ${context.tr(T.ovArchived)}', o.n('attributes.archived')),
-            ]),
+            Section(
+              title: context.tr(T.ovCatalogTitle),
+              children: [
+                catalog(T.ovCategories, 'categories', () => widget.nav('categories')),
+                const Divider(height: 1, color: Palette.line),
+                catalog(T.ovSubcategories, 'subcategories', () => widget.nav('categories')),
+                const Divider(height: 1, color: Palette.line),
+                catalog(T.ovAttributes, 'attributes', () => widget.nav('attributes')),
+              ],
+            ),
             group(context.tr(T.ovFavoritesTitle), [
               stat(context.tr(T.ovSavedProducts), o.n('favorites.products')),
               stat(context.tr(T.ovSavedShops), o.n('favorites.shops')),
             ]),
             Section(
               children: [
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(child: Text(context.tr(T.recentActivity), style: styles.titleMedium)),
+                    Text(context.tr(T.recentActivity), style: styles.titleMedium),
                     TextButton(onPressed: () => widget.nav('audit'), child: Text(context.tr(T.viewAll))),
                   ],
                 ),

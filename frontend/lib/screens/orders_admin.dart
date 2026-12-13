@@ -75,16 +75,7 @@ class _OrdersAdminViewState extends State<OrdersAdminView> {
     return PageBody(
       maxWidth: 900,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text(context.tr(T.adminOrders), style: Theme.of(context).textTheme.titleLarge)),
-            IconButton(
-              tooltip: context.tr(T.ordRefresh),
-              icon: const Icon(Icons.refresh),
-              onPressed: () => setState(() => _version++),
-            ),
-          ],
-        ),
+        // The app bar already names the screen; refresh sits at the end of the first filter row.
         AppField(
           label: context.tr(T.search),
           hint: context.tr(T.ordSearchHint),
@@ -102,36 +93,43 @@ class _OrdersAdminViewState extends State<OrdersAdminView> {
             });
           },
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Row(
           children: [
-            FilterChip(
-              label: Text(context.tr(T.ordNeedsAttention)),
-              selected: _attention,
-              onSelected: (v) => setState(() {
-                _attention = v;
-                _page = 1;
-              }),
-            ),
-            ActionChip(
-              avatar: const Icon(Icons.date_range, size: 18),
-              label: Text(_range == null ? context.tr(T.ordDateRange) : ltr('${_day(_range!.start)} – ${_day(_range!.end)}')),
-              onPressed: _pickRange,
-            ),
-            if (_range != null)
-              InputChip(
-                label: Text(context.tr(T.filtersClearAll)),
-                onDeleted: () => setState(() {
-                  _range = null;
-                  _page = 1;
-                }),
+            Expanded(
+              child: ChipRow(
+                children: [
+                  FilterChip(
+                    label: Text(context.tr(T.ordNeedsAttention)),
+                    selected: _attention,
+                    onSelected: (v) => setState(() {
+                      _attention = v;
+                      _page = 1;
+                    }),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.date_range, size: 18),
+                    label: Text(_range == null ? context.tr(T.ordDateRange) : ltr('${_day(_range!.start)} – ${_day(_range!.end)}')),
+                    onPressed: _pickRange,
+                  ),
+                  if (_range != null)
+                    InputChip(
+                      label: Text(context.tr(T.filtersClearAll)),
+                      onDeleted: () => setState(() {
+                        _range = null;
+                        _page = 1;
+                      }),
+                    ),
+                ],
               ),
+            ),
+            IconButton(
+              tooltip: context.tr(T.ordRefresh),
+              icon: const Icon(Icons.refresh),
+              onPressed: () => setState(() => _version++),
+            ),
           ],
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        ChipRow(
           children: [
             for (final code in [null, ..._statuses])
               ChoiceChip(
@@ -144,9 +142,7 @@ class _OrdersAdminViewState extends State<OrdersAdminView> {
               ),
           ],
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        ChipRow(
           children: [
             for (final code in [null, ..._payments])
               ChoiceChip(

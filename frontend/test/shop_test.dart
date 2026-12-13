@@ -10,7 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
-import 'app_test.dart' show adminAccount, menu, phone, pumpApp, tapText;
+import 'app_test.dart'
+    show adminAccount, openSection, phone, pumpApp, tapText;
 import 'artisan_test.dart' show appJson, body, fillFields, flip, meJson, press, profileJson, sent, specialty, textLike;
 import 'fakes.dart';
 import 'flows_test.dart' show tapButton;
@@ -119,7 +120,7 @@ Future<List<http.Request>> openStudio(
     user: {...account(roles: ['customer', 'artisan']), 'preferred_language': language},
   );
   await pumpApp(tester, session);
-  await tester.tap(menu(tester, T.artisanStudio.text(AppLanguage.fromCode(language))));
+  await openSection(tester, T.artisanStudio.text(AppLanguage.fromCode(language)));
   await tester.pumpAndSettle();
   return log;
 }
@@ -416,7 +417,7 @@ void main() {
         return json(page([]));
       }, user: adminAccount());
       await pumpApp(tester, session);
-      await tester.tap(menu(tester, 'Artisan Applications'));
+      await openSection(tester, 'Artisan Applications');
       await tester.pumpAndSettle();
       await flip(tester, find.text("Sara's Clay"));
       expect(find.text('On vacation'), findsOneWidget);

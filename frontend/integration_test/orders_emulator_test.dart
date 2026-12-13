@@ -18,7 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'marketplace_emulator_test.dart' show call, login, tap, until, upload;
+import 'marketplace_emulator_test.dart' show call, login, openSection, tap, until, upload;
 
 const _password = String.fromEnvironment('DEMO_PASSWORD');
 const _languages = String.fromEnvironment('LANGS', defaultValue: 'en');
@@ -197,7 +197,7 @@ void main() {
       final (_, mine) = await call('GET', 'orders/?state=past', token: await login(buyerEmail)); // one extra sign-in
       final cancelled = ((mine as Map<String, dynamic>)['results'] as List<dynamic>).cast<Map<String, dynamic>>().firstWhere((o) => o['status'] == 'cancelled');
       session = await openApp(tester, language, 'root@example.test');
-      await tap(tester, find.text(tr(T.adminOrders)));
+      await openSection(tester, tr(T.adminOrders));
       await until(tester, find.byType(TextField));
       await tester.enterText(find.byType(TextField).first, cancelled['number'] as String);
       await tester.pump(const Duration(seconds: 1));

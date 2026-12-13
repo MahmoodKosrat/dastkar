@@ -12,7 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
-import 'app_test.dart' show adminAccount, menu, phone, pumpApp, tapText;
+import 'app_test.dart'
+    show adminAccount, menu, openSection, phone, pumpApp, openStaffMenu, tapText;
 import 'fakes.dart';
 import 'flows_test.dart' as flows show fill;
 import 'flows_test.dart' show tapButton;
@@ -141,7 +142,7 @@ Future<List<http.Request>> openCategories(
     user: {...(me ?? superAdmin), 'preferred_language': language},
   );
   await pumpApp(tester, session);
-  await tester.tap(menu(tester, T.categories.text(AppLanguage.fromCode(language))));
+  await openSection(tester, T.categories.text(AppLanguage.fromCode(language)));
   await tester.pumpAndSettle();
   return log;
 }
@@ -252,6 +253,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
       expect(log.last.url.queryParameters['search'], 'pott');
+      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Archived'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'Archived'));
       await tester.pumpAndSettle();
       expect(log.last.url.queryParameters['status'], 'archived');
@@ -297,6 +300,7 @@ void main() {
         user: adminAccount(['manage_users']),
       );
       await pumpApp(tester, session);
+      await openStaffMenu(tester);
       expect(menu(tester, 'Categories'), findsNothing);
 
       final granted = await fakeSession(
@@ -305,6 +309,7 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox());
       await pumpApp(tester, granted);
+      await openStaffMenu(tester);
       expect(menu(tester, 'Categories'), findsOneWidget);
     });
 

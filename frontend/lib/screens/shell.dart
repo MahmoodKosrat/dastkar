@@ -75,6 +75,27 @@ List<AppSection> sectionsFor(Account user) => [
   AppSection.profile => (Icons.person_outline, T.profile),
 };
 
+/// The staff menu: every administrative section under its heading. A new section joins a group here.
+const _staffGroups = <(T, List<AppSection>)>[
+  (T.dashboard, [AppSection.dashboard]),
+  (T.navUsers, [AppSection.users, AppSection.admins]),
+  (T.navArtisans, [AppSection.applications, AppSection.shops]),
+  (T.navMarketplace, [AppSection.categories, AppSection.attributes, AppSection.productsAdmin]),
+  (T.navTransactions, [AppSection.ordersAdmin, AppSection.customAdmin]),
+  (T.navSecurity, [AppSection.audit]),
+  (T.navAccount, [AppSection.profile]),
+];
+
+/// The staff bottom bar holds the first three of these the account may open, then Menu.
+const _staffPrimary = [
+  AppSection.dashboard,
+  AppSection.users,
+  AppSection.ordersAdmin,
+  AppSection.applications,
+  AppSection.categories,
+  AppSection.profile,
+];
+
 class RoleShell extends StatefulWidget {
   const RoleShell({super.key, required this.session});
 
@@ -85,6 +106,7 @@ class RoleShell extends StatefulWidget {
 }
 
 class _RoleShellState extends State<RoleShell> {
+  final _scaffold = GlobalKey<ScaffoldState>();
   AppSection? _selected;
   Map<String, String> _args = const {}; // filters a card or link preselects for the next screen
   int _visit = 0;
@@ -227,14 +249,45 @@ class _RoleShellState extends State<RoleShell> {
     final selected = sections.contains(_selected) ? _selected! : sections.first;
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final title = selected == AppSection.home ? T.brand : _look(selected).$2;
+    final staff = user.isAdmin;
+
+    Widget menu({required ValueChanged<AppSection> onSelected, double? width}) => _unread(
+      (_) => _SideMenu(
+        user: user,
+        sections: sections,
+        selected: selected,
+        width: width ?? (staff ? 248 : 236),
+        onSelected: onSelected,
+        shopUnread: widget.session.messaging.shopUnread,
+        onLogout: () {
+          _scaffold.currentState?.closeDrawer();
+          confirmLogout(context, widget.session);
+        },
+      ),
+    );
 
     final content = Scaffold(
+      key: _scaffold,
+      drawer: staff && !wide
+          ? Drawer(
+              width: 300,
+              backgroundColor: Palette.primaryDark,
+              child: menu(
+                width: 300,
+                onSelected: (section) {
+                  _scaffold.currentState!.closeDrawer();
+                  _go(section);
+                },
+              ),
+            )
+          : null,
       appBar: AppBar(
         automaticallyImplyLeading: false,
         title: Text(context.tr(title)),
         bottom: user.isAdmin ? null : const KilimBand(),
         actions: [
-          if (user.isAdmin)
+          // A narrow bar keeps the room for the title; the menu shows the role too.
+          if (user.isAdmin && MediaQuery.sizeOf(context).width >= 360)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 8),
               child: Tag(
@@ -260,6 +313,8 @@ class _RoleShellState extends State<RoleShell> {
       body: SafeArea(top: false, child: _page(selected, user)),
       bottomNavigationBar: wide
           ? null
+          : staff
+          ? _staffBar(sections, selected)
           : _unread(
               (context) => NavigationBar(
                 selectedIndex: sections.indexOf(selected),
@@ -278,30 +333,42 @@ class _RoleShellState extends State<RoleShell> {
 
     return Row(
       children: [
-        _unread(
-          (_) => _SideMenu(
-            sections: sections,
-            selected: selected,
-            onSelected: _go,
-            shopUnread: widget.session.messaging.shopUnread,
-            onLogout: () => confirmLogout(context, widget.session),
-          ),
-        ),
+        menu(onSelected: _go),
         Expanded(child: content),
+      ],
+    );
+  }
+
+  /// Three everyday sections and Menu; a section that is only in the menu lights Menu.
+  Widget _staffBar(List<AppSection> sections, AppSection selected) {
+    final primary = _staffPrimary.where(sections.contains).take(3).toList();
+    final at = primary.indexOf(selected);
+    return NavigationBar(
+      selectedIndex: at < 0 ? primary.length : at,
+      onDestinationSelected: (i) => i == primary.length ? _scaffold.currentState!.openDrawer() : _go(primary[i]),
+      destinations: [
+        for (final section in primary)
+          NavigationDestination(icon: Icon(_look(section).$1), label: context.tr(_look(section).$2)),
+        NavigationDestination(icon: const Icon(Icons.menu), label: context.tr(T.navMenu)),
       ],
     );
   }
 }
 
+/// The side menu of a wide window, and the staff drawer on a phone.
 class _SideMenu extends StatelessWidget {
   const _SideMenu({
+    required this.user,
     required this.sections,
     required this.selected,
     required this.onSelected,
     required this.shopUnread,
     required this.onLogout,
+    required this.width,
   });
 
+  final Account user;
+  final double width;
   final List<AppSection> sections;
   final AppSection selected;
   final ValueChanged<AppSection> onSelected;
@@ -311,8 +378,9 @@ class _SideMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget item(IconData icon, T label, bool on, VoidCallback onTap, [int unread = 0]) => Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: EdgeInsets.only(bottom: user.isAdmin ? 2 : 6),
       child: ListTile(
+        dense: user.isAdmin,
         selected: on,
         selectedTileColor: Palette.surface,
         selectedColor: Palette.primaryDark,
@@ -325,36 +393,65 @@ class _SideMenu extends StatelessWidget {
       ),
     );
 
+    Widget entry(AppSection section) => item(
+      _look(section).$1,
+      _look(section).$2,
+      section == selected,
+      () => onSelected(section),
+      section == AppSection.studio ? shopUnread : 0,
+    );
+    final styles = Theme.of(context).textTheme;
+
     return Material(
       color: Palette.primaryDark,
       child: SafeArea(
         child: SizedBox(
-          width: 236,
+          width: width,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: ListView(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 20),
-                        child: Text(
-                          context.tr(T.brand),
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(color: Palette.surface),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 4,
+                            children: [
+                              Text(context.tr(T.brand), style: styles.titleLarge?.copyWith(color: Palette.surface)),
+                              if (user.isAdmin) ...[
+                                Text(user.fullName, style: styles.bodyMedium?.copyWith(color: Palette.surface)),
+                                Tag(
+                                  context.tr(user.isSuperAdmin ? T.superAdmin : T.admin),
+                                  tone: user.isSuperAdmin ? Tone.saffron : Tone.teal,
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                      ),
-                      for (final section in sections)
-                        item(
-                          _look(section).$1,
-                          _look(section).$2,
-                          section == selected,
-                          () => onSelected(section),
-                          section == AppSection.studio ? shopUnread : 0,
-                        ),
-                    ],
+                        if (user.isAdmin) ...[
+                          const KilimBand(),
+                          for (final (heading, group) in _staffGroups)
+                            if (group.any(sections.contains)) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                                child: Semantics(
+                                  header: true,
+                                  child: Text(context.tr(heading), style: styles.labelSmall?.copyWith(color: Palette.saffron)),
+                                ),
+                              ),
+                              for (final section in group)
+                                if (sections.contains(section)) entry(section),
+                            ],
+                        ] else
+                          for (final section in sections) entry(section),
+                      ],
+                    ),
                   ),
                 ),
                 item(Icons.logout, T.logOut, false, onLogout),

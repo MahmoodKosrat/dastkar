@@ -73,9 +73,7 @@ class _ShopsAdminViewState extends State<ShopsAdminView> {
           });
         },
       ),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
+      ChipRow(
         children: [
           for (final (code, label) in [
             (null, T.all),
