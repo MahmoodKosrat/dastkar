@@ -29,8 +29,12 @@ from .services import Conflict, fail
 
 ACTIVE = ("confirmed", "preparing", "out_for_delivery", "ready_for_pickup")
 # Confirmed, not finished, and nobody can finish it: the Artisan is suspended or deleted, or lost the role.
-# (A restricted Artisan can still finish; a pending order expires on its own.)
-STUCK = Q(status__in=ACTIVE) & (Q(shop__user__is_active=False) | Q(shop__user__is_artisan=False) | Q(shop__user__is_staff=True))
+# (A restricted Artisan can still finish; a pending order expires on its own.) Or goods are with a Driver who was
+# revoked (`deliveries`, read through the relation): they await a verified return or a written-off attempt.
+_REVOKED_CUSTODY = Order.objects.filter(deliveries__revoked_at__isnull=False, deliveries__closed_at=None).values("pk")
+STUCK = Q(status__in=ACTIVE) & (
+    Q(shop__user__is_active=False) | Q(shop__user__is_artisan=False) | Q(shop__user__is_staff=True) | Q(pk__in=_REVOKED_CUSTODY)
+)
 EXPIRE_AT_MOST = 200  # one administrator request never does unbounded work
 PAYMENT = ("unpaid", "paid", "failed", "voided", "refunded")
 NUMBER = re.compile(r"\s*(?:dk-?)?0*(\d{1,9})\s*", re.I)
@@ -53,17 +57,27 @@ def statistics():
     return c
 
 
+def _with_revoked_driver(order):
+    return any(d.revoked_at and not d.closed_at for d in order.deliveries.all())
+
+
+def _holds_goods(order):
+    return any(d.collected_at and not d.closed_at for d in order.deliveries.all())
+
+
 def _stuck_reason(order):
     owner = order.shop.user
     if order.status not in ACTIVE:
         return ""
+    if _with_revoked_driver(order):
+        return "driver_revoked"
     if not owner.is_active:
         return "account_suspended" if owner.suspended_at else "account_inactive"
     return "role_removed" if not owner.is_artisan or owner.is_staff else ""
 
 
 def order_data(order):
-    prefetch_related_objects([order], "items", "events")
+    prefetch_related_objects([order], "items", "events", "deliveries")
     delivery = order.fulfillment == "delivery"
     why = _stuck_reason(order)
     return {
@@ -77,7 +91,8 @@ def order_data(order):
         "subtotal_iqd": order.subtotal_iqd, "delivery_fee_iqd": order.delivery_fee_iqd, "total_iqd": order.total_iqd,
         "timeline": checkout._timeline(order),
         "stuck": bool(why), "stuck_reason": why,
-        "actions": [] if order.status in Order.TERMINAL else ["cancel"],
+        # Goods with a Driver cannot be cancelled (the database refuses it too).
+        "actions": [] if order.status in Order.TERMINAL or _holds_goods(order) else ["cancel"],
     }  # fmt: skip
 
 
@@ -129,7 +144,7 @@ class AdminOrderListView(AdminOrders):
     def get(self, request):
         checkout.expire_overdue(limit=EXPIRE_AT_MOST)  # until `expire_orders` is scheduled, whoever looks releases some
         q = request.query_params
-        rows = Order.objects.select_related("customer", "shop__user").prefetch_related("items", "events")
+        rows = Order.objects.select_related("customer", "shop__user").prefetch_related("items", "events", "deliveries")
         for name, allowed in (("status", Order.Status.values), ("payment_status", PAYMENT)):
             if q.get(name):
                 if q[name] not in allowed:

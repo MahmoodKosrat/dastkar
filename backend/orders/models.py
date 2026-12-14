@@ -8,6 +8,7 @@ from accounts.models import User
 from artisans.models import BusinessProfile, Product
 
 MAX_ADDRESSES, MAX_LINES, MAX_QUANTITY = 5, 30, 50
+DRIVER_DISCLOSURES = ("v1",)  # versions of the delivery-information notice a placement may record
 
 
 class Address(models.Model):
@@ -72,7 +73,8 @@ class Order(models.Model):
     status = models.CharField(max_length=16, choices=Status.choices, default="pending")
     payment_method = models.CharField(max_length=10)  # cod or simulated
     payment_status = models.CharField(max_length=8, default="unpaid")
-    stock_state = models.CharField(max_length=8, default="held")  # held, released or consumed
+    # held, released, consumed or lost (written off with a Driver: see `deliveries`)
+    stock_state = models.CharField(max_length=8, default="held")
     fulfillment = models.CharField(max_length=8)  # delivery or pickup
     recipient_name = models.CharField(max_length=100, blank=True)
     phone = models.CharField(max_length=16, blank=True)
@@ -87,6 +89,8 @@ class Order(models.Model):
     subtotal_iqd = models.PositiveBigIntegerField()
     delivery_fee_iqd = models.PositiveIntegerField()
     total_iqd = models.PositiveBigIntegerField()
+    # The delivery-information notice shown at placement; blank (and frozen) means no Driver may be given it.
+    driver_disclosure = models.CharField(max_length=8, blank=True, default="", db_default="")
     idempotency_key = models.CharField(max_length=64)
     fingerprint = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -123,8 +127,15 @@ class Order(models.Model):
             models.CheckConstraint(
                 condition=Q(status__in=["pending", "confirmed", "preparing", "out_for_delivery", "ready_for_pickup"], stock_state="held")
                 | Q(status__in=["rejected", "cancelled"], stock_state="released")
+                | Q(status="cancelled", stock_state="lost")
                 | Q(status="delivered", stock_state="consumed"),
                 name="order_status_matches_stock",
+            ),
+            models.CheckConstraint(
+                condition=Q(driver_disclosure="") | Q(fulfillment="delivery"), name="order_disclosure_delivery_only"
+            ),
+            models.CheckConstraint(
+                condition=Q(driver_disclosure__in=["", *DRIVER_DISCLOSURES]), name="order_disclosure_supported"
             ),
             models.CheckConstraint(
                 condition=(
@@ -184,12 +195,19 @@ class OrderEvent(models.Model):
     from_status = models.CharField(max_length=16, blank=True)
     to_status = models.CharField(max_length=16)
     reason = models.CharField(max_length=500, blank=True)
+    # The capacity the actor acted in, for an account that holds several. Blank: inferred from the ids.
+    actor_role = models.CharField(max_length=8, blank=True, default="", db_default="")
     from_payment = models.CharField(max_length=8, blank=True)
     to_payment = models.CharField(max_length=8, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(actor_role__in=["", "customer", "shop", "driver", "admin", "system"]), name="event_actor_role_known"
+            )
+        ]
 
 
 class AbandonedCheckout(models.Model):

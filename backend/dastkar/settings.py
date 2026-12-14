@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "customorders",
     "messaging",
     "notifications",
+    "deliveries",
     "dastkar",
 ]
 

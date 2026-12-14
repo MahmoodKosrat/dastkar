@@ -1,4 +1,8 @@
 \pset footer off
+-- The refusals at the end are expected errors. Keep the rows they name, password hashes included, out of the
+-- output and out of the server log (the second needs a superuser; without one it only reports that it could not).
+\set VERBOSITY terse
+SET log_error_verbosity = terse;
 SELECT check_name, found, expected, CASE WHEN found = expected THEN 'PASS' ELSE 'FAIL' END AS result FROM (
   SELECT 'super admins' AS check_name, count(*) FILTER (WHERE is_superuser) AS found, 1::bigint AS expected FROM accounts_user
   UNION ALL SELECT 'staff holding artisan or driver', count(*), 0 FROM accounts_user WHERE is_staff AND (is_artisan OR is_driver)

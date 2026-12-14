@@ -1244,3 +1244,41 @@ Technically approved by the owner. Presentation only: no backend, API, database,
 The new widget tests cover three Admin permission sets and a 320 x 568 screen at double text size in the three languages.
 
 **Limitations.** The six older emulator tests whose navigation steps were updated (`admin`, `catalog`, `crossrole_i18n`, `custom`, `marketplace` helpers, `orders`) were only analyzed, not run. Some filter chips need a sideways swipe. Menu groups do not collapse. The new Kurdish and Arabic labels need a native speaker's review. No physical device or iOS; the wide side menu was checked in widget tests only. Still inaccurate and not changed: the "Name, email or phone" placeholder on the application, shop and audit searches (phone is not searched) and on the public shop directory (it searches the shop's name, description and biography).
+
+## Phase 11.2: Delivery backend foundation (14 December 2026)
+
+Focused runs only; the full Django and Flutter suites, the live workflows and the emulator were not run. No Flutter file changed. Test databases and temporary media folders throughout.
+
+| Run | Result | Code |
+|---|---|---|
+| `deliveries`, `orders`, `customorders`, `marketplace.test_admin`, `messaging.test_lock_audit`, `accounts.test_artisan_migration` | 362 of 362 | Final |
+| `accounts`, `orders`, `customorders`, `messaging.test_lock_audit`, `messaging.test_concurrency`, `artisans.test_shop` | 500 of 501; the failure was the lock audit (below) | Before the last edits |
+| `e2e/integrity.sql` on a freshly migrated copy of the database backup | 29 of 29; the three Super Admin probes refused | Final migrations |
+| `manage.py check`, `makemigrations --check`, `git diff --check` | Clean | Final |
+
+`accounts` (apart from the migration test), `messaging.test_concurrency` and `artisans.test_shop` passed only on the earlier code. The last edits added a profile guard and a supported-disclosure constraint, showed revoked custody to the Super Admin and updated the lock audit.
+
+**Lock audit.** `test_lock_audit.py` lists every trigger that locks rows. It now declares the offer guard's two shared locks and asserts that the order is locked before the account. The account trigger writes only delivery rows and changes no key column; the attempt guard and the deferred check only read. Django's foreign keys are deferred, so they lock at commit. Deterministic races cover offer and revocation in both orders (with and without the service's locks), acceptance and revocation in both orders, collection before revocation, and availability and role removal in both orders. Revocation before a collection is covered only by the trigger rules. This is not proof that deadlocks cannot occur. Two safeguards were removed on purpose (the guard's account lock, the revocation trigger) and their tests failed.
+
+**Migration rehearsal** on a restored copy of the verified backup, repeated on the final migrations: forward 53 to 55 with every earlier row and column unchanged (new: two columns, three empty tables, and Django's content types and permissions); constraints 264 to 296, triggers 18 to 28, indexes 186 to 199, functions 15 to 24. Reversed: triggers, indexes and functions identical to before; constraints equal apart from how PostgreSQL prints a restored one (the real database already prints the form the reversal leaves). Forward again: identical. Reversal was refused with a driver profile, a disclosed order or a lost order present.
+
+**Real database:** not migrated. A read-only snapshot afterwards matched the one before (53 migrations, table hashes, schema, media).
+
+### Stage 11.2 corrections (14 December 2026)
+
+- **`e2e/integrity.sql` printed row contents** when the database refused the Super Admin probes. It now sets `VERBOSITY terse` and `log_error_verbosity = terse`. On a disposable database with synthetic accounts: the old script printed one row with a hash, the new one none; the 29 check results are identical (29 PASS), planted faults still FAIL, and the three probes are still refused. The server-log setting was checked in a throwaway PostgreSQL container.
+- **Revocation before collection:** with and without the services' locks, a collection waiting behind a revocation is refused, and a restored Driver cannot collect. Fails without the revocation trigger.
+- **`lost` stock:** held, released and consumed orders cannot become `lost`, no order is born `lost`, a written-off order cannot be settled or cancelled back into stock. Fails without the database check. No bypass found.
+- `deliveries` 48 of 48. The revocation trigger had not changed since the earlier account and messaging lock runs, so they were not repeated; nor was the 362-test run.
+
+### Stage 11.2 real-database migration and approval (14 December 2026)
+
+Approved by the owner. `orders` 0006 and `deliveries` 0001 applied to the development database: 53 to 55 migrations.
+
+- **Before:** the earlier backup restored (4 accounts, 11 audit entries, 53 migrations); a fresh verified backup was taken; the plan listed only the two migrations.
+- **Data:** every earlier row unchanged, compared on the columns that existed. Added: two columns with blank defaults, three empty tables, and Django's 12 permissions and 3 content types.
+- **Media:** 6 public and 1 private files, identical names, sizes and contents.
+- **Schema:** constraints 264 to 296, triggers 18 to 28, indexes 186 to 199, functions 15 to 24, the same definitions as the rehearsal (apart from how PostgreSQL prints a restored copy).
+- **Checks:** one Super Admin; no disclosed order, stored actor role, `lost` order or delivery record; `check` and `makemigrations --check` clean; the 29 read-only integrity checks pass. The probes that attempt changes were not run against the real database, and no test was.
+
+**Credential exposure, recorded.** Before its correction, `e2e/integrity.sql`, run on a restored copy of real data, printed the Super Admin's account row, including part of the password hash (PostgreSQL cuts long values). It reached the database container's log and a local work-session record, both outside the repository; no project file or commit holds it. The log from 9 December 16:21 to 11 December 08:36 UTC could not be read, so copies from earlier runs cannot be ruled out. The owner chose to leave the password, the record, the container and the server's logging unchanged. Terse server-wide error logging remains an open follow-up: until then, a constraint failure on a restored copy of real data logs the failing row.

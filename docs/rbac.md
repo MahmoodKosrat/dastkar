@@ -34,7 +34,9 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | Browse the product catalog (*planned*) | yes | yes | yes | yes | yes | yes |
 | Customer features (*planned*) | no | own | own | own | no | no |
 | Artisan features (*planned*) | no | no | own | no | no | no |
-| Driver features (*planned*) | no | no | no | own | no | no |
+| Delivery work profile (availability, work phone) | no | no | no | own | no | no |
+| Private shop pickup point | no | no | own | no | no | no |
+| Delivery work (*planned*, Phase 11.3 and 11.4) | no | no | own shop | own attempt | no | exceptions |
 | List and view ordinary accounts | no | no | no | no | yes | yes |
 | View admin and Super Admin accounts | no | no | no | no | no | yes |
 | Create, edit and delete ordinary accounts | no | no | no | no | `manage_users` | yes |

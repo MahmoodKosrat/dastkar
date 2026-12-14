@@ -307,7 +307,7 @@ Code: `backend/orders/administration.py`, `checkout.record_event`; Flutter `scre
 
 **Privacy.** Never a phone number, street address, pickup address, email, idempotency key or fingerprint.
 
-**Stuck.** Confirmed, preparing, out for delivery or ready, and the Artisan's account is suspended, inactive or deleted, or has lost the role. A restricted Artisan can still finish, and a pending order expires by itself, so neither is stuck.
+**Stuck.** Confirmed, preparing, out for delivery or ready, and the Artisan's account is suspended, inactive or deleted, or has lost the role. A restricted Artisan can still finish, and a pending order expires by itself, so neither is stuck. From Stage 11.2 an order is also stuck when a revoked Driver still holds its goods (`stuck_reason` `driver_revoked`), and `actions` is empty on any unfinished order while a Driver holds them, because cancelling is refused. Nothing can create a delivery yet; the app does not know `driver_revoked` and would show its suspended-Artisan text (Stage 11.5).
 
 **Cancelling.** Reuses `checkout._close`: stock released once, a paid simulated payment refunded, status, payment and timeline updated, and an `order_cancelled` audit entry (`object_type=order`, status, payment status and reason) written in the same transaction. Repeating it, or cancelling an order already cancelled, changes nothing; delivered and rejected orders are `409 invalid_transition`; an overdue pending order is expired instead (`409 order_expired`). No other request changes a status. It locks the order, then the products, never an account or shop, so it cannot cycle with payment, expiry, the shop's steps or the Customer's cancellation; none of the racing ones can run twice.
 
@@ -665,3 +665,45 @@ Public registration is unchanged and only creates Customers. The app's account-t
 ```powershell
 .venv\Scripts\python manage.py test artisans
 ```
+
+## Delivery (Phase 11)
+
+Decisions: [DastKar.md](../DastKar.md#delivery-decisions-approved-14-december-2026). Code: `backend/deliveries/`. **Stage 11.2 (backend foundation) only:** no offer, handover or delivery action exists yet, and the app is unchanged.
+
+**Records.** `DriverProfile` (availability, off by default; consented work phone; a random reference shops will see instead of the user id), `PickupPoint` (one private address per shop) and `Delivery` (one attempt: order, attempt number, Driver, pickup copy, step timestamps, outcome). An attempt has no status column: it is offered until `accepted_at`, then `ready_at`, `collected_at`, and `closed_at` with `outcome`. `Order.driver_disclosure` records the delivery notice shown at placement (nothing records it yet, so no order is eligible). `OrderEvent.actor_role` is the capacity the actor acted in; blank keeps the earlier inference.
+
+**Database rules** (`deliveries` 0001, `orders` 0006):
+
+- One open attempt per order; attempt numbers unique; identity and pickup copy frozen; steps recorded once; closed attempts frozen; no deletion.
+- A new attempt is an offer of a disclosed delivery order that is confirmed or preparing, or whose collected goods came back; never to the Customer or the shop owner.
+- Orders and attempts must agree at commit: no open attempt on a finished order; collected goods mean `out_for_delivery`; `lost` stock only with a written-off attempt. Only the Driver's collection dispatches an offered order.
+- Losing the role or the account (removed, suspended, deactivated, deleted) closes uncollected attempts as `revoked`, marks collected ones `revoked_at` (still open, stock still reserved) and switches availability off. A restored Driver gets nothing back and can be neither offered work nor available while revoked goods are unresolved.
+
+**Locks.** Delivery writes lock the order, then the accounts, then delivery rows. The account trigger writes only the delivery tables, after the user row. Django's foreign keys are checked at commit, so the offer trigger takes its own shared locks on the order and the Driver.
+
+**API.** Errors use the common format.
+
+| Request | Who | Result |
+|---|---|---|
+| `GET driver/profile/` | Driver | `available`, `work_phone`, `consent_version`, `consent_at`, `blocked` (`unresolved_delivery` or null). Writes nothing |
+| `PATCH driver/profile/` `{available?, work_phone?, accept_work_phone?}` | Driver | A new number needs `accept_work_phone` (`consent_required`); availability needs a number (`work_phone: required`); `409 unresolved_delivery`; other fields refused |
+| `GET artisans/pickup-point/` | Artisan with an approved shop | `{"pickup_point": null}` or `city`, `district`, `address`, `directions`, `updated_at` |
+| `PUT artisans/pickup-point/` `{city, district, address, directions?}` | the same | Replaces it; the first three are required |
+
+Guests get `401`; Customers, staff and (for the pickup point) a role without a profile get `403`. No other response includes the pickup point, and it is not written to the audit log or notices.
+
+**Rolling back.** `deliveries` 0001 refuses to reverse while any delivery, driver profile or pickup point exists, or an order is `lost`. `orders` 0006 refuses while an order is `lost` or disclosed, and otherwise discards `actor_role`. Reverse `deliveries` first; if `orders` 0006 then refuses, run `migrate` to restore the delivery tables. Django's permission and content-type rows for the app remain.
+
+**`lost` is not operational.** No path may set it until Stage 11.4 adds its transactional stock handling: the units leave the shop in the same transaction that writes off the attempt and cancels the order.
+
+**Required in Stage 11.3, before any assignment endpoint can be used:**
+
+1. Cancellation (shop, Customer, Super Admin, rejection) closes an uncollected attempt in the same transaction, before stock is released.
+2. The shop's `dispatch` and `complete` are refused, and left out of `actions`, while an attempt is open.
+3. A refusal by these database guards answers with a normal API error (`409` and a code), never `500`.
+4. Checkout and quotation acceptance record the disclosure version and include it in their request fingerprints.
+5. Offer and workload limits are enforced inside the transaction, under the `DriverProfile` lock.
+
+Until then the guards refuse such changes at commit, which is safe but would surface as `500`; no endpoint can create an attempt yet.
+
+**Still to build.** 11.3: offers, acceptance, decline, withdrawal, their limits and notices, and the five items above. 11.4: ready, collection, delivery, failure, return, cash, Super Admin exceptions and their audit actions, the only writer of `lost` (it moves the units itself: the database only ties `lost` to a written-off attempt). 11.5: screens. 11.6: review.

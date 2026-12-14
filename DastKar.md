@@ -118,7 +118,7 @@ The backend row reflects the updated Django choice instead of the Flask wording 
 ### Explicit exclusions from version 1
 
 - Real financial transactions or live payment gateway integration.
-- A delivery-driver system: driver delivery workflows, courier dispatch services, or live GPS driver tracking. (A Driver role exists for permissions only.)
+- A delivery-driver system: driver delivery workflows, courier dispatch services, or live GPS driver tracking. (A Driver role exists for permissions only.) In-house Driver delivery was added to the scope on 14 December 2026 ([delivery decisions](#delivery-decisions-approved-14-december-2026)); courier services and live GPS stay excluded.
 - Document uploads (including PDFs and identity documents).
 - General commercial reselling as an artisan business model.
 - Automatic verification of food hygiene or product safety.
@@ -147,6 +147,8 @@ The preferred account model from the technical discussions is one marketplace ac
 ### Driver
 
 A role that an Admin assigns to an ordinary marketplace account, which keeps its Customer abilities and may also be an Artisan. Public registration cannot grant it, and staff accounts cannot hold it. Version 1 establishes only the role and its backend permission check. What drivers can do with deliveries is not defined; artisans still arrange deliveries.
+
+Phase 11 defines Driver delivery: see the [delivery decisions](#delivery-decisions-approved-14-december-2026) of 14 December 2026.
 
 ### Admin (Administrator)
 
@@ -252,6 +254,8 @@ Potential future integrations include First Iraqi Bank (FIB) and FastPay, subjec
 ### 5.8 Delivery and tracking
 
 Artisans are responsible for arranging delivery rather than a dedicated driver system. They update order status, and customers can view those updates. The Driver role does not change this in version 1.
+
+From Phase 11 the shop may instead offer a delivery to a Driver ([delivery decisions](#delivery-decisions-approved-14-december-2026)).
 
 | Order status code | Display meaning |
 |---|---|
@@ -499,7 +503,7 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 | Messaging | In-app confirmed; WebSockets, polling, read receipts and retention details undecided |
 | Checkout | Standard and custom orders confirmed; final cart/multi-shop, inventory, delivery fee and COD settlement policy undecided |
 | Fulfillment exceptions | Cancellation, rejection after confirmation, failed delivery and dispute policy undecided |
-| Driver role | Role and permission check established; delivery assignment and driver features undecided |
+| Driver role | Delivery decisions approved 14 December 2026; backend foundation in Stage 11.2, assignment, fulfilment and screens not built |
 | Reviews | Delivered-purchase eligibility confirmed; shop aggregation and editing policy undecided |
 | Discovery | Area filtering confirmed; exact area catalog and proximity logic undecided |
 | Business model | Goal is low barriers for creators; no final commission, subscription or promotion model selected |
@@ -539,6 +543,24 @@ Approved by the owner for Phase 8; where they differ from sections 5.5, 5.8 or 1
 - Checkout must check each price, quantity, the delivery fee and the total against what the Customer saw.
 - Unconfirmed cash orders expire after 24 hours, and paid simulated orders 24 hours after payment if unconfirmed; at most 50 pending units of one product per Customer (added with Stage 8.4).
 - Payments are cash on delivery or clearly labelled simulation; no card data. The Driver role stays permissions only.
+
+### Delivery decisions (approved 14 December 2026)
+
+A change of scope approved by the owner after the Stage 11.1 architecture review. It replaces, from Phase 11, the exclusion of a delivery-driver system in section 3, the Driver description in section 4, section 5.8 and "the Driver role stays permissions only" above. Those passages record what was agreed before and what was built up to Phase 10. Reference: [docs/artisans.md](docs/artisans.md#delivery-phase-11).
+
+- **Still excluded:** live GPS, external couriers, route optimisation, Driver wallets, commissions and any financial settlement. Delivery fees and simulated payments are unchanged.
+- **Still available:** Artisan-managed delivery (the default) and Customer pickup, for ordinary and custom orders. Driver delivery is optional.
+- **Role:** assigned and removed by an Admin with `manage_drivers` or the Super Admin. A Driver keeps the Customer and Artisan abilities and never delivers their own order or their own shop's order.
+- **Availability and limits:** off by default, affects new offers only. At most 5 accepted or collected deliveries per Driver; offers are capped separately (5 outstanding per Driver, 1 per shop and Driver, 5 per order in 24 hours; a Driver who declined or gave back an order is not offered it again).
+- **Offers:** the shop owner offers an order that is confirmed or preparing (or whose goods came back); the Super Admin may too. The Driver accepts or declines; offers do not expire.
+- **Handover:** the shop confirms the package is ready, then only the Driver confirms collection, which moves the order to `out_for_delivery`.
+- **Completion:** the Driver confirms the exact cash for cash on delivery. No delivery code, no handover ledger.
+- **While the Driver holds the goods** no cancellation may release stock, the Super Admin's included. A failed delivery keeps the order `out_for_delivery` until the shop confirms the goods are back; then it can be offered again, delivered by the Artisan or cancelled.
+- **Exceptions (Super Admin only, confirmed, with a reason and an audit record):** record a delivery the Driver cannot confirm, with exact cash confirmation where it applies, or write off lost or damaged goods (order cancelled, units leave stock, payment voided or refunded).
+- **Lost eligibility** (role removed, suspended, deactivated, deleted) blocks the Driver at once, closes uncollected attempts and permanently revokes collected ones. A restored Driver never regains them and takes no new work while revoked custody is unresolved. After collection, the Driver may finish even if the shop becomes unavailable.
+- **Privacy:** the Driver sees districts and cash at offer, the pickup address and items after accepting, and the recipient only from collection. The shop sees the Driver's consented work phone from acceptance, the Customer from collection. The pickup address is a private record of its own, never part of the shop profile. Drivers get no access to conversations.
+- **Disclosure:** only orders that recorded the delivery-information notice can be given to a Driver. Older orders and older apps are not eligible.
+- **Notices:** Drivers get their own tab in the notification centre.
 
 ### Messaging decisions (approved 11 December 2026)
 

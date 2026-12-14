@@ -264,7 +264,7 @@ class StaticInventory(TestCase):
              ("catalog/attributes.py", "create_option"), ("catalog/attributes.py", "update_option")},
         )  # fmt: skip
 
-    def test_the_messaging_triggers_take_no_row_locks_and_the_others_are_the_known_two(self):
+    def test_the_messaging_triggers_take_no_row_locks_and_the_others_are_declared(self):
         import re
         from pathlib import Path
 
@@ -279,4 +279,10 @@ class StaticInventory(TestCase):
                 hits = locking_sql.findall(path.read_text(encoding="utf-8"))
                 if hits:
                     others[path.relative_to(root).as_posix()] = len(hits)
-        self.assertEqual(others, {"customorders/migrations/0001_custom_requests.py": 2})  # the image and quotation guards
+        self.assertEqual(others, {
+            "customorders/migrations/0001_custom_requests.py": 2,  # the image and quotation guards
+            "deliveries/migrations/0001_initial.py": 2,  # the delivery offer guard: the order, then the Driver's account
+        })  # fmt: skip
+        guard = (root / "deliveries/migrations/0001_initial.py").read_text(encoding="utf-8")
+        order, account = guard.index("WHERE id = NEW.order_id FOR SHARE"), guard.index("WHERE id = NEW.driver_id FOR SHARE")
+        self.assertLess(order, account)  # an existing order before any account, like every service

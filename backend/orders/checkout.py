@@ -496,7 +496,7 @@ def _timeline(order):
     """What happened, without saying which account did it."""
     return [
         {"at": e.created_at, "from_status": e.from_status, "status": e.to_status, "payment_status": e.to_payment,
-         "reason": e.reason, "by": actor_role(order, e.actor_id)}
+         "reason": e.reason, "by": e.actor_role or actor_role(order, e.actor_id)}
         for e in order.events.all()
     ]  # fmt: skip
 
