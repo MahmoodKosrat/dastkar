@@ -514,7 +514,8 @@ REVIEWED_FIELDS = {"unit_price_iqd", "quantity", "delivery_fee_iqd", "total_iqd"
 def _clean_choice(data, reviewed):
     if not isinstance(data, dict):
         fail("non_field_errors", "invalid", "Send an object.")
-    allowed = ACCEPT_FIELDS | (REVIEWED_FIELDS if reviewed else set())
+    # `driver_disclosure` is not in either set: they are hashed in order, and stored fingerprints must still match.
+    allowed = ACCEPT_FIELDS | (REVIEWED_FIELDS | {"driver_disclosure"} if reviewed else set())
     unknown = set(data) - allowed
     if unknown:
         fail(sorted(unknown)[0], "unknown_field", "This field is not accepted.")
@@ -527,6 +528,11 @@ def _clean_choice(data, reviewed):
     if reviewed:
         for name in sorted(REVIEWED_FIELDS):
             out[name] = _number(data, name, 0, 2**62)
+    if reviewed and "driver_disclosure" in data:
+        if not data["driver_disclosure"]:
+            fail("driver_disclosure", "invalid_choice", "This notice version is not supported.")
+        checkout.check_disclosure(data["driver_disclosure"], fulfillment)
+        out["driver_disclosure"] = data["driver_disclosure"]
     return out
 
 
@@ -585,6 +591,8 @@ def accept_preview(user, pk, quote_id, data):
 
 def _fingerprint(quote_id, choice):
     parts = [quote_id, *(choice[k] for k in sorted(ACCEPT_FIELDS | REVIEWED_FIELDS))]
+    if "driver_disclosure" in choice:
+        parts.append(choice["driver_disclosure"])
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
@@ -637,6 +645,7 @@ def accept_quote(user, pk, quote_id, data):
             status="confirmed" if choice["payment_method"] == "cod" else "pending",
             payment_method=choice["payment_method"], fulfillment=choice["fulfillment"], subtotal_iqd=terms["subtotal"],
             delivery_fee_iqd=terms["fee"], total_iqd=terms["total"], idempotency_key=key, fingerprint=fingerprint,
+            driver_disclosure=choice.get("driver_disclosure", ""),
             **terms["address"], **checkout.pickup_copy(profile, choice["fulfillment"]),
         )  # fmt: skip
         sub = request.subcategory

@@ -30,7 +30,7 @@ from messaging.models import Conversation
 from orders import checkout, fulfillment
 
 from . import serializers
-from .audience import AUDIENCES, CUSTOMER, SHOP, audience_q
+from .audience import AUDIENCES, CUSTOMER, DRIVER, SHOP, audience_q
 
 API = "/api/notifications/"
 
@@ -44,11 +44,14 @@ PRODUCED = {
     ],
     SHOP: [
         "shop_order_placed", "shop_order_paid", "shop_order_expired", "shop_order_cancelled", "shop_order_admin",
+        "shop_order_driver_accepted", "shop_order_driver_declined", "shop_order_driver_released",
+        "shop_order_admin_offer", "shop_order_admin_withdraw",
         "shop_custom_new", "shop_custom_quote_declined", "shop_custom_quote_expired", "shop_custom_withdrawn",
         "shop_custom_expired", "shop_message_new",
         "application_approved", "application_rejected", "application_changes_requested", "specialty_approved",
         "specialty_rejected", "selling_restricted", "selling_restored", "product_removed", "product_restored",
     ],
+    DRIVER: ["delivery_offered", "delivery_withdrawn", "delivery_cancelled"],
 }  # fmt: skip
 KEYS = {"id", "kind", "audience", "created_at", "activity_at", "read", "can_mark_read", "target", "number"}
 
@@ -87,7 +90,7 @@ class CentreCase(ma.ApiCase):
 
 class ClassificationTests(CentreCase):
     def test_every_produced_kind_belongs_to_exactly_one_audience(self):
-        everything = PRODUCED[CUSTOMER] + PRODUCED[SHOP]
+        everything = PRODUCED[CUSTOMER] + PRODUCED[SHOP] + PRODUCED[DRIVER]
         self.assertEqual(len(everything), len(set(everything)))
         for n, kind in enumerate(everything):
             fields = {"target_type": CONVERSATION, "target_id": 1000 + n} if kind in MESSAGE_KINDS else {}
@@ -108,7 +111,7 @@ class ClassificationTests(CentreCase):
             if found:
                 sites[name] = found
         self.assertEqual(sites, {
-            "orders/checkout.py": 1, "customorders/services.py": 1, "messaging/services.py": 1,
+            "orders/checkout.py": 1, "customorders/services.py": 1, "messaging/services.py": 1, "deliveries/services.py": 1,
             "artisans/products.py": 2, "artisans/services.py": 5,  # the helper's create and its four callers
         })  # fmt: skip
         self.assertLessEqual(set(checkout.CUSTOMER_KIND.values()), set(PRODUCED[CUSTOMER]))
@@ -493,7 +496,7 @@ class CountTests(CentreCase):
             user = User.objects.get(pk=user.pk)
             centre = self.summary(user)
             messages = self.ok(self.api("get", "/api/messages/summary/", user))
-            for side in AUDIENCES:
+            for side in (CUSTOMER, SHOP):  # messaging has no Driver side
                 inbox = self.api("get", f"/api/messages/conversations/?audience={side}", user)
                 unread = sum(r["unread"] for r in inbox.json()["results"]) if inbox.status_code == 200 else 0
                 listed = sum(1 for r in self.rows(user, side, "&limit=50") if r["kind"] in MESSAGE_KINDS and not r["read"])

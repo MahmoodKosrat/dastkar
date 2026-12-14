@@ -14,6 +14,18 @@ MESSAGE_PREFIXES = ("message_", "shop_message_")
 CONVERSATION = "conversation"  # `target_type` of a message notice; `target_id` is the conversation's id
 
 
+# Delivery notices (Phase 11). `delivery_*` are the Driver's own: a third audience, in no legacy scope. The shop's
+# are `shop_order_driver_*`, ordinary shop order notices.
+DELIVERY = "delivery"  # `target_type` of a Driver's notice; `target_id` is the attempt's id
+DELIVERY_OFFERED, DELIVERY_WITHDRAWN, DELIVERY_CANCELLED = "delivery_offered", "delivery_withdrawn", "delivery_cancelled"
+DRIVER_KINDS = (DELIVERY_OFFERED, DELIVERY_WITHDRAWN, DELIVERY_CANCELLED)
+
+
+def driver_q():
+    """Every kind that belongs to the Driver audience."""
+    return Q(kind__startswith="delivery_")
+
+
 def message_q():
     """Every kind owned by messaging."""
     q = Q()

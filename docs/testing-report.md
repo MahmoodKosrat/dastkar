@@ -1282,3 +1282,42 @@ Approved by the owner. `orders` 0006 and `deliveries` 0001 applied to the develo
 - **Checks:** one Super Admin; no disclosed order, stored actor role, `lost` order or delivery record; `check` and `makemigrations --check` clean; the 29 read-only integrity checks pass. The probes that attempt changes were not run against the real database, and no test was.
 
 **Credential exposure, recorded.** Before its correction, `e2e/integrity.sql`, run on a restored copy of real data, printed the Super Admin's account row, including part of the password hash (PostgreSQL cuts long values). It reached the database container's log and a local work-session record, both outside the repository; no project file or commit holds it. The log from 9 December 16:21 to 11 December 08:36 UTC could not be read, so copies from earlier runs cannot be ruled out. The owner chose to leave the password, the record, the container and the server's logging unchanged. Terse server-wide error logging remains an open follow-up: until then, a constraint failure on a restored copy of real data logs the failing row.
+
+## Phase 11.3: Driver assignment and notifications (14 December 2026)
+
+Focused runs on disposable test databases with synthetic accounts and temporary media. The full Django and Flutter suites, live workflows and the emulator were not run; no Flutter file changed. No migration at that point; the [corrections](#stage-113-corrections-14-december-2026) added `accounts` 0011.
+
+| Run | Result |
+|---|---|
+| `deliveries`, `orders`, `customorders`, `notifications`, `messaging` (lock audit, notices, API), `artisans.tests`, `marketplace.test_admin`, `dastkar.tests` | 606 of 607; the failure was the lock audit's list of order-locking services, not yet naming the three new ones |
+| `messaging.test_lock_audit` and `deliveries.test_integration`, after declaring them and adding a lock-order test | 28 of 28 |
+| `messaging.test_concurrency` and `deliveries.test_assignment_races`, after adding the commit-time refusal test | 47 of 47 |
+| `manage.py check`, `makemigrations --check`, `git diff --check` | Clean |
+
+`deliveries` now holds 104 tests, 56 of them new: 21 assignment and Driver actions, 17 races and commit-time refusal, 12 order integration and disclosure, 6 notices. Production code did not change after the first run started.
+
+**Races** (the second transaction is seen waiting on a lock): two offers for one order; two orders of a shop for one Driver; the fifth outstanding offer; two acceptances at four deliveries; acceptance against withdrawal and against cancellation; offer against cancellation; offer, acceptance and cancellation against revocation. Both orders except the two limit races.
+
+**Safeguards removed on purpose, each caught:** without the Driver's account lock in cancellation, cancellation and revocation deadlock; without the profile lock, the offer races do not serialise; without closing attempts on cancellation, nine tests fail. This is not proof that no other deadlock exists.
+
+**Existing tests changed:** the notice inventory lists the six new kinds and the new producer; the lock audit names the three new order locks; the messaging invariant walk stays on its two audiences.
+
+**Real database:** untouched; rows, schema and media match the state after the Stage 11.2 migration.
+
+### Stage 11.3 corrections (14 December 2026)
+
+Super Admin offers and withdrawals are audited and told to the shop; a Driver cannot clear the work phone while holding accepted or collected work. One migration, `accounts` 0011 (the two audit actions): it changes no table (`sqlmigrate` is a no-op) and was not applied to the real database.
+
+| Run | Result |
+|---|---|
+| `deliveries.test_corrections`, `test_api`, `test_assignment`, `test_assignment_races`, `notifications.tests.ClassificationTests`, `marketplace.test_security`, `accounts.test_artisan_migration` | 91 of 91 |
+| `manage.py check`, `makemigrations --check`, `git diff --check` | Clean |
+
+Six of the ten new tests failed before the change and drove it; four confirm existing behaviour (consent renewal, clearing after a release, clearing before an acceptance, closed, vacation and restricted shops). Together they cover the audit entry and shop notice, repeats and refusals writing nothing, a failed audit or notice rolling back the change, acceptance against clearing the phone in both orders, and offers and acceptance for closed, vacation and restricted shops (no change was needed there). `notifications.tests` and `deliveries.test_concurrency.ProfileRaceTests` then passed too, 39 of 39. The regression suites were not repeated.
+
+### Stage 11.3 real-database migration and approval (14 December 2026)
+
+Approved by the owner. `accounts` 0011 applied to the development database: 55 to 56 migrations.
+
+- **Before:** a fresh verified backup (`dastkar-20261214-165907.dump`, 4 accounts, 11 audit entries, 55 migrations), kept outside the repository with the earlier ones; the plan listed only this migration, whose SQL is empty.
+- **After:** one row added to `django_migrations` and no other row changed; constraints (296), triggers (28), indexes (199) and functions (24) identical; 6 public and 1 private media files identical; one Super Admin; no delivery record, profile or pickup point; `check` and `makemigrations --check` clean. No test ran against the real database.

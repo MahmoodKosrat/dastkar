@@ -15,7 +15,7 @@ from accounts.views import Pagination
 from artisans.shop import my_profile
 
 from . import checkout, fulfillment, services
-from .models import MAX_LINES, MAX_QUANTITY, Address, CartItem, Order
+from .models import DRIVER_DISCLOSURES, MAX_LINES, MAX_QUANTITY, Address, CartItem, Order
 
 
 class AddressSerializer(StrictSerializer):
@@ -130,6 +130,8 @@ class _ExpectedLine(StrictSerializer):
 class _Place(_Choice):
     """The choice plus what the Customer reviewed."""
 
+    # Sent only by an app that showed the delivery notice; without it no Driver may be given the order.
+    driver_disclosure = serializers.ChoiceField(choices=DRIVER_DISCLOSURES, required=False)
     items = _ExpectedLine(many=True, allow_empty=False, max_length=MAX_LINES)
     delivery_fee_iqd = serializers.IntegerField(min_value=0)
     total_iqd = serializers.IntegerField(min_value=0)
@@ -229,7 +231,7 @@ class ShopOrders(APIView):
 class ShopOrderListView(ShopOrders):
     def get(self, request):
         profile = self.shop(request)
-        rows = Order.objects.filter(shop=profile).select_related("customer", "shop").prefetch_related("items", "events")
+        rows = Order.objects.filter(shop=profile).select_related("customer", "shop").prefetch_related("items", "events", "deliveries")
         for name, allowed in (("state", STATES), ("status", Order.Status.values)):
             value = request.query_params.get(name, "")
             if value:

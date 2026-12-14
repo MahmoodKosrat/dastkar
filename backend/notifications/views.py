@@ -47,7 +47,7 @@ def _only(given, allowed):
 
 def _audience(value):
     if not isinstance(value, str) or value not in AUDIENCES:
-        fail("audience", "invalid", "Use customer or shop.")
+        fail("audience", "invalid", "Use customer, shop or driver.")
     return value
 
 

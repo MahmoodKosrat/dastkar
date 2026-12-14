@@ -26,10 +26,25 @@ NEEDS_REASON = ("reject", "cancel")
 CONTACT_VISIBLE = ("confirmed", "preparing", "out_for_delivery", "ready_for_pickup", "delivered")
 
 
+def open_attempt(order):
+    """The Driver delivery now offered or under way, or None (`deliveries`, read through the relation)."""
+    return next((d for d in order.deliveries.all() if d.closed_at is None), None)
+
+
 def allowed_actions(order, unrestricted):
     """Closing the shop or going on vacation stops new checkouts, not the fulfilment of orders already
     placed. A restricted shop confirms nothing, but may still reject, and finish or cancel what it
-    had confirmed."""
+    had confirmed. While an order is offered to a Driver only the Driver dispatches and completes it, and once
+    they hold the goods nobody here cancels it."""
+    actions = _steps(order, unrestricted)
+    attempt = open_attempt(order) if actions else None
+    if attempt is None:
+        return actions
+    theirs = ("dispatch", "complete", "cancel") if attempt.collected_at else ("dispatch", "complete")
+    return [a for a in actions if a not in theirs]
+
+
+def _steps(order, unrestricted):
     status = order.status
     if status == "pending":
         if checkout._overdue(order):
@@ -66,6 +81,11 @@ def _apply(user, order, action, target, reason):
         checkout._share(BusinessProfile, [order.shop_id])
         unrestricted = not BusinessProfile.objects.values_list("restricted_at", flat=True).get(pk=order.shop_id)  # after the locks
     if action not in allowed_actions(order, unrestricted):
+        attempt = open_attempt(order)
+        if attempt and action in ("dispatch", "complete"):
+            raise Conflict("A Driver has this delivery.", code="driver_assigned")
+        if attempt and attempt.collected_at and action == "cancel":
+            raise Conflict("A Driver holds these goods.", code="goods_with_driver")
         if action == "confirm" and order.status == "pending":
             if not unrestricted:
                 raise Conflict("Selling is restricted for this shop.", code="selling_restricted")
@@ -92,7 +112,7 @@ def _apply(user, order, action, target, reason):
 def order_data(order, unrestricted):
     """For the shop that received the order: never the account's email or phone. Before
     confirmation, and after a rejection or cancellation, only a name and the delivery area."""
-    prefetch_related_objects([order], "items", "events")
+    prefetch_related_objects([order], "items", "events", "deliveries")
     delivery = order.fulfillment == "delivery"
     return {
         "id": order.pk, "number": order.number, "status": order.status, "payment_method": order.payment_method,

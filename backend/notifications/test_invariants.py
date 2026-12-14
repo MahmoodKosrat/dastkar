@@ -206,7 +206,7 @@ class RandomWalkTests(ApiCase):
         cache.clear()
         messages = lambda: list(Notification.objects.filter(kind__in=MESSAGE_KINDS).order_by("pk").values_list("pk", "read_at"))  # noqa: E731
         before = messages()
-        side = rng.choice(audience.AUDIENCES)
+        side = rng.choice((audience.CUSTOMER, audience.SHOP))  # messaging has no Driver side
         if rng.random() < 0.5:
             self.assertEqual(self.api("post", "/api/notifications/read/", who, {"audience": side}).status_code, 200)
             self.assertFalse(audience.markable(who, side).exists())
@@ -245,7 +245,7 @@ class RandomWalkTests(ApiCase):
         """What each account is told: the centre, the messaging badge and the inbox agree, per audience."""
         for who in map(self.now, self.customers + self.owners):
             figures = audience.unread_counts(who)
-            for side in audience.AUDIENCES:
+            for side in (audience.CUSTOMER, audience.SHOP):
                 badge = access.unread_count(who, side)
                 page, _ = reading.inbox(who, side, None, 50)
                 listed = sum(row.unread_count > 0 for row in page)

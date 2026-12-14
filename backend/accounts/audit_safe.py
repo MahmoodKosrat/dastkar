@@ -15,6 +15,7 @@ KNOWN = {
     "is_driver", "is_staff", "is_superuser", "permissions", "credentials_reset", "archived", "display_order",
     "icon", "slug", "key", "type", "unit", "min_value", "max_value", "max_length", "is_required", "scope", "option",
     "order", "specialties", "subcategory", "restricted", "reason", "payment_status",
+    "attempt", "driver",  # a delivery offer or withdrawal: numbers only
 }  # fmt: skip
 KNOWN_PATTERN = re.compile(r"^(name|label|help|description)_(en|ckb|ar)$")
 PATH_LIKE = re.compile(r"(^\.\.)|(^[/\\~])|(^[A-Za-z]:[/\\])|([/\\]\.\.)|(private_media|\.(jpe?g|png|webp|gif)\b)", re.I)

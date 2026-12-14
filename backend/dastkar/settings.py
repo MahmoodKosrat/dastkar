@@ -92,6 +92,8 @@ REST_FRAMEWORK = {
         "messages_send": "30/min",  # every message, also a conversation's first; per account
         "messages_create": "10/hour",  # new conversations; per account
         "messages_read": "120/min",  # reads, polling, acknowledgements, close, reopen, recovery; per account
+        "driver_directory": "30/hour",  # searching for a Driver; per account
+        "driver_offers": "20/hour",  # offering a delivery; per account
         "notifications": "120/min",  # the notification centre: lists, counts and marking read; per account
     },
     # 0 ignores X-Forwarded-For, which clients can forge. Behind reverse proxies,

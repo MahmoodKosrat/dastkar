@@ -26,11 +26,12 @@ from rest_framework.exceptions import ErrorDetail, PermissionDenied, ValidationE
 from accounts.models import User
 from artisans.eligibility import publishing_eligibility
 from artisans.models import BusinessProfile, Notification, Product
+from artisans.notices import DELIVERY, DELIVERY_CANCELLED
 from artisans.products import public_products
 from artisans.shop import can_accept_orders
 from catalog.models import Category, Subcategory
 
-from .models import MAX_QUANTITY, AbandonedCheckout, Address, Cart, CartItem, Order, OrderEvent, OrderItem
+from .models import DRIVER_DISCLOSURES, MAX_QUANTITY, AbandonedCheckout, Address, Cart, CartItem, Order, OrderEvent, OrderItem
 from .services import Conflict, _locked_cart, fail, line_issues, offers_pickup
 
 MAX_ACTIVE, MAX_UNPAID_SIMULATED = 10, 3
@@ -96,10 +97,11 @@ def actor_role(order, actor_id):
     return "shop" if actor_id == order.shop.user_id else "admin"
 
 
-def record_event(order, actor, from_status, to_status, reason="", from_payment="", to_payment=""):
+def record_event(order, actor, from_status, to_status, reason="", from_payment="", to_payment="", also=()):
     """The only way an order's timeline grows. The notices come from the event, in its transaction:
     a rollback removes them and a repeated request, which makes no event, makes none. They hold the
-    order number only (kinds `order_*` are for the Customer, `shop_order_*` for the shop's owner)."""
+    order number only (kinds `order_*` are for the Customer, `shop_order_*` for the shop's owner).
+    `also` adds notices with their own target: (user id, kind, target type, target id)."""
     event = OrderEvent.objects.create(
         order=order, actor=actor, from_status=from_status, to_status=to_status, reason=reason,
         from_payment=from_payment, to_payment=to_payment,
@@ -120,8 +122,8 @@ def record_event(order, actor, from_status, to_status, reason="", from_payment="
         notes = [(customer, CUSTOMER_KIND[to_status])]
     if to_payment == "refunded":
         notes.append((customer, "order_refunded"))
-    for user_id, kind in notes:
-        Notification.objects.create(user_id=user_id, kind=kind, message=order.number, target_type="order", target_id=order.pk)
+    for user_id, kind, target_type, target_id in [*((u, k, "order", order.pk) for u, k in notes), *also]:
+        Notification.objects.create(user_id=user_id, kind=kind, message=order.number, target_type=target_type, target_id=target_id)
     return event
 
 
@@ -146,14 +148,36 @@ def _overdue(order):
     return due is not None and timezone.now() >= due
 
 
+def _close_attempts(order):
+    """Inside the order's lock: an offer or an accepted delivery ends with the order. Goods a Driver holds cannot be
+    cancelled. The Driver's account is locked before the attempt, as in every delivery write, and the attempt is read
+    again after it, since a revocation may have closed it."""
+    open_ = list(order.deliveries.filter(closed_at=None).values_list("driver_id", "collected_at"))
+    if not open_:
+        return []
+    if any(collected for _, collected in open_):
+        raise Conflict("A Driver holds these goods.", code="goods_with_driver")
+    _share(User, {driver for driver, _ in open_})
+    attempts = list(order.deliveries.select_for_update(of=("self",)).filter(closed_at=None))
+    for attempt in attempts:
+        attempt.closed_at, attempt.outcome = timezone.now(), "order_cancelled"
+        attempt.save(update_fields=["closed_at", "outcome"])
+    return attempts
+
+
 def _close(order, actor, reason, status="cancelled"):
-    """Cancels or rejects a locked order: stock released, payment voided or refunded, recorded."""
+    """Cancels or rejects a locked order: delivery offers closed, stock released, payment voided or refunded,
+    recorded."""
+    attempts = _close_attempts(order)  # before any product is locked
     release_stock(order)
     before, was = order.payment_status, order.status
     order.status = status
     order.payment_status = "refunded" if before == "paid" else "voided"
     order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
-    record_event(order, actor, was, status, reason, before, order.payment_status)
+    record_event(
+        order, actor, was, status, reason, before, order.payment_status,
+        also=[(a.driver_id, DELIVERY_CANCELLED, DELIVERY, a.pk) for a in attempts],
+    )  # fmt: skip
 
 
 def _expire(order):
@@ -378,6 +402,16 @@ def pickup_copy(profile, fulfillment):
     }  # fmt: skip
 
 
+def check_disclosure(version, fulfillment):
+    """The delivery-information notice the app says it showed: a supported version, on a delivery order only."""
+    if not version:
+        return
+    if version not in DRIVER_DISCLOSURES:
+        fail("driver_disclosure", "invalid_choice", "This notice version is not supported.")
+    if fulfillment != "delivery":
+        fail("driver_disclosure", "not_allowed", "Pickup shares nothing with a Driver.")
+
+
 def check_limits(user, payment_method):
     """The caps on one Customer's orders in progress, ordinary and custom together. The caller holds the
     Customer's cart lock, the one serialisation point, so two placements cannot pass a cap together."""
@@ -410,6 +444,8 @@ def preview(user, fulfillment, address=None, payment_method="cod"):
 def _fingerprint(data):
     items = sorted((i["product"], i["quantity"], i["unit_price_iqd"]) for i in data["items"])
     parts = [data["fulfillment"], data["address"], data["payment_method"], items, data["delivery_fee_iqd"], data["total_iqd"]]
+    if data.get("driver_disclosure"):  # only when sent, so earlier orders and older apps keep their fingerprints
+        parts.append(data["driver_disclosure"])
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
@@ -431,6 +467,8 @@ def _check_reviewed(data, quote):
 def place(user, key, data):
     """Returns (order, created). The same key with the same payload returns the first order."""
     _check_key(key)
+    disclosure = data.get("driver_disclosure", "")
+    check_disclosure(disclosure, data["fulfillment"])
     fingerprint = _fingerprint(data)
     cart = _locked_cart(user)  # serialises this account's checkouts, so the lookup below is safe
     first = Order.objects.filter(customer=user, idempotency_key=key).first()
@@ -457,6 +495,7 @@ def place(user, key, data):
         customer=user, shop=profile, shop_name=profile.business_name, shop_phone=profile.public_phone,
         payment_method=data["payment_method"], fulfillment=data["fulfillment"], subtotal_iqd=quote["subtotal"],
         delivery_fee_iqd=quote["fee"], total_iqd=quote["total"], idempotency_key=key, fingerprint=fingerprint,
+        driver_disclosure=disclosure,
         **quote["address"], **pickup_copy(profile, data["fulfillment"]),
     )  # fmt: skip
     for product, quantity in quote["lines"]:

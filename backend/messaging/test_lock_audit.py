@@ -217,7 +217,9 @@ class StaticInventory(TestCase):
         self.assertEqual(
             found,
             {("orders/checkout.py", "_settle"), ("orders/checkout.py", "expire_overdue"), ("orders/checkout.py", "_mine"),
-             ("orders/fulfillment.py", "act"), ("orders/administration.py", "cancel")},
+             ("orders/fulfillment.py", "act"), ("orders/administration.py", "cancel"),
+             # Delivery (Phase 11): each takes the order before any account, shop or profile.
+             ("deliveries/assignment.py", "offer"), ("deliveries/assignment.py", "withdraw"), ("deliveries/driver.py", "act")},
         )  # fmt: skip
 
     def test_expire_overdue_is_never_called_inside_a_transaction(self):

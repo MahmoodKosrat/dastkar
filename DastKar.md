@@ -503,7 +503,7 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 | Messaging | In-app confirmed; WebSockets, polling, read receipts and retention details undecided |
 | Checkout | Standard and custom orders confirmed; final cart/multi-shop, inventory, delivery fee and COD settlement policy undecided |
 | Fulfillment exceptions | Cancellation, rejection after confirmation, failed delivery and dispute policy undecided |
-| Driver role | Delivery decisions approved 14 December 2026; backend foundation in Stage 11.2, assignment, fulfilment and screens not built |
+| Driver role | Delivery decisions approved 14 December 2026; backend foundation (11.2) done, offers and assignment (11.3) done, fulfilment and screens not built |
 | Reviews | Delivered-purchase eligibility confirmed; shop aggregation and editing policy undecided |
 | Discovery | Area filtering confirmed; exact area catalog and proximity logic undecided |
 | Business model | Goal is low barriers for creators; no final commission, subscription or promotion model selected |
@@ -561,6 +561,7 @@ A change of scope approved by the owner after the Stage 11.1 architecture review
 - **Privacy:** the Driver sees districts and cash at offer, the pickup address and items after accepting, and the recipient only from collection. The shop sees the Driver's consented work phone from acceptance, the Customer from collection. The pickup address is a private record of its own, never part of the shop profile. Drivers get no access to conversations.
 - **Disclosure:** only orders that recorded the delivery-information notice can be given to a Driver. Older orders and older apps are not eligible.
 - **Notices:** Drivers get their own tab in the notification centre.
+- **Added with Stage 11.3:** a Driver with five deliveries is left out of the directory; accepting needs a work phone and an active Artisan (a closed, away or restricted shop still hands over confirmed orders); the Driver notice count appears only for Drivers; the Super Admin's offers and withdrawals are audited and told to the shop; a work phone cannot be cleared while a delivery is held.
 
 ### Messaging decisions (approved 11 December 2026)
 
