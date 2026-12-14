@@ -7,7 +7,7 @@ from django.core.cache import cache
 from django.db import OperationalError, connection, transaction
 from django.test import TransactionTestCase
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import RefreshToken
+from accounts.tokens import RefreshToken
 
 from .models import User
 from .test_api import LOGIN, REFRESH, ApiTestCase
@@ -55,7 +55,7 @@ class SimultaneousRefreshTests(TransactionTestCase):
         codes, start = [], threading.Barrier(2)
         with transaction.atomic():
             # What suspending an account does: lock the row, then change it.
-            locked = User.objects.select_for_update().get(pk=user.pk)
+            locked = User.objects.select_for_update(no_key=True).get(pk=user.pk)
             thread = self.refresh_in_thread(token, codes, start)
             start.wait()
             thread.join(timeout=0.5)

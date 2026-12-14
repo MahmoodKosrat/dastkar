@@ -8,7 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, connection, transaction
 from django.test import TransactionTestCase, override_settings
 from PIL import Image
-from rest_framework_simplejwt.tokens import AccessToken
+from accounts.tokens import AccessToken
 
 from accounts.models import AuditLog, User
 from accounts.test_api import ApiTestCase

@@ -16,6 +16,8 @@ ORDERS = frozenset((
     "shop_order_placed", "shop_order_paid", "shop_order_expired", "shop_order_cancelled", "shop_order_admin",
     "shop_order_driver_accepted", "shop_order_driver_declined", "shop_order_driver_released",
     "shop_order_admin_offer", "shop_order_admin_withdraw",
+    "order_delivery_failed", "order_delivery_returned", "order_delivery_interrupted", "shop_order_collected", "shop_order_delivered",
+    "shop_order_delivery_failed", "shop_order_driver_revoked", "shop_order_admin_return",
 ))  # fmt: skip
 REQUESTS = frozenset((
     "custom_quoted", "custom_quote_revised", "custom_quote_withdrawn", "custom_quote_expired", "custom_declined",

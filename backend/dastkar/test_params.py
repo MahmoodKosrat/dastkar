@@ -4,7 +4,7 @@ a `400`, never a server error, and ordinary values filter as before. The messagi
 
 from django.core.cache import cache
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import AccessToken
+from accounts.tokens import AccessToken
 
 from accounts.test_rbac import account
 from catalog.models import AttributeDefinition, AttributeOption, Category

@@ -30,9 +30,9 @@ def row_locks(queries):
     for sql in (q["sql"] for q in queries):
         if sql.startswith("INSERT INTO") and '"messaging_conversation"' in sql:
             step = CONVERSATION
-        elif " FOR SHARE" in sql or " FOR UPDATE" in sql:
+        elif " FOR SHARE" in sql or " FOR UPDATE" in sql or " FOR NO KEY UPDATE" in sql:
             table = LOCK.search(sql)
-            step = (table.group(1), "S" if " FOR SHARE" in sql else "X")
+            step = (table.group(1), "S" if " FOR SHARE" in sql else "N" if " FOR NO KEY UPDATE" in sql else "X")
             assert " JOIN " not in sql or " OF " in sql, f"a lock through a join: {sql[:200]}"
         else:
             continue
@@ -219,7 +219,8 @@ class StaticInventory(TestCase):
             {("orders/checkout.py", "_settle"), ("orders/checkout.py", "expire_overdue"), ("orders/checkout.py", "_mine"),
              ("orders/fulfillment.py", "act"), ("orders/administration.py", "cancel"),
              # Delivery (Phase 11): each takes the order before any account, shop or profile.
-             ("deliveries/assignment.py", "offer"), ("deliveries/assignment.py", "withdraw"), ("deliveries/driver.py", "act")},
+             ("deliveries/assignment.py", "offer"), ("deliveries/assignment.py", "withdraw"), ("deliveries/driver.py", "act"),
+             ("deliveries/custody.py", "_locked")},
         )  # fmt: skip
 
     def test_expire_overdue_is_never_called_inside_a_transaction(self):

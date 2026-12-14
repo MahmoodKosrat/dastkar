@@ -88,8 +88,11 @@ def change_account(actor, pk, action, changes, permissions=None):
     `changes` maps model fields, or "status", to new values. `permissions`, if
     given, replaces all of the account's grants.
     """
-    # Lock first, so the rank check and the logged old values cannot go stale.
-    target = get_object_or_404(User.objects.select_for_update(), pk=pk)
+    # Lock first, so the rank check and the logged old values cannot go stale. NO KEY UPDATE: it still makes other
+    # changes and every FOR SHARE reader wait, but not the foreign-key check of another change's notice to this
+    # account, which deadlocked two Drivers carrying each other's parcels. (Changing the email or phone, which are
+    # unique, locks the row fully again.)
+    target = get_object_or_404(User.objects.select_for_update(no_key=True), pk=pk)
     _check_rank(actor, target)
     if target.deleted_at:
         raise serializers.ValidationError(

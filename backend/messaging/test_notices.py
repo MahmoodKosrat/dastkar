@@ -4,7 +4,7 @@ five legacy notification scopes, their counters and their bulk mark-read are exa
 from unittest import mock
 
 from django.db import IntegrityError, transaction
-from rest_framework_simplejwt.tokens import AccessToken
+from accounts.tokens import AccessToken
 
 from artisans.models import Notification
 from artisans.notices import CONVERSATION, MESSAGE_KINDS

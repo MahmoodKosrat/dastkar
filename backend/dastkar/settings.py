@@ -74,7 +74,7 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication"
+        "accounts.authentication.VersionedJWTAuthentication"
     ],
     # Private by default; public views opt out explicitly.
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
@@ -110,6 +110,8 @@ SIMPLE_JWT = {
     "UPDATE_LAST_LOGIN": True,
     # Changing a password rejects access tokens issued before the change.
     "CHECK_REVOKE_TOKEN": True,
+    # Tokens also carry the account's authentication version (`accounts/tokens.py`).
+    "AUTH_TOKEN_CLASSES": ("accounts.tokens.AccessToken",),
 }
 
 # Browsers hide most response headers; the app reads this one after a 429.

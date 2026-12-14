@@ -163,7 +163,9 @@ class OfferTests(AssignCase):
         self.assertEqual(r.status_code, 201, r.content)
         body = r.json()
         self.assertEqual(
-            set(body), {"attempt", "state", "outcome", "driver", "offered_at", "accepted_at", "closed_at", "actions"}
+            set(body),
+            {"attempt", "state", "outcome", "driver", "offered_at", "accepted_at", "ready_at", "collected_at", "closed_at",
+             "failures", "actions"},
         )
         self.assertEqual((body["attempt"], body["state"], body["driver"], body["actions"]),
                          (1, "offered", {"name": self.driver.full_name}, ["withdraw"]))  # fmt: skip
@@ -333,7 +335,7 @@ class DriverActionTests(AssignCase):
         self.assertEqual(self.see(second).status_code, 404)
         for action in ("accept", "decline", "release"):
             self.assertEqual(self.do(second, action).status_code, 404, action)
-        self.assertEqual(self.do(first, "collect").status_code, 404)
+        self.assertEqual(self.do(first, "teleport").status_code, 404)
 
     def test_repeats_change_nothing_and_conflicts_are_refused(self):
         _, attempt = self.offered()

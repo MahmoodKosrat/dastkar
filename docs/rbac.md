@@ -38,7 +38,10 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | Private shop pickup point | no | no | own | no | no | no |
 | Offer or withdraw a delivery | no | no | own shop | no | no | any order |
 | Accept, decline, release a delivery | no | no | no | own attempt | no | no |
-| Collection and delivery (*planned*, Phase 11.4) | no | no | own shop | own attempt | no | exceptions |
+| Confirm a package ready | no | no | own shop | no | no | no |
+| Collect, deliver, report a failure | no | no | no | own attempt | no | no |
+| Confirm returned goods | no | no | own shop | no | no | shop unavailable |
+| Record a delivery, write off goods | no | no | no | no | no | yes |
 | List and view ordinary accounts | no | no | no | no | yes | yes |
 | View admin and Super Admin accounts | no | no | no | no | no | yes |
 | Create, edit and delete ordinary accounts | no | no | no | no | `manage_users` | yes |

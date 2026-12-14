@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed
-from rest_framework_simplejwt.exceptions import TokenBackendError
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenBackendError
 from rest_framework_simplejwt.serializers import (
     PasswordField,
     TokenObtainPairSerializer,
@@ -19,6 +19,7 @@ from rest_framework_simplejwt.state import token_backend
 from . import services
 from .audit_safe import safe_changes
 from .models import ADMIN_PERMISSIONS, AuditLog, User
+from .tokens import RefreshToken, current
 
 # Bounds the work one request can ask of the password hasher and validators.
 PASSWORD_MAX_LENGTH = 128
@@ -257,12 +258,30 @@ class AuditLogSerializer(serializers.ModelSerializer):
 
 
 class LoginSerializer(TokenObtainPairSerializer):
+    token_class = RefreshToken
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # The library trims passwords; registration does not.
         self.fields["password"] = PasswordField(
             trim_whitespace=False, max_length=4096
         )
+
+    @classmethod
+    def get_token(cls, user):
+        """Every session starts here: issued under the account's lock, after reading the account again. A suspension,
+        deactivation or deletion either committed first, and nothing is issued, or waits, and then revokes what was.
+        Without this a session could outlive the change and work again after reactivation (`test_sign_in_races`)."""
+        with transaction.atomic():
+            fresh = User.objects.select_for_update(no_key=True).filter(pk=user.pk).first()
+            # Nor may the token be tied to a password that replaced the one just checked.
+            if (
+                not api_settings.USER_AUTHENTICATION_RULE(fresh)
+                or fresh.password != user.password
+                or fresh.auth_version != user.auth_version  # ended and reactivated while this sign-in ran
+            ):
+                raise AuthenticationFailed()
+            return super().get_token(fresh)
 
     def validate(self, attrs):
         try:
@@ -276,6 +295,8 @@ class LoginSerializer(TokenObtainPairSerializer):
 
 
 class RefreshSerializer(TokenRefreshSerializer):
+    token_class = RefreshToken
+
     def validate(self, attrs):
         try:
             with transaction.atomic():
@@ -291,11 +312,15 @@ class RefreshSerializer(TokenRefreshSerializer):
     def _lock_account(raw):
         """Takes one account's refreshes in turn, so a token works only once.
 
-        It also makes a refresh wait for a suspension or deletion in progress.
+        It also makes a refresh wait for a suspension or deletion in progress, and refuses a token from before the
+        account's sessions were ended.
         """
         try:
             payload = token_backend.decode(raw, verify=True)
         except TokenBackendError:
             return  # super() reports the bad token
         user_id = payload.get(api_settings.USER_ID_CLAIM)
-        User.objects.select_for_update(no_key=True).filter(pk=user_id).first()
+        user = User.objects.select_for_update(no_key=True).filter(pk=user_id).first()
+        # An inactive account gets the library's own answer; for an active one the version decides.
+        if user is not None and user.is_active and not current(payload, user):
+            raise InvalidToken()

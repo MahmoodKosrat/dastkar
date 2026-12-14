@@ -97,14 +97,16 @@ def actor_role(order, actor_id):
     return "shop" if actor_id == order.shop.user_id else "admin"
 
 
-def record_event(order, actor, from_status, to_status, reason="", from_payment="", to_payment="", also=()):
+def record_event(order, actor, from_status, to_status, reason="", from_payment="", to_payment="", also=(), role=""):
     """The only way an order's timeline grows. The notices come from the event, in its transaction:
     a rollback removes them and a repeated request, which makes no event, makes none. They hold the
     order number only (kinds `order_*` are for the Customer, `shop_order_*` for the shop's owner).
-    `also` adds notices with their own target: (user id, kind, target type, target id)."""
+    `also` adds notices with their own target: (user id, kind, target type, target id). A step that keeps the status
+    (a failed or returned delivery) tells only those. `role` is the capacity the actor acted in, stored for the
+    Driver's and the Super Admin's steps; blank is inferred from the ids."""
     event = OrderEvent.objects.create(
         order=order, actor=actor, from_status=from_status, to_status=to_status, reason=reason,
-        from_payment=from_payment, to_payment=to_payment,
+        from_payment=from_payment, to_payment=to_payment, actor_role=role,
     )  # fmt: skip
     customer, shop = order.customer_id, order.shop.user_id
     if not from_status:
@@ -172,12 +174,28 @@ def _close(order, actor, reason, status="cancelled"):
     release_stock(order)
     before, was = order.payment_status, order.status
     order.status = status
-    order.payment_status = "refunded" if before == "paid" else "voided"
+    order.payment_status = _closed_payment(order)
     order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
     record_event(
         order, actor, was, status, reason, before, order.payment_status,
         also=[(a.driver_id, DELIVERY_CANCELLED, DELIVERY, a.pk) for a in attempts],
     )  # fmt: skip
+
+
+def _closed_payment(order):
+    """What a cancelled order's payment becomes: a paid simulation is refunded, anything else voided."""
+    return "refunded" if order.payment_status == "paid" else "voided"
+
+
+def write_off(order, actor, reason, also=()):
+    """Goods lost or damaged with a Driver (Stage 11.4, Super Admin only): the units leave the shop and are never
+    sold again, the order is cancelled and its payment voided or refunded. Not a cancellation through `_close`,
+    which would put the units back on sale. The caller holds the order and has closed the attempt as lost."""
+    _settle(order, "lost", ["reserved_quantity", "stock_quantity"])
+    before, was = order.payment_status, order.status
+    order.status, order.payment_status = "cancelled", _closed_payment(order)
+    order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
+    record_event(order, actor, was, "cancelled", reason, before, order.payment_status, also=also, role="admin")
 
 
 def _expire(order):

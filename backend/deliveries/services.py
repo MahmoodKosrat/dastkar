@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
-from accounts.models import User
+from accounts.models import AuditLog, User
 from artisans.models import Notification
 from orders import checkout
 from orders.services import Conflict, fail
@@ -13,7 +13,13 @@ from orders.services import Conflict, fail
 from .models import PHONE_CONSENT_VERSION, Delivery, DriverProfile, PickupPoint
 
 POINT_FIELDS = ("city", "district", "address", "directions")
+CARRIABLE = ("preparing", "out_for_delivery")  # an order a package can be collected from
+FAILURES = ("unreachable", "wrong_address", "refused", "damaged", "lost", "other")  # the app translates them
 REFUSALS = {
+    "amount_mismatch": "The cash amount does not match the order.",
+    "not_ready": "The shop has not confirmed the package is ready.",
+    "resolution_not_allowed": "This needs a failed or revoked delivery.",
+    "shop_must_confirm": "The shop confirms returned goods.",
     "delivery_changed": "The delivery changed. Reload and try again.",
     "delivery_closed": "This delivery has ended.",
     "delivery_limit": "Too many deliveries in progress.",
@@ -41,10 +47,82 @@ def state(attempt):
     return "collected" if attempt.collected_at else "accepted" if attempt.accepted_at else "offered"
 
 
-def close(attempt, outcome):
+def close(attempt, outcome, **fields):
     """An attempt the caller holds locked."""
-    attempt.closed_at, attempt.outcome = timezone.now(), outcome
-    attempt.save(update_fields=["closed_at", "outcome"])
+    fields.update(closed_at=timezone.now(), outcome=outcome)
+    for name, value in fields.items():
+        setattr(attempt, name, value)
+    attempt.save(update_fields=list(fields))
+
+
+def shop_available(order):
+    """Whether the shop's owner can still act on the order (restriction, closing and vacation do not matter)."""
+    owner = order.shop.user
+    return owner.is_active and owner.is_artisan and not owner.is_staff
+
+
+def exact_cash(order, cash):
+    """Cash on delivery: the amount must be the server's total. A prepaid order takes none."""
+    if order.payment_method != "cod":
+        if cash is not None:
+            fail("cash_iqd", "not_allowed", "This order was paid in advance.")
+        return None
+    if cash is None:
+        fail("cash_iqd", "required", "Confirm the cash collected.")
+    if cash != order.total_iqd:
+        refuse("amount_mismatch")
+    return cash
+
+
+def audit(actor, action, order, attempt, **changes):
+    """A Super Admin step on a delivery: numbers and the reason given, never an address or phone."""
+    AuditLog.objects.create(
+        actor=actor, object_type="order", object_id=order.pk, action=action,
+        changes={"attempt": attempt.attempt_no, "driver": attempt.driver_id, **changes},
+    )  # fmt: skip
+
+
+def customer_view(order):
+    """For the Customer's own order: the Driver's name and work phone from collection until the attempt closes or is
+    revoked, and whether a delivery failed or the goods went back."""
+    last = order.deliveries.filter(collected_at__isnull=False).order_by("-attempt_no").first()
+    if last is None or order.status != "out_for_delivery":
+        return None
+    live = last.closed_at is None and last.revoked_at is None
+    if last.outcome == "returned":
+        state_ = "returned"
+    else:  # "interrupted": the Driver was revoked while holding the goods; no reason is given
+        state_ = "interrupted" if last.revoked_at else "failed" if last.failure_count else "on_the_way"
+    who = None
+    if live:
+        phone = DriverProfile.objects.get(user=last.driver_id).work_phone
+        who = {"name": last.driver.full_name, "work_phone": phone}
+    return {"state": state_, "driver": who}
+
+
+# --- Revocation notices (connected in apps.py) --------------------------------------------------------------
+# The account trigger revokes; it writes only delivery rows. These tell the shop, and the Customer of goods already
+# collected, in the saving transaction, for any save() of an account. shortcut: a QuerySet.update() or raw SQL revokes without a notice; the shop still sees it.
+
+
+def before_account_save(sender, instance, update_fields=None, raw=False, **kwargs):
+    instance._open_attempts = []
+    if raw or instance.pk is None or (instance.is_driver and instance.is_active):
+        return
+    if update_fields is not None and not {"is_driver", "is_active"} & set(update_fields):
+        return
+    rows = Delivery.objects.open().filter(driver=instance.pk, revoked_at=None)
+    instance._open_attempts = list(rows.values_list("pk", flat=True))
+
+
+def after_account_save(sender, instance, **kwargs):
+    ids, instance._open_attempts = getattr(instance, "_open_attempts", []), []
+    if ids:
+        for attempt in Delivery.objects.filter(pk__in=ids, revoked_at__isnull=False).select_related("order__shop"):
+            order = attempt.order
+            tell(order.shop.user_id, "shop_order_driver_revoked", order, "order", order.pk)
+            if attempt.collected_at:  # the Customer was told it was on its way; nothing about why it stopped
+                tell(order.customer_id, "order_delivery_interrupted", order, "order", order.pk)
 
 
 def tell(user_id, kind, order, target_type, target_id):

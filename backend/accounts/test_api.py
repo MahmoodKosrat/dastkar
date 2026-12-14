@@ -5,7 +5,7 @@ from django.core.cache import cache
 from django.db import IntegrityError
 from rest_framework.test import APITestCase
 from rest_framework.throttling import SimpleRateThrottle
-from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
+from accounts.tokens import AccessToken, RefreshToken
 
 from .models import User
 

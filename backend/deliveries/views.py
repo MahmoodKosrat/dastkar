@@ -7,12 +7,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User
-from accounts.permissions import IsApprovedArtisan, IsDriver, IsSuperAdmin
+from accounts.permissions import IsApprovedArtisan, IsCustomer, IsDriver, IsSuperAdmin
 from accounts.serializers import PhoneNumberField, StrictSerializer
 from accounts.views import Pagination
 from artisans.shop import my_profile
+from orders.models import Order
 
-from . import assignment, driver, services
+from . import assignment, custody, driver, services
 
 
 class _Profile(StrictSerializer):
@@ -69,6 +70,18 @@ class _Nothing(StrictSerializer):
     pass
 
 
+class _Deliver(StrictSerializer):
+    cash_iqd = serializers.IntegerField(min_value=0, required=False)
+
+
+class _Failure(StrictSerializer):
+    failure = serializers.IntegerField(min_value=1, max_value=32767)
+    reason = serializers.ChoiceField(choices=services.FAILURES)
+
+
+BODIES = {"deliver": _Deliver, "fail": _Failure}  # the other steps take none
+
+
 class DriverDeliveries(APIView):
     permission_classes = [IsDriver]
 
@@ -90,8 +103,8 @@ class DriverDeliveryActionView(DriverDeliveries):
     def post(self, request, pk, action):
         if action not in driver.STEPS:
             raise Http404
-        _valid(_Nothing, request.data)
-        return Response(driver.data(driver.act(request.user, pk, action)))
+        data = _valid(BODIES.get(action, _Nothing), request.data)
+        return Response(driver.data(driver.act(request.user, pk, action, data)))
 
 
 # --- Offering: the shop, and the Super Admin ---------------------------------------------------------------
@@ -161,3 +174,65 @@ class AdminAssignmentView(_AdminSide, AssignmentView):
 
 class AdminWithdrawView(_AdminSide, WithdrawView):
     pass
+
+
+# --- Goods under way: readiness, return and the Super Admin's exceptions -----------------------------------
+
+
+class _Confirmed(_Attempt):
+    confirm = serializers.BooleanField()
+
+    def validate_confirm(self, value):
+        if not value:
+            raise serializers.ValidationError("Confirm this step.", code="confirmation_required")
+        return value
+
+
+class _Reasoned(_Confirmed):
+    reason = serializers.CharField(max_length=500)
+
+
+class _Recorded(_Reasoned):
+    cash_iqd = serializers.IntegerField(min_value=0, required=False)
+
+
+class ReadyView(_ShopSide):
+    def post(self, request, pk):
+        number, shop = _valid(_Attempt, request.data)["attempt"], self.shop()
+        return Response(assignment.attempt_data(custody.ready(shop, pk, number), shop))
+
+
+class ReturnedView(_ShopSide):
+    body = _Confirmed
+
+    def post(self, request, pk):
+        data, shop = _valid(self.body, request.data), self.shop()
+        attempt = custody.returned(request.user, pk, data["attempt"], data.get("reason", ""), shop)
+        return Response(assignment.attempt_data(attempt, shop))
+
+
+class AdminReturnedView(_AdminSide, ReturnedView):
+    body = _Reasoned
+
+
+class RecordedDeliveryView(_AdminSide):
+    def post(self, request, pk):
+        data = _valid(_Recorded, request.data)
+        attempt = custody.record_delivery(request.user, pk, data["attempt"], data["reason"], data.get("cash_iqd"))
+        return Response(assignment.attempt_data(attempt, None))
+
+
+class WriteOffView(_AdminSide):
+    def post(self, request, pk):
+        data = _valid(_Reasoned, request.data)
+        return Response(assignment.attempt_data(custody.write_off(request.user, pk, data["attempt"], data["reason"]), None))
+
+
+class CustomerDeliveryView(APIView):
+    """The Customer's own order: who carries it, from collection until it is handed over or goes back."""
+
+    permission_classes = [IsCustomer]
+
+    def get(self, request, pk):
+        order = get_object_or_404(Order, pk=pk, customer=request.user)
+        return Response({"delivery": services.customer_view(order)})

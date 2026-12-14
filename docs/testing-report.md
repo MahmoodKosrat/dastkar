@@ -1321,3 +1321,52 @@ Approved by the owner. `accounts` 0011 applied to the development database: 55 t
 
 - **Before:** a fresh verified backup (`dastkar-20261214-165907.dump`, 4 accounts, 11 audit entries, 55 migrations), kept outside the repository with the earlier ones; the plan listed only this migration, whose SQL is empty.
 - **After:** one row added to `django_migrations` and no other row changed; constraints (296), triggers (28), indexes (199) and functions (24) identical; 6 public and 1 private media files identical; one Super Admin; no delivery record, profile or pickup point; `check` and `makemigrations --check` clean. No test ran against the real database.
+
+## Phase 11.4: Delivery fulfilment and exceptional resolution (14 December 2026)
+
+Focused runs on disposable test databases with synthetic accounts and temporary media. The full Django and Flutter suites, live workflows and the emulator were not run; no Flutter file changed. One state-only migration, `accounts` 0012, not applied to the real database.
+
+| Run | Result |
+|---|---|
+| `deliveries`, `orders`, `customorders`, `notifications`, `messaging` (lock audit, concurrency, notices), `accounts` (users, RBAC, Super Admin), `marketplace` (admin, security), `dastkar.tests`, `artisans.tests`, on the final code | 719 of 719 |
+| `e2e/integrity.sql` on a synthetic database | 35 of 35 (six new delivery checks); the three probes refused, no row contents in the output |
+| `manage.py check`, `makemigrations --check`, `git diff --check` | Clean |
+
+`deliveries` now holds 161 tests, 47 of them new: 25 on behaviour (one added after that run, for a Driver who is also an Artisan, and run on its own), 22 races. The integrity checks also run inside a test after delivered, written-off and offered orders, and two planted faults are caught. The orders and custom-order random walks now count written-off units.
+
+**Races** (the second transaction is seen waiting): collection against cancellation, revocation and shop suspension; two completions; delivery against write-off and against return; a recorded delivery against the Driver's; write-off against cancellation; suspension during delivery; a new offer against the shop completing returned goods; revocation against delivery, write-off, recorded delivery, return, failure report.
+
+**Safeguards removed on purpose:** without the account locks in the resolutions, three revocation races deadlock; without the order lock, a race deadlocks; a collection that writes the order before the attempt is refused. This is not proof that no other deadlock exists.
+
+**Real database:** untouched; rows, schema and media match the state after `accounts` 0011.
+
+### Stage 11.4 corrections (14 December 2026)
+
+- **Simultaneous revocation:** two Artisan-Drivers carrying each other's parcels, revoked at once, deadlocked in both variants tried (two suspensions; a role removal with a deletion). Cause: each change held its account `FOR UPDATE`, and at commit the foreign key of the notice to the other needed it. `change_account` now locks `FOR NO KEY UPDATE`; both commit, each with one audit entry and one notice per person, custody frozen and stock reserved. With the old lock the two tests fail again. A request that also changes both emails still deadlocks: tested, one change is aborted whole. This is not a claim of freedom from deadlocks.
+- **Customer notices:** interruption (only after collection, once), return (shop's or Super Admin's), and `order_out` again on collection after a return. `GET orders/<id>/delivery/` now says `interrupted` after a revocation.
+- **Run after the change:** `accounts`, `deliveries`, `notifications`, `messaging` (concurrency, lock audit, API), `customorders` (concurrency, conversion), `orders` (checkout, fulfilment, payments, administration), `artisans.tests`, `marketplace` (admin, security): 743 of 743. `check`, `makemigrations --check` and `git diff --check` clean. The other modules of the 719-test run do not change accounts and were not repeated.
+
+### Stage 11.4 authentication check (14 December 2026)
+
+- **Sign-in against suspension: reproduced, fixed.** A sign-in that had passed its password check, or ran while a suspension was uncommitted, kept a refresh token that answered `200` after reactivation (suspension, deactivation; deletion also left the row, though it cannot be reactivated). Older than Phase 11. Cause: the library checks the account, then stores the token with no lock. `LoginSerializer.get_token` now locks the account and reads it again; registration uses it too. The three race tests failed before and pass after.
+- **Access tokens after reactivation:** left open in this check, then closed the same day at the owner's direction (below).
+- **Email or phone deadlock:** the API answers `503 service_unavailable`, not `500`; the refused change leaves nothing, and the same request then succeeds once. Its log line says the database could not be reached, which is imprecise for a deadlock.
+- **Runs:** `accounts` 153 (152 passed and the 1 expected failure; 5 new sign-in tests); `artisans.tests` and `marketplace.test_security`, which also sign in, 80 of 80; the cross-revocation races 4 of 4 (1 new). The 743-test run was not repeated: nothing outside sign-in and registration changed.
+
+### Stage 11.4 permanent session invalidation (14 December 2026)
+
+Directed by the owner: reactivating an account must never restore a session ended by suspension or deactivation.
+
+- **How:** `User.auth_version` (`accounts` 0013). A database trigger raises it whenever an account stops being active, on any path, and never lowers it. Every access and refresh token carries it; authentication and refresh refuse a missing or different value. It reads the account already loaded: no extra query, and no audit-log lookup. Super Admin password recovery raises it too.
+- **Legacy sessions:** tokens without the claim are refused, so after the migration everyone signs in again. The app needs no change: on `401 token_not_valid` it tries a refresh, is refused and returns to sign-in (read in the code, not run).
+- **Tests:** `accounts` 163 of 163; the earlier expected failure now passes. The full backend suite then ran because every authenticated request goes through the changed class and 13 test files build tokens differently: 1138 of 1141. The three others reused a session from before a suspension or deactivation and were now refused, as intended; each now signs in again, and their modules passed, 149 of 149. No product code changed after the full run. With the access check removed, or the trigger not counting, the new tests fail.
+- **Migration rehearsal** on a synthetic database with accounts in every status: forward, back to `accounts` 0011 and forward again with account rows unchanged; triggers 28 to 29 and functions 24 to 25; the same definitions the second time; no version changed by migrating. Reversal is refused once a session has been ended, because the earlier code would accept those tokens again.
+- **Not run:** the HTTP end-to-end scripts, Flutter tests and the emulator.
+
+### Stage 11.4 real-database migration and approval (14 December 2026)
+
+Approved by the owner. `accounts` 0012 and 0013 applied to the development database: 56 to 58 migrations.
+
+- **Stored refresh tokens** (checked first, on a throwaway database): the copy stored at sign-in has no version claim and is refused both as a refresh and as an access token; a rotated token's copy is the issued token, and is refused once the account's sessions are ended. The application reads these rows only to revoke them; no token-verify route or Django admin exists.
+- **Before:** a fresh verified backup (`dastkar-20261214-204749.dump`, 4 accounts, 11 audit entries, 56 migrations), kept outside the repository with the earlier ones; no server running and no other connection; the plan listed only these two migrations.
+- **After:** of 46 tables only `accounts_user` (the new column) and `django_migrations` differ; a hash of the account rows over the earlier columns is unchanged; every version is 0; one check constraint, one trigger and one function added (297, 29, 25), with the definitions rehearsed; indexes identical (199); 6 public and 1 private media files identical; one Super Admin; token tables unchanged, so no session was issued; `check` and `makemigrations --check` clean. No test ran against the real database. That legacy tokens are refused rests on the tests: none was issued from real accounts.

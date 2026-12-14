@@ -14,7 +14,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import AccessToken
+from accounts.tokens import AccessToken
 
 from accounts import services as accounts
 from accounts.models import AuditLog, User
@@ -39,6 +39,7 @@ PRODUCED = {
     CUSTOMER: [
         "order_confirmed", "order_preparing", "order_out", "order_ready", "order_delivered", "order_rejected",
         "order_cancelled", "order_admin_cancelled", "order_expired", "order_refunded",
+        "order_delivery_failed", "order_delivery_returned", "order_delivery_interrupted",
         "custom_quoted", "custom_quote_revised", "custom_quote_withdrawn", "custom_quote_expired", "custom_declined",
         "custom_expired", "message_new",
     ],
@@ -46,12 +47,17 @@ PRODUCED = {
         "shop_order_placed", "shop_order_paid", "shop_order_expired", "shop_order_cancelled", "shop_order_admin",
         "shop_order_driver_accepted", "shop_order_driver_declined", "shop_order_driver_released",
         "shop_order_admin_offer", "shop_order_admin_withdraw",
+        "shop_order_collected", "shop_order_delivered", "shop_order_delivery_failed", "shop_order_driver_revoked",
+        "shop_order_admin_return",
         "shop_custom_new", "shop_custom_quote_declined", "shop_custom_quote_expired", "shop_custom_withdrawn",
         "shop_custom_expired", "shop_message_new",
         "application_approved", "application_rejected", "application_changes_requested", "specialty_approved",
         "specialty_rejected", "selling_restricted", "selling_restored", "product_removed", "product_restored",
     ],
-    DRIVER: ["delivery_offered", "delivery_withdrawn", "delivery_cancelled"],
+    DRIVER: [
+        "delivery_offered", "delivery_withdrawn", "delivery_cancelled", "delivery_ready", "delivery_returned",
+        "delivery_recorded", "delivery_written_off",
+    ],
 }  # fmt: skip
 KEYS = {"id", "kind", "audience", "created_at", "activity_at", "read", "can_mark_read", "target", "number"}
 

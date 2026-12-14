@@ -625,6 +625,7 @@ class PublicTests(ProductCase):
             self.assertEqual(self.call("get", picture_url).status_code, 200)
         self.call("post", f"{ADMIN}products/{pid}/remove/", self.boss, {"reason": "x"})
         self.assertEqual(self.call("get", picture_url).status_code, 404)
+        self.artisan = User.objects.get(pk=self.artisan.pk)  # signs in again: the deactivation above ended the old session
         owner = self.call("get", f"{PRODUCTS}{pid}/images/{image}/file/", self.artisan)
         self.assertEqual((owner.status_code, owner["Cache-Control"]), (200, "private, no-store"))  # the owner keeps access
 

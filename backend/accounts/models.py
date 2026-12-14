@@ -107,6 +107,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     is_driver = models.BooleanField(default=False, help_text="Assigned to deliver.")
     is_staff = models.BooleanField(default=False, help_text="Admin role.")
+    # Raised by the database when the account stops being active (migration 0013); session tokens carry it. Never
+    # unique: updating it would then lock the row fully (see `services.change_account`).
+    auth_version = models.PositiveIntegerField(default=0, db_default=0, editable=False)
     # Either one also requires is_active=False, which is what blocks logging in.
     suspended_at = models.DateTimeField(null=True, blank=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
@@ -267,6 +270,9 @@ class AuditLog(models.Model):
         ORDER_CANCELLED = "order_cancelled"  # by the Super Admin, exceptionally
         DELIVERY_OFFERED = "delivery_offered"  # these two: by the Super Admin, on a shop's order
         DELIVERY_WITHDRAWN = "delivery_withdrawn"
+        DELIVERY_RETURNED = "delivery_returned"  # and these three, the exceptional ones
+        DELIVERY_RECORDED = "delivery_recorded"
+        DELIVERY_WRITTEN_OFF = "delivery_written_off"
 
     # PROTECT: an account with history is deactivated, not deleted.
     actor = models.ForeignKey(

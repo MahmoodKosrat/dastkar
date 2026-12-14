@@ -49,7 +49,8 @@ class RandomWalkTests(tp.Case):
         tp.assert_stock_matches_orders(self)
         p = Product.objects.get(pk=self.pid)
         delivered = OrderItem.objects.filter(product_id=self.pid, order__status="delivered").aggregate(n=Sum("quantity"))["n"] or 0
-        self.assertEqual(p.stock_quantity + delivered, self.start, f"stock conserved after {label}")
+        lost = OrderItem.objects.filter(product_id=self.pid, order__stock_state="lost").aggregate(n=Sum("quantity"))["n"] or 0
+        self.assertEqual(p.stock_quantity + delivered + lost, self.start, f"stock conserved after {label}")
         self.assertEqual(Product.objects.get(pk=self.made).reserved_quantity, 0, label)
         for order in Order.objects.prefetch_related("events"):
             events = list(order.events.all())

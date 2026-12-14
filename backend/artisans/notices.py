@@ -18,7 +18,12 @@ CONVERSATION = "conversation"  # `target_type` of a message notice; `target_id` 
 # are `shop_order_driver_*`, ordinary shop order notices.
 DELIVERY = "delivery"  # `target_type` of a Driver's notice; `target_id` is the attempt's id
 DELIVERY_OFFERED, DELIVERY_WITHDRAWN, DELIVERY_CANCELLED = "delivery_offered", "delivery_withdrawn", "delivery_cancelled"
-DRIVER_KINDS = (DELIVERY_OFFERED, DELIVERY_WITHDRAWN, DELIVERY_CANCELLED)
+DELIVERY_READY, DELIVERY_RETURNED = "delivery_ready", "delivery_returned"
+DELIVERY_RECORDED, DELIVERY_WRITTEN_OFF = "delivery_recorded", "delivery_written_off"
+DRIVER_KINDS = (
+    DELIVERY_OFFERED, DELIVERY_WITHDRAWN, DELIVERY_CANCELLED, DELIVERY_READY, DELIVERY_RETURNED, DELIVERY_RECORDED,
+    DELIVERY_WRITTEN_OFF,
+)  # fmt: skip
 
 
 def driver_q():

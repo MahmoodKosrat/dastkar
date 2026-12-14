@@ -14,7 +14,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import AccessToken
+from accounts.tokens import AccessToken
 
 from accounts import services as accounts
 from accounts.models import User
@@ -664,6 +664,7 @@ class HintMatchesSendTests(ApiCase):
         User.objects.filter(pk=self.owner.pk).update(is_active=False)
         self.check(ref, [self.me])  # the Customer reads a conversation whose shop account is suspended
         User.objects.filter(pk=self.owner.pk).update(is_active=True)
+        self.owner = User.objects.get(pk=self.owner.pk)  # signs in again: suspension ended the old session
         self.ok(self.api("post", f"{CONVERSATIONS}{ref}/close/", self.me, {}))
         self.check(ref, [self.me, self.owner])
 

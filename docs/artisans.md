@@ -668,7 +668,7 @@ Public registration is unchanged and only creates Customers. The app's account-t
 
 ## Delivery (Phase 11)
 
-Decisions: [DastKar.md](../DastKar.md#delivery-decisions-approved-14-december-2026). Code: `backend/deliveries/`. Built so far (backend only; the app is unchanged): the foundation (11.2) and offers, assignment and notices (11.3). No handover, collection or delivery yet.
+Decisions: [DastKar.md](../DastKar.md#delivery-decisions-approved-14-december-2026). Code: `backend/deliveries/`. Built so far (backend only; the app is unchanged): the foundation (11.2), offers, assignment and notices (11.3), and fulfilment with the exceptional resolutions (11.4).
 
 **Records.** `DriverProfile` (availability, off by default; consented work phone; a random reference shops will see instead of the user id), `PickupPoint` (one private address per shop) and `Delivery` (one attempt: order, attempt number, Driver, pickup copy, step timestamps, outcome). An attempt has no status column: it is offered until `accepted_at`, then `ready_at`, `collected_at`, and `closed_at` with `outcome`. `Order.driver_disclosure` records the delivery notice shown at placement; no app sends it yet (Stage 11.5), so only orders placed through the API with it are eligible. `OrderEvent.actor_role` is the capacity the actor acted in; blank keeps the earlier inference.
 
@@ -694,7 +694,7 @@ Guests get `401`; Customers, staff and (for the pickup point) a role without a p
 
 **Rolling back.** `deliveries` 0001 refuses to reverse while any delivery, driver profile or pickup point exists, or an order is `lost`. `orders` 0006 refuses while an order is `lost` or disclosed, and otherwise discards `actor_role`. Reverse `deliveries` first; if `orders` 0006 then refuses, run `migrate` to restore the delivery tables. Django's permission and content-type rows for the app remain.
 
-**`lost` is not operational.** No path may set it until Stage 11.4 adds its transactional stock handling: the units leave the shop in the same transaction that writes off the attempt and cancels the order.
+**`lost`** is set only by the Super Admin's write-off (below): the units leave the shop in the same transaction that writes off the attempt and cancels the order.
 
 **Disclosure.** `POST orders/` and the quotation's accept request take an optional `driver_disclosure` (`v1`). It is recorded only when sent; on pickup or any other value the request is `400` on that field. Previews do not take it. It joins the request fingerprint only when present, so earlier orders and older apps replay as before; the same key with it added or removed is `409 idempotency_conflict`.
 
@@ -723,28 +723,61 @@ An order can be offered when it is a disclosed delivery order, confirmed or prep
 | Accepted | plus the pickup address and directions, the shop's public phone, items and quantities (a custom line has no title) |
 | Closed | order number, dates, shop name, drop-off district, outcome |
 
-The recipient's name, street and phone are not sent in this stage; they come with collection (11.4).
+The recipient's name, street and phone are sent from collection (below).
 
 **With orders.** Every cancellation closes an open uncollected attempt (`order_cancelled`) in its transaction, before stock moves. While an attempt is open the shop's `dispatch` and `complete` are absent from `actions` and answer `409 driver_assigned`; once goods are collected nobody can cancel (`409 goods_with_driver`). If a database guard is ever reached, `dastkar/errors.py` answers its known refusals `409`; anything else stays a server error.
 
 Request limits count per server process; a shared store comes with deployment (Phase 13).
 
-**Notices.** Drivers: `delivery_offered`, `delivery_withdrawn`, `delivery_cancelled`, in the notification centre's `driver` audience only, in none of the five older scopes. The audience (and its `summary` entry) exists only for a current Driver; a target opens only the reader's own unrevoked attempt. Shop: `shop_order_driver_accepted`, `_declined`, `_released`, ordinary shop order notices. All carry the order number only. A revocation sends none.
+**Notices.** Drivers: `delivery_offered`, `delivery_withdrawn`, `delivery_cancelled`, in the notification centre's `driver` audience only, in none of the five older scopes. The audience (and its `summary` entry) exists only for a current Driver; a target opens only the reader's own unrevoked attempt. Shop: `shop_order_driver_accepted`, `_declined`, `_released`, ordinary shop order notices. All carry the order number only. A revocation tells the shop (below).
 
-**Stage 11.4 obligations** (not built):
+**Fulfilment** (11.4). One attempt runs `accepted → ready → collected → closed`; the order's status stays the only record of completion.
 
-- Readiness (the shop), collection and delivery (the Driver), with the exact cash confirmation, the recipient details from collection, and Customer and Driver timeline entries (`OrderEvent.actor_role`).
-- Failed delivery and verified return handling.
-- Inventory-safe write-offs: the only writer of `lost`, which moves the units itself (the database only ties `lost` to a written-off attempt). Stock invariant tests and `e2e/integrity.sql` must learn `lost`.
-- Exceptional Super Admin actions (record a delivery, write off), confirmed, with a reason and an audit entry; any new audit actions are `accounts` 0012.
-- Every new trigger refusal reached by collection, return or write-off is added to `dastkar/errors._GUARDS`, or it surfaces as `500`.
-- Notices when a revocation closes or freezes an attempt (today nobody is told: the shop sees it on reload). A service sends them; the account trigger still writes only delivery rows, keeping the lock order and the immediate revocation.
+| Request | Who | Effect |
+|---|---|---|
+| `POST artisans/orders/<id>/driver/ready/` `{attempt}` | the shop only | The attempt is ready; the order must be `preparing`, or `out_for_delivery` with returned goods. A new attempt starts not ready |
+| `POST driver/deliveries/<id>/collect/` | its Driver | Needs readiness and an active Artisan (closed, vacation and restricted shops still hand over). `preparing → out_for_delivery`; after a return the status stays |
+| `POST driver/deliveries/<id>/deliver/` `{cash_iqd?}` | its Driver | Cash on delivery: the exact total (`409 amount_mismatch`); a prepaid order refuses the field. `delivered`, stock consumed, cash marked paid. The shop's state is not asked |
+| `POST driver/deliveries/<id>/fail/` `{failure, reason}` | its Driver | `failure` numbers the try (1, 2, ...); `reason` is `unreachable`, `wrong_address`, `refused`, `damaged`, `lost` or `other`. The order stays `out_for_delivery` with its stock reserved; the Driver may try again |
+| `POST artisans/orders/<id>/driver/returned/` `{attempt, confirm}` | the shop | Goods back in sellable condition, after a failure or revocation. The order stays `out_for_delivery`, stock reserved |
+| `POST admin/orders/<id>/driver/returned/` `{attempt, confirm, reason}` | Super Admin | Only when the Artisan is inactive, staff or without the role (`409 shop_must_confirm`) |
+| `POST admin/orders/<id>/driver/delivered/` `{attempt, confirm, reason, cash_iqd?}` | Super Admin | Records a delivery the Driver cannot confirm, after a failure or revocation; exact cash where due |
+| `POST admin/orders/<id>/driver/write-off/` `{attempt, confirm, reason}` | Super Admin | Lost, damaged or never coming back, after a failure or revocation |
+| `GET orders/<id>/delivery/` | the Customer | `{"delivery": null}` or `state` (`on_the_way`, `failed`, `returned`, `interrupted` after a revocation) and `driver` (`name`, `work_phone`; null when returned or interrupted) |
+
+Every step repeats safely and authorization comes first. Refusals: `not_ready`, `resolution_not_allowed`, `delivery_closed`, `invalid_transition`, `shop_unavailable`, `delivery_changed`, `amount_mismatch`; `confirm` not true is `400 confirmation_required`.
+
+**After a verified return** the shop may offer the order again (readiness and collection anew), deliver it itself with `complete`, or cancel it (stock released once).
+
+**Write-off** (`checkout.write_off`, never a cancellation): the attempt closes `lost`, the order is `cancelled` with stock `lost`, reserved and physical stock both fall once, unpaid cash is voided or a paid simulation refunded. Made-to-order and custom lines move no stock. Whole orders only; no compensation is recorded.
+
+**While a Driver holds goods** nobody cancels, withdraws or releases (`409 goods_with_driver`).
+
+**Privacy.** The Driver sees the recipient's name, phone, city, district and street from collection until the attempt closes; a revoked attempt is `404`. The Customer sees the Driver's name and work phone over the same period and loses them on revocation. The shop keeps a revoked Driver's phone while goods are held. The Super Admin's free text stays in the audit log; the timeline carries a code (`delivery_recorded`, `goods_written_off`).
+
+**Timeline.** Driver and Super Admin steps store `actor_role`. Reason codes: `delivery_failed:<reason>`, `delivery_returned`, `delivery_recollected`, `delivery_recorded`, `goods_written_off`.
+
+**Audit** (Super Admin): `delivery_returned`, `delivery_recorded`, `delivery_written_off` (`accounts` 0012) with the attempt, Driver id, statuses, cash and reason.
+
+**Notices.** Driver: `delivery_ready`, `delivery_returned`, `delivery_recorded`, `delivery_written_off`. Customer: `order_delivery_failed`, `order_delivery_returned`, `order_delivery_interrupted`, and `order_out` again when returned goods are collected. Shop: `shop_order_collected`, `shop_order_delivered`, `shop_order_delivery_failed`, `shop_order_admin_return`, `shop_order_driver_revoked`. A write-off uses the Super Admin cancellation notices.
+
+**Revocation notices** come from a `pre_save`/`post_save` pair in `deliveries`, so `accounts` imports nothing and the account trigger still writes only delivery rows. The shop owner is told once per open attempt that closed or froze; the Customer only when the goods had been collected (`order_delivery_interrupted`, no reason given). A `QuerySet.update()` or raw SQL revokes without a notice.
+
+`change_account` locks the account `FOR NO KEY UPDATE`, so two Drivers carrying each other's parcels can be revoked at once (their cross notices deadlocked under a full lock). The case that remains: a request that also changes the email or phone of both (unique columns lock the row fully); PostgreSQL then aborts one change entirely; the API answers `503 service_unavailable` and the same request can be sent again. No general freedom from deadlocks is claimed.
 
 **Stage 11.5 obligations** (not built; no Flutter file has changed in Phase 11):
 
 - Present the delivery disclosure and send `driver_disclosure`; until then nothing placed in the app can be offered.
-- Driver workspace, shop and Super Admin assignment screens, Customer delivery details.
-- English, Kurdish Sorani and Arabic text for: the codes `delivery_changed`, `delivery_closed`, `delivery_limit`, `driver_assigned`, `driver_unavailable`, `goods_with_driver`, `offer_limit`, `order_not_assignable`, `pickup_point_required`, `shop_unavailable`, `unresolved_delivery`, `work_phone_in_use`, `work_phone_required`; the eight new notice kinds (`delivery_*`, `shop_order_driver_*`, `shop_order_admin_offer` and `_withdraw`); the two new audit actions (shown as "Updated" today); and the stuck reason `driver_revoked` (shown with the suspended-Artisan text today).
+- Driver workspace, shop and Super Admin screens (readiness, collection, delivery with cash, failure reports, returns, and the exceptions with their confirmations), Customer delivery details from `GET orders/<id>/delivery/` in each state (`on_the_way`, `failed`, `returned`, `interrupted`).
+- English, Kurdish Sorani and Arabic text for: the codes `amount_mismatch`, `confirmation_required`, `delivery_changed`, `delivery_closed`, `delivery_limit`, `driver_assigned`, `driver_unavailable`, `goods_with_driver`, `not_ready`, `offer_limit`, `order_not_assignable`, `pickup_point_required`, `resolution_not_allowed`, `shop_must_confirm`, `shop_unavailable`, `unresolved_delivery`, `work_phone_in_use`, `work_phone_required`; the failure reasons and timeline reason codes above; the notice kinds `delivery_offered`, `delivery_withdrawn`, `delivery_cancelled`, `delivery_ready`, `delivery_returned`, `delivery_recorded`, `delivery_written_off`, `order_delivery_failed`, `order_delivery_returned`, `order_delivery_interrupted`, `shop_order_collected`, `shop_order_delivered`, `shop_order_delivery_failed`, `shop_order_driver_accepted`, `_declined`, `_released`, `_revoked`, `shop_order_admin_offer`, `_withdraw` and `_return`; the five delivery audit actions (shown as "Updated" today, and `order_status` is not shown); the stuck reason `driver_revoked` (shown with the suspended-Artisan text today); and the Customer delivery states `on_the_way`, `failed`, `returned`, `interrupted`.
 - The bell must count the optional `driver` entry of the notice summary, and the centre needs a Driver tab.
+- The order timeline must show `by: "driver"` and the entries that keep the same status (failed, returned, collected again), which the app may now show as payment steps.
 
-**Later.** 11.6: integration and security review. A shared store for request limits: Phase 13.
+**Phase 13 note.** One integrity test plants faults with `session_replication_role`, so it needs a superuser test database; least-privilege database access must keep the tests' role separate.
+
+**Stage 11.6 obligations** (integration and security review):
+
+- The full Django and Flutter suites on the final code, the HTTP end-to-end scripts, `e2e/integrity.sql` on a synthetic database, and live workflows on the emulator, including that an ended session returns to sign-in.
+- Review the known limits: a change of both email or phone can still deadlock (answered `503`, and its log line wrongly says the database could not be reached); a `QuerySet.update()` or raw SQL revocation sends no notice.
+
+**Later.** A shared store for request limits: Phase 13.

@@ -30,7 +30,7 @@ with connection.cursor() as cursor:
     assert cursor.fetchone()[0].startswith("dastkar_demo_"), "REFUSED: not a disposable database"
 
 from django.utils import timezone  # noqa: E402
-from rest_framework_simplejwt.tokens import AccessToken  # noqa: E402
+from accounts.tokens import AccessToken  # noqa: E402
 
 from accounts.models import User  # noqa: E402
 from artisans.models import Application, ApprovedSpecialty, BusinessProfile  # noqa: E402

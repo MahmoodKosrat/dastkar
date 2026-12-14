@@ -23,7 +23,7 @@ from orders.models import Order
 from .models import (
     MAX_ACTIVE, MAX_OFFERS_PER_DRIVER, MAX_OFFERS_PER_ORDER_PER_DAY, MAX_OFFERS_PER_SHOP_AND_DRIVER, Delivery, DriverProfile, PickupPoint,
 )  # fmt: skip
-from .services import POINT_FIELDS, close, refuse, state, tell
+from .services import CARRIABLE, POINT_FIELDS, audit, close, refuse, shop_available, state, tell
 
 ASSIGNABLE = ("confirmed", "preparing", "out_for_delivery")
 DIRECTORY_SIZE = 20
@@ -36,10 +36,7 @@ def _scope(shop):
 def _by_admin(actor, action, kind, order, attempt):
     """The Super Admin acted on a shop's order: the audit log and the shop hear of it, in this transaction. Numbers
     only: the Driver by id, no address or phone."""
-    AuditLog.objects.create(
-        actor=actor, object_type="order", object_id=order.pk, action=action,
-        changes={"attempt": attempt.attempt_no, "driver": attempt.driver_id},
-    )  # fmt: skip
+    audit(actor, action, order, attempt)
     tell(order.shop.user_id, kind, order, "order", order.pk)
 
 
@@ -53,8 +50,7 @@ def blocked(order):
     collected = [a for a in attempts if a.collected_at]
     if order.status == "out_for_delivery" and not (collected and collected[-1].outcome == "returned"):
         return "order_not_assignable"  # the shop is delivering it itself
-    owner = order.shop.user
-    if not (owner.is_active and owner.is_artisan and not owner.is_staff):
+    if not shop_available(order):
         return "shop_unavailable"
     if not PickupPoint.objects.filter(shop=order.shop_id).exists():
         return "pickup_point_required"
@@ -95,6 +91,21 @@ def directory(pk, search, shop=None):
     return [{"driver": p.ref, "name": p.user.full_name} for p in rows]
 
 
+def _actions(attempt, shop):
+    """What this caller may do with the attempt now; the services check the same again."""
+    order = attempt.order
+    if attempt.closed_at:
+        return []
+    if attempt.collected_at:
+        if not (attempt.failure_count or attempt.revoked_at):
+            return []
+        if shop is not None:
+            return ["returned"]
+        return ["delivered", "write_off"] + ([] if shop_available(order) else ["returned"])
+    can_ready = shop is not None and attempt.accepted_at and not attempt.ready_at and order.status in CARRIABLE
+    return (["ready"] if can_ready else []) + ["withdraw"]
+
+
 def attempt_data(attempt, shop):
     """For the shop or the Super Admin. Only the shop gets the work phone, from acceptance until the attempt closes."""
     who = {"name": attempt.driver.full_name}
@@ -103,8 +114,10 @@ def attempt_data(attempt, shop):
         who["work_phone"] = DriverProfile.objects.get(user=attempt.driver_id).work_phone
     return {
         "attempt": attempt.attempt_no, "state": state(attempt), "outcome": attempt.outcome, "driver": who,
-        "offered_at": attempt.offered_at, "accepted_at": attempt.accepted_at, "closed_at": attempt.closed_at,
-        "actions": ["withdraw"] if open_ and not attempt.collected_at else [],
+        "offered_at": attempt.offered_at, "accepted_at": attempt.accepted_at, "ready_at": attempt.ready_at,
+        "collected_at": attempt.collected_at, "closed_at": attempt.closed_at,
+        "failures": {"count": attempt.failure_count, "reason": attempt.failure_reason},
+        "actions": _actions(attempt, shop),
     }  # fmt: skip
 
 

@@ -22,6 +22,8 @@ _GUARDS = {
     "this Driver cannot be available": "unresolved_delivery",
     "delivery_one_open_per_order": "driver_assigned",
     "delivery_attempt_unique": "delivery_changed",
+    "a closed delivery attempt is frozen": "delivery_closed",
+    "a revoked delivery attempt gains nothing": "delivery_closed",
 }
 
 

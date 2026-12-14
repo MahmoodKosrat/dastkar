@@ -100,7 +100,9 @@ If any field needs a missing permission, nothing changes. Passwords cannot be ed
 | `suspended` | Blocked as a moderation measure | no |
 | `deleted` | Removed (set only by `DELETE`) | no |
 
-Setting `inactive` or `suspended` ends all of the account's sessions: access stops at once, and old refresh tokens stay revoked after reactivation. Suspensions have no reason field or expiry; an admin lifts them by setting `active`.
+Setting `inactive` or `suspended` ends all of the account's sessions: access stops at once, and old refresh tokens stay revoked after reactivation. Suspensions have no reason field or expiry; an admin lifts them by setting `active`. A sign-in that overlaps the change gets no session, and reactivating never brings back a session from before: the account must sign in again ([tokens](api-auth.md)).
+
+Removing the Driver role, or deactivating, suspending or deleting a Driver, also revokes their deliveries for good and tells the shops concerned ([delivery](artisans.md#delivery-phase-11)).
 
 ## Deletion behaviour
 

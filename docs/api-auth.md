@@ -26,8 +26,9 @@ Base URL in development: `http://127.0.0.1:8000/api` (Android emulator: `http://
 - A user who refreshes at least once every 7 days stays logged in.
 - Logout revokes that refresh token only. Other devices stay logged in.
 - **An access token keeps working after logout until it expires (up to 15 minutes).** The app must discard both tokens on logout.
-- Deactivating, suspending or deleting an account blocks its tokens immediately, and an admin action also revokes its refresh tokens.
+- Deactivating, suspending or deleting an account ends every session for good: access and refresh tokens are refused at once, and reactivating the account does not bring them back. Both carry the account's authentication version (claim `ver`), which the database raises when the account stops being active. A token without it (issued before `accounts` 0013) is refused: `401 token_not_valid`, then sign in again.
 - Changing a password rejects access tokens issued before the change.
+- **Do not go back to unversioned tokens.** `accounts` 0013 refuses to reverse once any version has been raised. That does not protect against earlier code running on the newer database, or a restored older backup: neither checks a version, so a session ended by deactivation or suspension could work again after reactivation until it expires (access 15 minutes; a refresh token that was never blacklisted, 7 days), and a restore also forgets later logouts and revocations. If either is unavoidable, change `DJANGO_SECRET_KEY` first, which signs everyone out.
 
 ## Profile object
 

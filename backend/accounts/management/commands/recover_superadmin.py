@@ -5,6 +5,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import F
 
 from accounts.models import AuditLog, User
 from accounts.services import revoke_refresh_tokens
@@ -34,6 +35,7 @@ class Command(BaseCommand):
             user.set_password(password)
             user.save(update_fields=["password"])
             revoke_refresh_tokens(user)
+            User.objects.filter(pk=user.pk).update(auth_version=F("auth_version") + 1)  # access tokens too
             AuditLog.objects.create(
                 target=user,  # no actor: done on the server
                 action=AuditLog.Action.SUPER_ADMIN_PASSWORD_RECOVERED,

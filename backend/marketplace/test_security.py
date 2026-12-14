@@ -125,7 +125,7 @@ class ShopListTests(ProductCase):
 
 from datetime import timedelta  # noqa: E402
 
-from rest_framework_simplejwt.tokens import AccessToken  # noqa: E402
+from accounts.tokens import AccessToken  # noqa: E402
 
 from accounts.models import AuditLog, User  # noqa: E402
 from catalog.models import AttributeOption  # noqa: E402

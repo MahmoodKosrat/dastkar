@@ -96,17 +96,28 @@ def _apply(user, order, action, target, reason):
             fail("reason", "required", "Say why.")
         checkout._close(order, user, reason, target)
         return
-    was, paid_before = order.status, order.payment_status
     if action == "complete":
-        checkout.consume_stock(order)
-        checkout.settle_cod(order)
+        finish(order, user)
+        return
+    was = order.status
     order.status = target
+    order.save(update_fields=["status", "updated_at"])
+    checkout.record_event(order, user, was, target)
+
+
+def finish(order, actor, reason="", role="", also=()):
+    """Delivered or collected: stock consumed, cash settled, recorded. The one way an order completes, for the shop,
+    the Driver and a Super Admin recording a delivery. The caller holds the order locked and has checked who may."""
+    was, paid_before = order.status, order.payment_status
+    checkout.consume_stock(order)
+    checkout.settle_cod(order)
+    order.status = "delivered"
     order.save(update_fields=["status", "payment_status", "stock_state", "updated_at"])
     changed = order.payment_status != paid_before
     checkout.record_event(
-        order, user, was, target,
-        from_payment=paid_before if changed else "", to_payment=order.payment_status if changed else "",
-    )
+        order, actor, was, "delivered", reason,
+        paid_before if changed else "", order.payment_status if changed else "", also=also, role=role,
+    )  # fmt: skip
 
 
 def order_data(order, unrestricted):

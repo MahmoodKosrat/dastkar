@@ -5,7 +5,7 @@ from unittest import mock
 
 from django.utils import timezone
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import AccessToken
+from accounts.tokens import AccessToken
 
 from accounts.models import User
 from accounts.test_rbac import account
@@ -74,10 +74,10 @@ class AssignmentRace(Race):
 
         return job
 
-    def driving(self, action, attempt=None):
+    def driving(self, action, attempt=None, data=None):
         def job():
             row = attempt or Delivery.objects.get(order_id=self.pk).pk
-            return driver.act(User.objects.get(pk=self.driver.pk), row, action)
+            return driver.act(User.objects.get(pk=self.driver.pk), row, action, data)
 
         return job
 

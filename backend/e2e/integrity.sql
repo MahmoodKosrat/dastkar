@@ -82,6 +82,20 @@ SELECT check_name, found, expected, CASE WHEN found = expected THEN 'PASS' ELSE 
   UNION ALL SELECT 'product notices pointing at another account''s product', count(*), 0 FROM artisans_notification n
     LEFT JOIN artisans_product p ON p.id = n.target_id LEFT JOIN artisans_businessprofile s ON s.id = p.profile_id
     WHERE n.target_type = 'product' AND (p.id IS NULL OR n.user_id <> s.user_id)
+  -- Deliveries
+  UNION ALL SELECT 'lost stock without a written-off delivery, or the reverse', count(*), 0 FROM orders_order o
+    WHERE (o.stock_state = 'lost') <> EXISTS (SELECT 1 FROM deliveries_delivery d WHERE d.order_id = o.id AND d.outcome = 'lost')
+  UNION ALL SELECT 'delivered delivery on an undelivered order', count(*), 0 FROM deliveries_delivery d
+    JOIN orders_order o ON o.id = d.order_id WHERE d.outcome = 'delivered' AND o.status <> 'delivered'
+  UNION ALL SELECT 'finished order with an open delivery', count(*), 0 FROM deliveries_delivery d
+    JOIN orders_order o ON o.id = d.order_id WHERE d.closed_at IS NULL AND o.status IN ('delivered', 'rejected', 'cancelled')
+  UNION ALL SELECT 'goods with a driver on an order not out for delivery', count(*), 0 FROM deliveries_delivery d
+    JOIN orders_order o ON o.id = d.order_id WHERE d.closed_at IS NULL AND d.collected_at IS NOT NULL AND o.status <> 'out_for_delivery'
+  UNION ALL SELECT 'confirmed cash differs from the order total', count(*), 0 FROM deliveries_delivery d
+    JOIN orders_order o ON o.id = d.order_id
+    WHERE d.outcome = 'delivered' AND d.cash_confirmed_iqd IS DISTINCT FROM CASE WHEN o.payment_method = 'cod' THEN o.total_iqd END
+  UNION ALL SELECT 'two open deliveries for one order', count(*), 0 FROM
+    (SELECT 1 FROM deliveries_delivery WHERE closed_at IS NULL GROUP BY order_id HAVING count(*) > 1) d
 ) checks;
 SELECT (SELECT count(*) FROM messaging_conversation) AS conversations, (SELECT count(*) FROM messaging_message) AS messages,
   (SELECT count(*) FROM artisans_notification) AS notices, (SELECT count(*) FROM orders_order) AS orders;
