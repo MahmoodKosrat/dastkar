@@ -99,7 +99,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final yes = await confirm(
       context,
       title: context.tr(T.coConfirmQ),
-      text: '${context.tr(T.coTotal)}: ${iqd(context, quote.total)}\n${context.tr(_simulated ? T.coSimulated : T.coCod)}',
+      text: '${context.tr(T.coTotal)}: ${iqd(context, quote.total)}\n${context.tr(_simulated ? T.coSimulated : T.coCod)}'
+          '${_delivery ? '\n${context.tr(T.discDriver)}' : ''}',
       action: context.tr(T.coPlace),
       keep: context.tr(T.cancel),
       icon: Icons.shopping_bag_outlined,
@@ -108,6 +109,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (!yes || !_mine) return;
     await _submit({
       ..._choice,
+      if (_delivery) 'driver_disclosure': driverDisclosure,
       'items': [
         for (final i in quote.items) {'product': i.product, 'quantity': i.quantity, 'unit_price_iqd': i.unitPrice},
       ],
@@ -247,6 +249,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
         if (_simulated) Notice(context.tr(T.coSimNote), tone: Tone.saffron),
         OrderTotals(quote, simulated: _simulated),
+        if (_delivery) Notice(context.tr(T.discDriver), icon: Icons.local_shipping_outlined),
         FilledButton(onPressed: _confirm, child: Text(context.tr(T.coPlace))),
       ],
     ];

@@ -232,6 +232,10 @@ void main() {
     await tapText(tester, 'Send again');
     expect(server.bodies, hasLength(2));
     expect(server.bodies.first, server.bodies.last);
+    final sent = jsonDecode(server.bodies.first) as Map<String, dynamic>;
+    // A delivery acceptance carries the notice the app showed; a pickup one does not.
+    expect(sent['driver_disclosure'], sent['fulfillment'] == 'delivery' ? 'v1' : null);
+    expect(sent['fulfillment'], 'delivery');
     expect(find.text(ltr('DK-000009')), findsOneWidget);
   });
 

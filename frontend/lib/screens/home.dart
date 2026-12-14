@@ -124,28 +124,3 @@ class _CustomerHomeState extends State<CustomerHome> {
     );
   }
 }
-
-class DriverHome extends StatelessWidget {
-  const DriverHome({super.key, required this.user, required this.onProfile});
-
-  final Account user;
-  final VoidCallback onProfile;
-
-  @override
-  Widget build(BuildContext context) => PageBody(
-    children: [
-      RoleTags(user),
-      FeatureCard(
-        title: context.tr(T.driverActive),
-        text: context.tr(T.driverActiveSub),
-      ),
-      MessageState(
-        icon: Icons.local_shipping_outlined,
-        title: context.tr(T.noDeliveries),
-        text: context.tr(T.noDeliveriesSub),
-      ),
-      Notice(context.tr(T.driverNote)),
-      accountCard(context, onProfile),
-    ],
-  );
-}

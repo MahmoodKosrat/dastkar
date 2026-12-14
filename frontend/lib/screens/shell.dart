@@ -15,6 +15,7 @@ import 'audit.dart';
 import 'categories.dart';
 import 'chat.dart';
 import 'custom_admin.dart';
+import 'driver.dart';
 import 'home.dart';
 import 'notifications.dart';
 import 'orders_admin.dart';
@@ -171,7 +172,7 @@ class _RoleShellState extends State<RoleShell> {
       onProfile: () => _go(AppSection.profile),
     ),
     AppSection.deliveries => DriverHome(
-      user: user,
+      session: widget.session,
       onProfile: () => _go(AppSection.profile),
     ),
     AppSection.dashboard => AdminHome(

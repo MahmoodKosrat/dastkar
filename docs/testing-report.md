@@ -121,7 +121,7 @@ $env:Path += ";C:\flutter_windows_3.50.1-stable\flutter\bin"
 ```
 
 ```powershell
-flutter emulators --launch Medium_Phone_API_37.0
+flutter emulators --launch Medium_Phone_API_37.0s
 ```
 
 4. When the emulator has started, from `frontend\`:
@@ -1370,3 +1370,25 @@ Approved by the owner. `accounts` 0012 and 0013 applied to the development datab
 - **Stored refresh tokens** (checked first, on a throwaway database): the copy stored at sign-in has no version claim and is refused both as a refresh and as an access token; a rotated token's copy is the issued token, and is refused once the account's sessions are ended. The application reads these rows only to revoke them; no token-verify route or Django admin exists.
 - **Before:** a fresh verified backup (`dastkar-20261214-204749.dump`, 4 accounts, 11 audit entries, 56 migrations), kept outside the repository with the earlier ones; no server running and no other connection; the plan listed only these two migrations.
 - **After:** of 46 tables only `accounts_user` (the new column) and `django_migrations` differ; a hash of the account rows over the earlier columns is unchanged; every version is 0; one check constraint, one trigger and one function added (297, 29, 25), with the definitions rehearsed; indexes identical (199); 6 public and 1 private media files identical; one Super Admin; token tables unchanged, so no session was issued; `check` and `makemigrations --check` clean. No test ran against the real database. That legacy tokens are refused rests on the tests: none was issued from real accounts.
+
+## Phase 11.5: Delivery screens (15 December 2026)
+
+Flutter only; no backend file changed. Fake-server widget tests, one Android emulator smoke test against a guarded disposable database, and no test on the real database.
+
+| Run | Result |
+|---|---|
+| `flutter analyze` | Clean |
+| `flutter test`, every test file but the two `live_*` ones (22 files) | 446 of 446 (before the final-review correction below) |
+| `integration_test/delivery_emulator_test.dart` on the emulator, English with Arabic screens | Passed on the fifth run |
+
+The earlier device runs: two failed on the test's own setup (checkout opened without the cart; the test shop offered no delivery), one passed before the wording fixes below, and one hit the disposable server's sign-up limit. After the passing run, an Arabic comma in English address lines was fixed (widget-tested; the screenshots predate it). `notifications_emulator_test.dart` was updated for the new notice sides and analyzed, not run.
+
+`delivery_test.dart` holds 22 new tests: the recipient only from collection and gone after withdrawal or a refused role, exact cash and none when prepaid, a lost failure report not counted twice, work-phone consent, server actions only, offer attempt numbers, the write-off consequences and reason, the Customer's contact removed, the Driver notice tab, one refresh then sign-out for an ended session, and Arabic and Kurdish at 320 wide without overflow. With the private-data drop or the disclosure placement removed on purpose, tests fail.
+
+**Device test:** checkout with the disclosure, work phone and availability, pickup point, offer, notice to delivery, accept, ready, collect, failed try, the Customer's view, cash delivery, a second order written off by the Super Admin (its data set up through the API), the audit entry, and the Driver's screens in Arabic. Not driven on the device: the rest of the actions, custom orders, a prepaid delivery and Kurdish. Screenshots showed three wording faults the tests had passed (the Super Admin's reason labelled as shown to the Customer, "Payment: Payment:" in the audit entry, a bare "Yes" on the write-off button); all fixed and the run repeated.
+
+The Django suite, the live Flutter tests and the live API scripts were not run (Stage 11.6). Kurdish and Arabic wording is a draft.
+
+### Stage 11.5 approval and final review (15 December 2026)
+
+Approved by the owner. The final review of the changed files found one more wording fault: the audit log described a recorded cash delivery as "paid (simulated)". Fixed (it now reads as paid in cash, from the entry's cash amount), with a misplaced code comment; `delivery_test.dart` (22 of 22) and `flutter analyze` were rerun, the full suite and the emulator were not. Real database, read only: 58 migrations, schema, rows and media as after `accounts` 0013 when compared on the same columns; no sign-in since that migration.

@@ -668,9 +668,9 @@ Public registration is unchanged and only creates Customers. The app's account-t
 
 ## Delivery (Phase 11)
 
-Decisions: [DastKar.md](../DastKar.md#delivery-decisions-approved-14-december-2026). Code: `backend/deliveries/`. Built so far (backend only; the app is unchanged): the foundation (11.2), offers, assignment and notices (11.3), and fulfilment with the exceptional resolutions (11.4).
+Decisions: [DastKar.md](../DastKar.md#delivery-decisions-approved-14-december-2026). Code: `backend/deliveries/`. Built: the foundation (11.2), offers, assignment and notices (11.3), fulfilment with the exceptional resolutions (11.4) and the app's screens (11.5).
 
-**Records.** `DriverProfile` (availability, off by default; consented work phone; a random reference shops will see instead of the user id), `PickupPoint` (one private address per shop) and `Delivery` (one attempt: order, attempt number, Driver, pickup copy, step timestamps, outcome). An attempt has no status column: it is offered until `accepted_at`, then `ready_at`, `collected_at`, and `closed_at` with `outcome`. `Order.driver_disclosure` records the delivery notice shown at placement; no app sends it yet (Stage 11.5), so only orders placed through the API with it are eligible. `OrderEvent.actor_role` is the capacity the actor acted in; blank keeps the earlier inference.
+**Records.** `DriverProfile` (availability, off by default; consented work phone; a random reference shops will see instead of the user id), `PickupPoint` (one private address per shop) and `Delivery` (one attempt: order, attempt number, Driver, pickup copy, step timestamps, outcome). An attempt has no status column: it is offered until `accepted_at`, then `ready_at`, `collected_at`, and `closed_at` with `outcome`. `Order.driver_disclosure` records the delivery notice shown at placement; the app sends it on delivery orders since 11.5, so earlier orders and older apps are not eligible. `OrderEvent.actor_role` is the capacity the actor acted in; blank keeps the earlier inference.
 
 **Database rules** (`deliveries` 0001, `orders` 0006):
 
@@ -765,19 +765,27 @@ Every step repeats safely and authorization comes first. Refusals: `not_ready`, 
 
 `change_account` locks the account `FOR NO KEY UPDATE`, so two Drivers carrying each other's parcels can be revoked at once (their cross notices deadlocked under a full lock). The case that remains: a request that also changes the email or phone of both (unique columns lock the row fully); PostgreSQL then aborts one change entirely; the API answers `503 service_unavailable` and the same request can be sent again. No general freedom from deadlocks is claimed.
 
-**Stage 11.5 obligations** (not built; no Flutter file has changed in Phase 11):
+**Screens** (11.5, `frontend/lib/screens/driver.dart` and `delivery_panel.dart`; the app shows only what the server sends and offers only its `actions`):
 
-- Present the delivery disclosure and send `driver_disclosure`; until then nothing placed in the app can be offered.
-- Driver workspace, shop and Super Admin screens (readiness, collection, delivery with cash, failure reports, returns, and the exceptions with their confirmations), Customer delivery details from `GET orders/<id>/delivery/` in each state (`on_the_way`, `failed`, `returned`, `interrupted`).
-- English, Kurdish Sorani and Arabic text for: the codes `amount_mismatch`, `confirmation_required`, `delivery_changed`, `delivery_closed`, `delivery_limit`, `driver_assigned`, `driver_unavailable`, `goods_with_driver`, `not_ready`, `offer_limit`, `order_not_assignable`, `pickup_point_required`, `resolution_not_allowed`, `shop_must_confirm`, `shop_unavailable`, `unresolved_delivery`, `work_phone_in_use`, `work_phone_required`; the failure reasons and timeline reason codes above; the notice kinds `delivery_offered`, `delivery_withdrawn`, `delivery_cancelled`, `delivery_ready`, `delivery_returned`, `delivery_recorded`, `delivery_written_off`, `order_delivery_failed`, `order_delivery_returned`, `order_delivery_interrupted`, `shop_order_collected`, `shop_order_delivered`, `shop_order_delivery_failed`, `shop_order_driver_accepted`, `_declined`, `_released`, `_revoked`, `shop_order_admin_offer`, `_withdraw` and `_return`; the five delivery audit actions (shown as "Updated" today, and `order_status` is not shown); the stuck reason `driver_revoked` (shown with the suspended-Artisan text today); and the Customer delivery states `on_the_way`, `failed`, `returned`, `interrupted`.
-- The bell must count the optional `driver` entry of the notice summary, and the centre needs a Driver tab.
-- The order timeline must show `by: "driver"` and the entries that keep the same status (failed, returned, collected again), which the app may now show as payment steps.
+- **Driver:** the Deliveries section (availability, work phone with consent, offers, active with the five-delivery limit, history) and one delivery, read again every 30 seconds. On `403` or `404` everything private leaves the screen. A step that got no answer is sent again unchanged (a failed try keeps its number).
+- **Artisan:** the pickup point (Artisan Studio) and a delivery section in the shop's order: choose a Driver, withdraw, package ready, goods back.
+- **Customer:** the disclosure at checkout and quotation acceptance (added only to the body that is placed, never to a preview or a retried earlier body), and the Driver's name and phone on the order, removed when they cannot be confirmed.
+- **Super Admin:** the same section in the order screen with record-as-delivered, write-off and return, each with a reason kept in the audit log; a mark on orders whose Driver lost the role; the audit entries.
+- **Notices:** a Driver tab, counted in the bell.
+
+**How soon the app knows.** The server refuses a step at once. The screen learns at its next read: the open Driver delivery, the shop or Super Admin delivery section and the Customer's delivery card read every 30 seconds while in front, and at once when the app returns to the foreground; so a withdrawn or revoked contact can stay visible for about 30 seconds, longer after failed reads. While the server cannot be reached the Driver and shop screens keep what they last showed (the Customer's card hides). The Driver's lists hold no recipient details and are read on opening, pulling or returning; the bell reads every 60 seconds. There is no push, and no instant revocation on the client.
 
 **Phase 13 note.** One integrity test plants faults with `session_replication_role`, so it needs a superuser test database; least-privilege database access must keep the tests' role separate.
 
 **Stage 11.6 obligations** (integration and security review):
 
-- The full Django and Flutter suites on the final code, the HTTP end-to-end scripts, `e2e/integrity.sql` on a synthetic database, and live workflows on the emulator, including that an ended session returns to sign-in.
-- Review the known limits: a change of both email or phone can still deadlock (answered `503`, and its log line wrongly says the database could not be reached); a `QuerySet.update()` or raw SQL revocation sends no notice.
+- Full backend and Flutter regression on the final code, the two `live_*` Flutter tests, the HTTP end-to-end scripts and `e2e/integrity.sql` on a synthetic database.
+- Live API and delivery journeys on the emulator, with ordinary and custom orders, cash on delivery and simulated prepaid.
+- Driver revocation, verified returns, reassignment, decline, release, withdraw, and the Super Admin's offer, recorded delivery, return and write-off.
+- Kurdish and Arabic on a device (11.5 showed only the Driver's screens in Arabic); native-speaker review of the wording.
+- Permanent session invalidation on the actual app: an ended session returns to sign-in.
+- Privacy under stale responses, polling, role loss, account switching and app resume.
+- Notification routing, counts and audience isolation (`notifications_emulator_test.dart` was updated and not run).
+- Review the known limits: the 30-second read above; a change of both email or phone can still deadlock (answered `503`, and its log line wrongly says the database could not be reached); a `QuerySet.update()` or raw SQL revocation sends no notice.
 
 **Later.** A shared store for request limits: Phase 13.

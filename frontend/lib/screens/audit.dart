@@ -9,6 +9,8 @@ import '../l10n.dart';
 import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
+import 'orders.dart' show orderPayment, orderStatus;
+import 'product_public.dart' show iqd;
 import 'users.dart';
 
 T _actionLabel(String action) => switch (action) {
@@ -24,6 +26,11 @@ T _actionLabel(String action) => switch (action) {
   'product_removed' => T.actionProductRemoved,
   'product_restored' => T.actionProductRestored,
   'order_cancelled' => T.actionOrderCancelled,
+  'delivery_offered' => T.actionDlvOffered,
+  'delivery_withdrawn' => T.actionDlvWithdrawn,
+  'delivery_returned' => T.actionDlvReturned,
+  'delivery_recorded' => T.evRecorded,
+  'delivery_written_off' => T.actionDlvWrittenOff,
   final String a when a.startsWith('attribute_') => T.actionAttribute,
   _ => T.actionUpdated,
 };
@@ -77,9 +84,13 @@ const _fields = {
   'icon': T.icon,
   'image': T.image,
   'credentials_reset': T.password,
+  'order_status': T.auditOrderStatus,
+  'payment_status': T.auditPayment,
+  'stock_state': T.auditStock,
 };
 
-String _value(BuildContext context, String field, Object? value) {
+/// [cash]: the entry records cash handed over, so "paid" was not the simulation.
+String _value(BuildContext context, String field, Object? value, {bool cash = false}) {
   if (value == null) return '—';
   if (value is bool) return context.tr(value ? T.yes : T.no);
   if (value is List) {
@@ -96,6 +107,16 @@ String _value(BuildContext context, String field, Object? value) {
                 }),
               )
               .join('، ');
+  }
+  if (field == 'order_status') return context.tr(orderStatus('$value'));
+  if (field == 'payment_status') return context.tr(orderPayment('$value', !cash));
+  if (field == 'stock_state') {
+    return context.tr(switch (value) {
+      'released' => T.heldReleased,
+      'consumed' => T.heldConsumed,
+      'lost' => T.dlvLost,
+      _ => T.heldReserved,
+    });
   }
   if (field == 'status') {
     return context.tr(switch (value) {
@@ -150,11 +171,18 @@ class AuditTile extends StatelessWidget {
           ),
           for (final change in changes)
             Text(
-              '${_fieldLabel(context, change.key)}: '
+              // A payment's words already begin with "Payment".
+              '${change.key == 'payment_status' ? '' : '${_fieldLabel(context, change.key)}: '}'
               '${_value(context, change.key, (change.value as List)[0])} $arrow '
-              '${_value(context, change.key, (change.value as List)[1])}',
+              '${_value(context, change.key, (change.value as List)[1], cash: entry.changes['cash_iqd'] != null)}',
               style: styles.bodySmall,
             ),
+          // A delivery step: which attempt, which Driver (by number only) and the cash confirmed.
+          if (entry.changes['attempt'] case final int attempt) Text(context.tr(T.dlvAttempt, attempt), style: styles.bodySmall),
+          if (entry.changes['driver'] case final int driver)
+            Text('${context.tr(T.auditDriverNo)}: ${ltr('$driver')}', style: styles.bodySmall),
+          if (entry.changes['cash_iqd'] case final int cash)
+            Text('${context.tr(T.dlvCashConfirmed)}: ${iqd(context, cash)}', style: styles.bodySmall),
           if (entry.changes['reason'] is String && (entry.changes['reason'] as String).isNotEmpty)
             Text('${context.tr(T.auditReason)}: ${entry.changes['reason']}', style: styles.bodySmall),
           Text(ltr(formatDateTime(entry.createdAt)), style: styles.bodySmall),
@@ -184,6 +212,11 @@ const _filterActions = [
   'product_removed',
   'product_restored',
   'order_cancelled',
+  'delivery_offered',
+  'delivery_withdrawn',
+  'delivery_returned',
+  'delivery_recorded',
+  'delivery_written_off',
 ];
 
 final _date = RegExp(r'^\d{4}-\d{2}-\d{2}$');

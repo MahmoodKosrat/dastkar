@@ -64,7 +64,7 @@ Dastkar is a multilingual marketplace for handmade and homemade products (gradua
 
 ## Working in this environment (Windows, PowerShell)
 
-- Flutter is not on `PATH` on the owner's machine: `C:\flutter_windows_3.50.1-stable\flutter\bin\flutter.bat`. Emulator: `Medium_Phone_API_37.0`; the app reaches the host at `http://10.0.2.2:8000/api`.
+- Flutter is not on `PATH` on the owner's machine: `C:\flutter_windows_3.50.1-stable\flutter\bin\flutter.bat`. Emulator: `Medium_Phone_API_37.0s`; the app reaches the host at `http://10.0.2.2:8000/api`.
 - Backend commands run from `backend/` with `.venv\Scripts\python`. Tests need PostgreSQL running.
 - The desktop app that hosts the coding session is packaged so that its tool shells see a private copy of `%LOCALAPPDATA%`. Install packages and verify user-facing steps in the Terminal panel, not only in tool shells.
 - Terminal-panel commands must be literal single lines (no pipes or variables); put longer logic in a script file.

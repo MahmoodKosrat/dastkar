@@ -1704,13 +1704,20 @@ class ChatPage {
 
 // --- Notification centre -------------------------------------------------------
 
+/// The notification centre's lists. The Driver's exists for Drivers only.
+enum NoticeSide { customer, shop, driver }
+
 /// One entry of the notification centre. It holds what names the event and opens its screen,
 /// nothing else.
 class AppNotice {
   AppNotice.fromJson(Map<String, dynamic> json)
     : id = json['id'] as int,
       kind = json['kind'] as String,
-      shop = json['audience'] == 'shop',
+      side = switch (json['audience']) {
+        'shop' => NoticeSide.shop,
+        'driver' => NoticeSide.driver,
+        _ => NoticeSide.customer,
+      },
       activityAt = _date(json['activity_at'])!,
       read = json['read'] as bool,
       canMarkRead = json['can_mark_read'] as bool,
@@ -1722,8 +1729,10 @@ class AppNotice {
   final int id;
   final String kind;
 
+  final NoticeSide side;
+
   /// The Artisan and applicant side.
-  final bool shop;
+  bool get shop => side == NoticeSide.shop;
 
   /// When it last happened: a grouped message notice moves up as messages arrive.
   final DateTime activityAt;
@@ -1747,7 +1756,7 @@ class AppNotice {
 
 /// Unread notices per audience, message notices among them.
 class NoticeCounts {
-  const NoticeCounts({this.customer = 0, this.customerMessages = 0, this.shop = 0, this.shopMessages = 0});
+  const NoticeCounts({this.customer = 0, this.customerMessages = 0, this.shop = 0, this.shopMessages = 0, this.driver = 0});
 
   factory NoticeCounts.fromJson(Map<String, dynamic> json) {
     final customer = json['customer'] as Map<String, dynamic>;
@@ -1757,6 +1766,8 @@ class NoticeCounts {
       customerMessages: customer['unread_messages'] as int,
       shop: shop['unread'] as int,
       shopMessages: shop['unread_messages'] as int,
+      // Sent to Drivers only, and never part of the other two.
+      driver: (json['driver'] as Map<String, dynamic>?)?['unread'] as int? ?? 0,
     );
   }
 
@@ -1764,12 +1775,160 @@ class NoticeCounts {
   final int customerMessages;
   final int shop;
   final int shopMessages;
+  final int driver;
 
-  int get total => customer + shop;
-  int of(bool shopSide) => shopSide ? shop : customer;
+  int get total => customer + shop + driver;
+  int of(NoticeSide side) => switch (side) {
+    NoticeSide.customer => customer,
+    NoticeSide.shop => shop,
+    NoticeSide.driver => driver,
+  };
 
   /// What "mark all as read" can clear.
-  int markable(bool shopSide) => shopSide ? shop - shopMessages : customer - customerMessages;
+  int markable(NoticeSide side) => switch (side) {
+    NoticeSide.customer => customer - customerMessages,
+    NoticeSide.shop => shop - shopMessages,
+    NoticeSide.driver => driver,
+  };
 
-  Object get fields => (customer, customerMessages, shop, shopMessages);
+  Object get fields => (customer, customerMessages, shop, shopMessages, driver);
+}
+
+/// The version of the delivery notice this app shows; sent when a delivery order is placed.
+const driverDisclosure = 'v1';
+
+// --- Delivery (Phase 11). Only what the server sends at each stage: a field it leaves out is null. -------
+
+/// The Driver's own availability and work phone.
+class DriverProfileData {
+  DriverProfileData.fromJson(Map<String, dynamic> json)
+    : available = json['available'] as bool,
+      workPhone = json['work_phone'] as String,
+      consented = json['consent_at'] != null,
+      blocked = json['blocked'] != null;
+
+  final bool available;
+  final String workPhone;
+  final bool consented;
+
+  /// Goods from a revoked delivery are still unresolved: no new work.
+  final bool blocked;
+}
+
+/// One of the Driver's deliveries.
+class DriverDelivery {
+  DriverDelivery.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      state = json['state'] as String,
+      outcome = json['outcome'] as String? ?? '',
+      number = json['order_number'] as String,
+      shopName = json['shop_name'] as String,
+      dropoffCity = (json['dropoff'] as Map<String, dynamic>)['city'] as String,
+      dropoffDistrict = (json['dropoff'] as Map<String, dynamic>)['district'] as String,
+      offeredAt = _date(json['offered_at']),
+      closedAt = _date(json['closed_at']),
+      readyAt = _date(json['ready_at']),
+      actions = _strings(json['actions']),
+      pickup = json['pickup'] as Map<String, dynamic>?,
+      itemCount = json['item_count'] as int?,
+      cash = json['cash_to_collect_iqd'] as int?,
+      cashConfirmed = json['cash_confirmed_iqd'] as int?,
+      shopPhone = json['shop_phone'] as String?,
+      recipient = json['recipient'] as Map<String, dynamic>?,
+      failureCount = (json['failures'] as Map<String, dynamic>?)?['count'] as int? ?? 0,
+      failureReason = (json['failures'] as Map<String, dynamic>?)?['reason'] as String? ?? '',
+      items = [
+        for (final i in json['items'] as List<dynamic>? ?? const [])
+          (title: (i as Map<String, dynamic>)['title'] as String?, quantity: i['quantity'] as int),
+      ];
+
+  final int id;
+
+  /// offered, accepted, collected or closed; [outcome] says how a closed one ended.
+  final String state;
+  final String outcome;
+  final String number;
+  final String shopName;
+  final String dropoffCity;
+  final String dropoffDistrict;
+  final DateTime? offeredAt;
+  final DateTime? closedAt;
+  final DateTime? readyAt;
+
+  /// Decided by the server; the app shows the matching buttons only.
+  final List<String> actions;
+
+  /// `city`, `district` and, once accepted, `address` and `directions`.
+  final Map<String, dynamic>? pickup;
+  final int? itemCount;
+
+  /// Cash to collect; zero for an order paid in advance.
+  final int? cash;
+  final int? cashConfirmed;
+  final String? shopPhone;
+
+  /// Sent only from collection until the delivery closes.
+  final Map<String, dynamic>? recipient;
+  final int failureCount;
+  final String failureReason;
+
+  /// A custom line has no title: it is the Customer's own words.
+  final List<({String? title, int quantity})> items;
+}
+
+/// An attempt, as the shop or the Super Admin sees it.
+class DeliveryAttempt {
+  DeliveryAttempt.fromJson(Map<String, dynamic> json)
+    : number = json['attempt'] as int,
+      state = json['state'] as String,
+      outcome = json['outcome'] as String? ?? '',
+      driverName = (json['driver'] as Map<String, dynamic>)['name'] as String,
+      workPhone = (json['driver'] as Map<String, dynamic>)['work_phone'] as String?,
+      offeredAt = _date(json['offered_at']),
+      readyAt = _date(json['ready_at']),
+      collectedAt = _date(json['collected_at']),
+      closedAt = _date(json['closed_at']),
+      failureCount = (json['failures'] as Map<String, dynamic>?)?['count'] as int? ?? 0,
+      failureReason = (json['failures'] as Map<String, dynamic>?)?['reason'] as String? ?? '',
+      actions = _strings(json['actions']);
+
+  final int number;
+  final String state;
+  final String outcome;
+  final String driverName;
+  final String? workPhone;
+  final DateTime? offeredAt;
+  final DateTime? readyAt;
+  final DateTime? collectedAt;
+  final DateTime? closedAt;
+  final int failureCount;
+  final String failureReason;
+  final List<String> actions;
+}
+
+class DeliveryAttempts {
+  DeliveryAttempts.fromJson(Map<String, dynamic> json)
+    : results = [for (final a in json['results'] as List<dynamic>) DeliveryAttempt.fromJson(a as Map<String, dynamic>)],
+      next = json['next_attempt'] as int,
+      blocked = json['blocked'] as String?;
+
+  final List<DeliveryAttempt> results;
+
+  /// The number a new offer must carry, so a repeated request never makes a second one.
+  final int next;
+
+  /// Why nothing can be offered now, or null.
+  final String? blocked;
+}
+
+/// What the Customer may see of the delivery under way.
+class CustomerDelivery {
+  CustomerDelivery.fromJson(Map<String, dynamic> json)
+    : state = json['state'] as String,
+      driverName = (json['driver'] as Map<String, dynamic>?)?['name'] as String?,
+      workPhone = (json['driver'] as Map<String, dynamic>?)?['work_phone'] as String?;
+
+  final String state;
+  final String? driverName;
+  final String? workPhone;
 }

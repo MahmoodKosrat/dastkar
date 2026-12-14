@@ -20,6 +20,7 @@ import 'artisan_apply.dart' show ApplicationStatusScreen;
 import 'artisan_studio.dart' show ArtisanStudio;
 import 'chat.dart';
 import 'custom_requests.dart';
+import 'driver.dart';
 import 'orders.dart' show OrderScreen, OrdersScreen, orderStatus;
 import 'product_studio.dart' show MyProductsScreen, ProductScreen;
 import 'profile.dart' show ProfileView;
@@ -28,14 +29,14 @@ import 'shop_custom.dart';
 void openNotifications(
   BuildContext context,
   Session session, {
-  bool shop = false,
+  NoticeSide side = NoticeSide.customer,
 }) => Navigator.of(context).push<void>(
   MaterialPageRoute(
-    builder: (_) => NotificationsScreen(session: session, shop: shop),
+    builder: (_) => NotificationsScreen(session: session, side: side),
   ),
 );
 
-/// The app bar bell: everything unread on both sides.
+/// The app bar bell: everything unread on every side.
 class NotificationBell extends StatelessWidget {
   const NotificationBell({super.key, required this.session});
 
@@ -55,7 +56,8 @@ class NotificationBell extends StatelessWidget {
         onPressed: () => openNotifications(
           context,
           session,
-          shop: counts.customer == 0 && counts.shop > 0,
+          // Opens where something is unread.
+          side: NoticeSide.values.firstWhere((s) => counts.of(s) > 0, orElse: () => NoticeSide.customer),
         ),
       );
     },
@@ -100,6 +102,16 @@ class NotificationBell extends StatelessWidget {
       'shop_order_expired' => T.crExpired,
       'shop_order_cancelled' => T.notifCustomerCancelled,
       'shop_order_admin' => T.notifAdminCancelled,
+      'shop_order_driver_accepted' => T.notifShopAccepted,
+      'shop_order_driver_declined' => T.notifShopDeclined,
+      'shop_order_driver_released' => T.notifShopReleased,
+      'shop_order_driver_revoked' => T.notifShopRevoked,
+      'shop_order_collected' => T.notifShopCollected,
+      'shop_order_delivered' => T.ordDelivered,
+      'shop_order_delivery_failed' => T.evFailed,
+      'shop_order_admin_offer' => T.notifShopAdminOffer,
+      'shop_order_admin_withdraw' => T.actionDlvWithdrawn,
+      'shop_order_admin_return' => T.actionDlvReturned,
       _ => null,
     };
     return entry(
@@ -121,9 +133,25 @@ class NotificationBell extends StatelessWidget {
       'order_admin_cancelled' => t(T.notifAdminCancelled),
       'order_expired' => t(T.crExpired),
       'order_refunded' => t(T.coRefunded),
+      'order_delivery_failed' => t(T.dlvCustFailed),
+      'order_delivery_returned' => t(T.evReturned),
+      'order_delivery_interrupted' => t(T.dlvCustInterrupted),
       _ => null,
     };
     return entry(Icons.shopping_bag_outlined, T.notifOrder, text, number);
+  }
+  if (kind.startsWith('delivery_')) {
+    final key = switch (kind) {
+      'delivery_offered' => T.notifDrvOffer,
+      'delivery_withdrawn' => T.notifDrvWithdrawn,
+      'delivery_cancelled' => T.notifDrvCancelled,
+      'delivery_ready' => T.dlvReadyNow,
+      'delivery_returned' => T.notifDrvReturned,
+      'delivery_recorded' => T.evRecorded,
+      'delivery_written_off' => T.notifDrvWrittenOff,
+      _ => null,
+    };
+    return entry(Icons.local_shipping_outlined, T.notifDelivery, line(key), number);
   }
   if (kind.startsWith('shop_custom_') || kind.startsWith('custom_')) {
     final key = switch (kind) {
@@ -194,13 +222,13 @@ class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({
     super.key,
     required this.session,
-    this.shop = false,
+    this.side = NoticeSide.customer,
   });
 
   final Session session;
 
-  /// Opens on the Artisan and applicant side.
-  final bool shop;
+  /// The list it opens on.
+  final NoticeSide side;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -212,18 +240,23 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   NotificationStore get store => session.notices;
   MessagingStore get messaging => session.messaging;
   late final int _epoch = store.epoch;
+  late final List<NoticeSide> _sides = [
+    NoticeSide.customer,
+    NoticeSide.shop,
+    if (session.user?.isDriver ?? false) NoticeSide.driver,
+  ];
   late final TabController _tabs = TabController(
-    length: 2,
+    length: _sides.length,
     vsync: this,
-    initialIndex: widget.shop ? 1 : 0,
+    initialIndex: _sides.contains(widget.side) ? _sides.indexOf(widget.side) : 0,
   );
   late final Poller _poller;
   ModalRoute<Object?>? _route;
-  final _opened = <bool>{}; // sides already read in full
+  final _opened = <NoticeSide>{}; // sides already read in full
   bool _busy = false;
   bool _loadingMore = false;
 
-  bool get _shop => _tabs.index == 1;
+  NoticeSide get _side => _sides[_tabs.index];
 
   @override
   void initState() {
@@ -254,9 +287,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   /// Only the list in front is asked, and none while another screen covers it.
   Future<void> _tick() async {
     if (!(_route?.isCurrent ?? true) || _epoch != store.epoch) return;
-    final shop = _shop;
-    await store.refresh(shop, full: !_opened.contains(shop));
-    _opened.add(shop);
+    final side = _side;
+    await store.refresh(side, full: !_opened.contains(side));
+    _opened.add(side);
     store.summaryNow();
   }
 
@@ -267,29 +300,29 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
   }
 
-  Future<void> _reload(bool shop) async {
+  Future<void> _reload(NoticeSide side) async {
     try {
-      await store.refresh(shop, full: true);
+      await store.refresh(side, full: true);
       store.summaryNow(); // through its poller: never a second summary request beside it
     } on ApiError {
       // The list shows the failure itself.
     }
   }
 
-  Future<void> _markAll(bool shop) async {
+  Future<void> _markAll(NoticeSide side) async {
     setState(() => _busy = true);
     try {
-      await store.markAllRead(shop);
+      await store.markAllRead(side);
     } on ApiError catch (error) {
       _say(error);
     }
     if (mounted) setState(() => _busy = false);
   }
 
-  Future<void> _more(bool shop) async {
+  Future<void> _more(NoticeSide side) async {
     setState(() => _loadingMore = true);
     try {
-      await store.loadMore(shop);
+      await store.loadMore(side);
     } on ApiError catch (error) {
       _say(error);
     }
@@ -361,6 +394,14 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 target: ChatTarget.conversation(n.targetRef!, shop: n.shop),
               ),
       );
+    } else if (kind.startsWith('delivery_')) {
+      if (!(session.user?.isDriver ?? false)) {
+        await _gone(); // these screens belong to the Driver role
+      } else if (id == null) {
+        await _show(_workspace()); // withdrawn, revoked or cancelled: nothing of that one to show
+      } else {
+        await _ifThere(() => api.driverDelivery(id), DriverDeliveryScreen(session: session, id: id));
+      }
     } else if (kind.startsWith('order_')) {
       id == null
           ? await _show(OrdersScreen(session: session))
@@ -410,25 +451,29 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
   }
 
+  Widget _workspace() => Builder(
+    builder: (context) => Scaffold(
+      appBar: AppBar(title: Text(context.tr(T.deliveries))),
+      body: SafeArea(
+        top: false,
+        child: DriverHome(session: session, onProfile: () => Navigator.of(context).push<void>(_profilePage())),
+      ),
+    ),
+  );
+
+  Route<void> _profilePage() => MaterialPageRoute(
+    builder: (context) => Scaffold(
+      appBar: AppBar(title: Text(context.tr(T.profile))),
+      body: SafeArea(top: false, child: ProfileView(session: session)),
+    ),
+  );
+
   Widget _studio() => Builder(
     builder: (context) => Scaffold(
       appBar: AppBar(title: Text(context.tr(T.artisanStudio))),
       body: SafeArea(
         top: false,
-        child: ArtisanStudio(
-          session: session,
-          onProfile: () => Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (context) => Scaffold(
-                appBar: AppBar(title: Text(context.tr(T.profile))),
-                body: SafeArea(
-                  top: false,
-                  child: ProfileView(session: session),
-                ),
-              ),
-            ),
-          ),
-        ),
+        child: ArtisanStudio(session: session, onProfile: () => Navigator.of(context).push<void>(_profilePage())),
       ),
     ),
   );
@@ -455,8 +500,15 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           bottom: TabBar(
             controller: _tabs,
             tabs: [
-              tab(T.customer, store.counts.customer),
-              tab(T.artisan, store.counts.shop),
+              for (final side in _sides)
+                tab(
+                  switch (side) {
+                    NoticeSide.customer => T.customer,
+                    NoticeSide.shop => T.artisan,
+                    NoticeSide.driver => T.driver,
+                  },
+                  store.counts.of(side),
+                ),
             ],
           ),
         ),
@@ -466,18 +518,18 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               ? const SizedBox.shrink()
               : TabBarView(
                   controller: _tabs,
-                  children: [_feed(context, false), _feed(context, true)],
+                  children: [for (final side in _sides) _feed(context, side)],
                 ),
         ),
       );
     },
   );
 
-  Widget _feed(BuildContext context, bool shop) {
-    final box = store.feed(shop);
+  Widget _feed(BuildContext context, NoticeSide side) {
+    final box = store.feed(side);
     final styles = Theme.of(context).textTheme;
     return RefreshIndicator(
-      onRefresh: () => _reload(shop),
+      onRefresh: () => _reload(side),
       child: PageBody(
         maxWidth: 720,
         padding: 16,
@@ -489,9 +541,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: TextButton.icon(
-              onPressed: _busy || store.counts.markable(shop) <= 0
+              onPressed: _busy || store.counts.markable(side) <= 0
                   ? null
-                  : () => _markAll(shop),
+                  : () => _markAll(side),
               icon: const Icon(Icons.done_all),
               label: Text(context.tr(T.notifMarkAll)),
             ),
@@ -510,7 +562,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           if (box.next != null)
             Center(
               child: OutlinedButton(
-                onPressed: _loadingMore ? null : () => _more(shop),
+                onPressed: _loadingMore ? null : () => _more(side),
                 child: Text(context.tr(T.loadMore)),
               ),
             ),

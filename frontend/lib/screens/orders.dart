@@ -14,6 +14,8 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'chat.dart';
 import 'checkout.dart' show OrderTotals;
+import 'delivery_panel.dart';
+import 'driver.dart' show failureReasons;
 import 'product_public.dart' show iqd;
 
 Future<void> openOrders(BuildContext context, Session session) =>
@@ -56,6 +58,7 @@ String _closed(BuildContext context, String status, String by, String reason, bo
     final what = context.tr(status == 'rejected' ? T.ordShopRejected : T.ordShopCancelled);
     return '$what\n${context.tr(T.auditReason)}: $reason';
   }
+  if (reason == 'goods_written_off') return context.tr(T.evWrittenOff);
   if (by == 'admin') return '${context.tr(T.ordAdminCancelled)}\n${context.tr(T.auditReason)}: $reason';
   if (by == 'customer' && artisan) return context.tr(T.ordCustomerCancelled);
   return context.tr(_cancelled(reason));
@@ -293,6 +296,7 @@ class OrderCard extends StatelessWidget {
               if (artisan && order.shopName.isNotEmpty) Text(order.shopName, style: styles.bodySmall),
               if (order.custom) const CustomOrderLabel(),
               Text(context.tr(orderStatus(order.status)), style: styles.titleSmall?.copyWith(color: Palette.primary)),
+              if (order.stuckReason == 'driver_revoked') Notice(context.tr(T.ordStuckDriver), tone: Tone.saffron),
               if (artisan || order.canPay) Text(context.tr(orderPayment(order.paymentStatus, order.simulated))),
               Row(
                 spacing: 12,
@@ -580,7 +584,13 @@ class _OrderScreenState extends State<OrderScreen> {
       if (!artisan && order.status == 'pending' && !order.canPay)
         Text(context.tr(order.pickup ? T.coPickupLater : T.coWaiting), textAlign: TextAlign.center),
       if (order.stuckReason.isNotEmpty)
-        Notice.error(context.tr(order.stuckReason == 'role_removed' ? T.ordStuckRole : T.ordStuckSuspended)),
+        Notice.error(
+          context.tr(switch (order.stuckReason) {
+            'role_removed' => T.ordStuckRole,
+            'driver_revoked' => T.ordStuckDriver,
+            _ => T.ordStuckSuspended,
+          }),
+        ),
       if (widget.artisan && order.status == 'pending' && !unpaid && !order.actions.contains('confirm'))
         Notice(context.tr(T.ordRestricted), tone: Tone.saffron),
       if (_message != null) Notice.error(context.tr(_message!)),
@@ -596,6 +606,11 @@ class _OrderScreenState extends State<OrderScreen> {
             for (final line in place) Text(line),
           ],
         ),
+      if (!order.pickup && order.id != null)
+        if (_shopSide)
+          DeliveryPanel(key: const ValueKey('delivery'), session: session, order: order, admin: widget.admin, onChanged: _load)
+        else if (order.status == 'out_for_delivery')
+          CustomerDeliveryCard(key: const ValueKey('delivery'), session: session, order: order),
       // The Super Admin reads no private messages.
       if (!widget.admin && order.id != null)
         ChatButton(
@@ -634,7 +649,10 @@ class _OrderScreenState extends State<OrderScreen> {
       if (order.timeline.isNotEmpty)
         Section(
           title: context.tr(T.ordTimeline),
-          children: [for (final e in order.timeline) Text('${_when(e.at)}\n${_event(context, e)}')],
+          children: [
+            for (final e in order.timeline)
+              Text('${_when(e.at)}\n${_event(context, e)}${e.by == 'driver' ? '\n${context.tr(T.evByDriver)}' : ''}'),
+          ],
         ),
       if (widget.placed != null) ...[
         OutlinedButton(
@@ -653,6 +671,20 @@ class _OrderScreenState extends State<OrderScreen> {
   }
 
   String _event(BuildContext context, OrderEventRow e) {
+    final paidNow = e.paymentStatus.isEmpty ? '' : '\n${context.tr(orderPayment(e.paymentStatus, _order!.simulated))}';
+    // Delivery steps carry a code, not words; several of them leave the order's status as it was.
+    if (e.reason.startsWith('delivery_failed:')) {
+      final why = failureReasons[e.reason.split(':').last] ?? T.failOther;
+      return '${context.tr(T.evFailed)}: ${context.tr(why)}';
+    }
+    final step = switch (e.reason) {
+      'delivery_returned' => T.evReturned,
+      'delivery_recollected' => T.evRecollected,
+      'delivery_recorded' => T.evRecorded,
+      'goods_written_off' => T.evWrittenOff,
+      _ => null,
+    };
+    if (step != null) return '${context.tr(step)}$paidNow';
     if (e.fromStatus.isEmpty) return context.tr(e.status == 'confirmed' ? T.ordPlacedConfirmedEvent : T.ordPlacedEvent);
     if (e.status == 'confirmed' && e.by == 'system') return context.tr(T.ordAutoConfirmedEvent); // paid custom order
     if (e.status == 'cancelled' || e.status == 'rejected') {

@@ -6,8 +6,39 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'l10n.dart';
 
+/// Delivery refusals (Phase 11), by the API's code.
+const _deliveryErrors = {
+  'amount_mismatch': T.errAmountMismatch,
+  'confirmation_required': T.errConfirm,
+  'delivery_changed': T.errDlvChanged,
+  'delivery_closed': T.errDlvClosed,
+  'delivery_limit': T.errDlvLimit,
+  'driver_assigned': T.errDriverAssigned,
+  'driver_unavailable': T.errDriverUnavailable,
+  'goods_with_driver': T.errGoodsWithDriver,
+  'invalid_transition': T.errStepInvalid,
+  'not_ready': T.errNotReady,
+  'offer_limit': T.errOfferLimit,
+  'order_not_assignable': T.errNotAssignable,
+  'pickup_point_required': T.dlvPickupMissing,
+  'resolution_not_allowed': T.errResolution,
+  'shop_must_confirm': T.errShopConfirm,
+  'shop_unavailable': T.errShopUnavailable,
+  'unresolved_delivery': T.errUnresolved,
+  'work_phone_in_use': T.errPhoneInUse,
+  'work_phone_required': T.errPhoneRequired,
+};
+
+/// The same words for a refusal code the server only names (why nothing can be offered now).
+T deliveryCode(String code) => _deliveryErrors[code] ?? T.errNotAssignable;
+
 String errorText(BuildContext context, ApiError error) {
   final general = error.fieldCodes['non_field_errors'] ?? const [];
+  if (_deliveryErrors[error.code] case final key?) return context.tr(key);
+  if (error.fieldCodes['work_phone']?.contains('required') == true) {
+    return context.tr(T.errPhoneRequired);
+  }
+  if (error.fieldCodes['accept_work_phone'] != null) return context.tr(T.errPhoneShare);
   return switch (error.code) {
     'invalid_credentials' => context.tr(T.badLogin),
     'throttled' =>

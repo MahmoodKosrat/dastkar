@@ -115,7 +115,8 @@ class _AcceptQuoteScreenState extends State<AcceptQuoteScreen> {
       context,
       title: context.tr(T.caConfirmQ),
       text: '${context.tr(T.coTotal)}: ${iqd(context, review.total)}\n'
-          '${context.tr(_simulated ? T.caOnlineNote : T.caCashNote)}\n${context.tr(T.caAgreement)}',
+          '${context.tr(_simulated ? T.caOnlineNote : T.caCashNote)}\n${context.tr(T.caAgreement)}'
+          '${_delivery ? '\n${context.tr(T.discDriver)}' : ''}',
       action: context.tr(T.crAccept),
       keep: context.tr(T.cancel),
       icon: Icons.handshake_outlined,
@@ -125,6 +126,7 @@ class _AcceptQuoteScreenState extends State<AcceptQuoteScreen> {
     final line = review.items.single;
     await _send({
       ..._choice,
+      if (_delivery) 'driver_disclosure': driverDisclosure,
       'unit_price_iqd': line.unitPrice,
       'quantity': line.quantity,
       'delivery_fee_iqd': review.deliveryFee,
@@ -286,6 +288,7 @@ class _AcceptQuoteScreenState extends State<AcceptQuoteScreen> {
         if (_simulated) Notice(context.tr(T.coSimNote)),
         OrderTotals(review, simulated: _simulated),
         Notice(context.tr(T.caAgreement)),
+        if (_delivery) Notice(context.tr(T.discDriver), icon: Icons.local_shipping_outlined),
         BusyButton(label: context.tr(T.crAccept), busy: _sending, onPressed: _confirm),
       ],
     ];

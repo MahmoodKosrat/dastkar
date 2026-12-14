@@ -11,6 +11,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:dastkar/models.dart';
 import 'package:dastkar/api.dart';
 import 'package:dastkar/l10n.dart';
 import 'package:dastkar/main.dart';
@@ -389,7 +390,7 @@ void main() {
       tester,
       () async =>
           session.notices
-              .feed(false)
+              .feed(NoticeSide.customer)
               .rows
               .where((n) => n.isMessage && !n.read)
               .length ==
@@ -398,7 +399,7 @@ void main() {
       tries: 200, // the open list asks every 30 seconds
     );
     expect(
-      session.notices.feed(false).rows.where((n) => n.isMessage),
+      session.notices.feed(NoticeSide.customer).rows.where((n) => n.isMessage),
       hasLength(2),
       reason: 'the read one stays as history',
     );
@@ -406,7 +407,7 @@ void main() {
     // --- The Artisan on the same phone ------------------------------------------------------------
     await signIn(artisanEmail);
     expect(
-      session.notices.feed(false).rows,
+      session.notices.feed(NoticeSide.customer).rows,
       isEmpty,
       reason: 'nothing of the Customer stays',
     );
@@ -458,7 +459,7 @@ void main() {
     await session.logout();
     await tester.pump(const Duration(seconds: 2));
     expect(session.notices.counts.total, 0);
-    expect(session.notices.feed(true).rows, isEmpty);
+    expect(session.notices.feed(NoticeSide.shop).rows, isEmpty);
     expect(find.byType(NotificationBell), findsNothing);
     await tester.pumpWidget(const SizedBox());
   }, timeout: const Timeout(Duration(minutes: 15)));

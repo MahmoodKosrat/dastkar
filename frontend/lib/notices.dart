@@ -37,9 +37,8 @@ class NotificationStore extends ChangeNotifier {
       0; // changes with the account: answers for an earlier one are dropped
   int get epoch => _epoch;
   NoticeCounts counts = const NoticeCounts();
-  NoticeFeed _customer = NoticeFeed();
-  NoticeFeed _shop = NoticeFeed();
-  NoticeFeed feed(bool shop) => shop ? _shop : _customer;
+  final _feeds = <NoticeSide, NoticeFeed>{};
+  NoticeFeed feed(NoticeSide side) => _feeds[side] ??= NoticeFeed();
 
   Poller? _summary;
   int _watchers = 0;
@@ -56,8 +55,9 @@ class NotificationStore extends ChangeNotifier {
     final now = (messaging.customerUnread, messaging.shopUnread);
     if (_returns != messaging.longAbsences) {
       _returns = messaging.longAbsences;
-      _customer.stale = true;
-      _shop.stale = true;
+      for (final box in _feeds.values) {
+        box.stale = true;
+      }
     }
     if (now == _conversations && _reads == messaging.reads) return;
     _conversations = now;
@@ -94,20 +94,20 @@ class NotificationStore extends ChangeNotifier {
 
   /// Reads the first page again. It replaces its own range, so what the server no longer returns
   /// there disappears and a bumped notice moves up once; older pages stay until a [full] reload.
-  Future<void> refresh(bool shop, {bool full = false}) async {
+  Future<void> refresh(NoticeSide side, {bool full = false}) async {
     final epoch = _epoch;
     final asked = changes;
-    final box = feed(shop);
+    final box = feed(side);
     final ({List<AppNotice> rows, String? next}) page;
     try {
-      page = await api.notices(shop: shop);
+      page = await api.notices(side: side);
     } on ApiError catch (error) {
-      if (epoch != _epoch || !identical(box, feed(shop))) return;
+      if (epoch != _epoch || !identical(box, feed(side))) return;
       box.error = error;
       notifyListeners();
       rethrow;
     }
-    if (epoch != _epoch || asked != changes || !identical(box, feed(shop))) {
+    if (epoch != _epoch || asked != changes || !identical(box, feed(side))) {
       return;
     }
     final seen = {for (final n in page.rows) n.id};
@@ -142,14 +142,14 @@ class NotificationStore extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
-  Future<void> loadMore(bool shop) async {
+  Future<void> loadMore(NoticeSide side) async {
     final epoch = _epoch;
     final asked = changes;
-    final box = feed(shop);
+    final box = feed(side);
     final cursor = box.next;
     if (cursor == null) return;
-    final page = await api.notices(shop: shop, cursor: cursor);
-    if (epoch != _epoch || asked != changes || !identical(box, feed(shop))) {
+    final page = await api.notices(side: side, cursor: cursor);
+    if (epoch != _epoch || asked != changes || !identical(box, feed(side))) {
       return;
     }
     if (cursor != box.next) return;
@@ -168,7 +168,7 @@ class NotificationStore extends ChangeNotifier {
   Future<void> markRead(AppNotice notice) async {
     if (!notice.canMarkRead || notice.read) return;
     final epoch = _epoch;
-    final box = feed(notice.shop);
+    final box = feed(notice.side);
     final updated = await api.readNotice(notice.id);
     if (epoch != _epoch) return;
     changes++;
@@ -177,19 +177,20 @@ class NotificationStore extends ChangeNotifier {
     summaryNow();
   }
 
-  Future<void> markAllRead(bool shop) async {
+  Future<void> markAllRead(NoticeSide side) async {
     final epoch = _epoch;
-    final next = await api.readAllNotices(shop: shop);
+    final next = await api.readAllNotices(side: side);
     if (epoch != _epoch) return;
     changes++;
     _setCounts(next);
-    await refresh(shop, full: true);
+    await refresh(side, full: true);
   }
 
   /// The account's roles changed: what the Artisan side may show is asked again. Applicants and
   /// former Artisans keep their decisions, so the side is reloaded, not removed.
   void rolesChanged() {
-    _shop = NoticeFeed();
+    _feeds.remove(NoticeSide.shop);
+    _feeds.remove(NoticeSide.driver);
     notifyListeners();
     summaryNow();
   }
@@ -200,8 +201,7 @@ class NotificationStore extends ChangeNotifier {
     messaging.stop(_summary);
     _summary = null;
     counts = const NoticeCounts();
-    _customer = NoticeFeed();
-    _shop = NoticeFeed();
+    _feeds.clear();
     _conversations = (0, 0);
     notifyListeners();
   }

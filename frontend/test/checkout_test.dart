@@ -134,6 +134,7 @@ void main() {
       'fulfillment': 'delivery',
       'address': 1,
       'payment_method': 'cod',
+      'driver_disclosure': 'v1', // the delivery notice this app showed
       'items': [
         {'product': 7, 'quantity': 2, 'unit_price_iqd': 9000},
       ],
@@ -162,6 +163,7 @@ void main() {
     await tester.pumpAndSettle();
     final sent = jsonDecode(server.bodies.single) as Map<String, dynamic>;
     expect((sent['fulfillment'], sent['address'], sent['delivery_fee_iqd']), ('pickup', null, 0));
+    expect(sent.containsKey('driver_disclosure'), isFalse, reason: 'nothing is shared with a Driver for pickup');
   });
 
   testWidgets('after a lost answer, checking creates nothing; sending again is explicit', (tester) async {
@@ -180,6 +182,28 @@ void main() {
     expect(server.keys.toSet(), hasLength(1));
     expect(server.bodies.toSet(), hasLength(1));
     expect(find.textContaining('DK-000007'), findsOneWidget);
+  });
+
+  testWidgets('an unanswered order saved by the earlier app is sent again exactly as it was', (tester) async {
+    phone(tester, const Size(390, 1600));
+    final saved = {
+      'fulfillment': 'delivery',
+      'address': 1,
+      'payment_method': 'cod',
+      'items': [
+        {'product': 7, 'quantity': 2, 'unit_price_iqd': 9000},
+      ],
+      'delivery_fee_iqd': 2500,
+      'total_iqd': 20500,
+    };
+    final store = MemoryStore()..values['checkout_1'] = jsonEncode({'key': 'k' * 32, 'body': saved});
+    final server = Server();
+    final session = await fakeSession(server.call, user: account(), store: store);
+    await open(tester, session, CheckoutScreen(session: session));
+    await tapText(tester, 'Check status');
+    await tapText(tester, 'Send again');
+    // Adding the disclosure now would change the request's fingerprint and be refused.
+    expect(jsonDecode(server.bodies.single), saved);
   });
 
   testWidgets('a check that finds the order shows it', (tester) async {

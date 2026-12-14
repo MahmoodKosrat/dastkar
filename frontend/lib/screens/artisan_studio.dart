@@ -13,6 +13,7 @@ import 'artisan_apply.dart';
 import 'chat.dart';
 import 'home.dart';
 import 'notifications.dart';
+import 'delivery_panel.dart' show PickupPointScreen;
 import 'shop_custom.dart' show ShopCustomRequestsScreen;
 import 'orders.dart';
 import 'product_studio.dart';
@@ -187,10 +188,11 @@ class _ArtisanStudioState extends State<ArtisanStudio> {
               ),
               title: Text(context.tr(T.notifTitle)),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => openNotifications(context, session, shop: true),
+              onTap: () => openNotifications(context, session, side: NoticeSide.shop),
             ),
             action(Icons.receipt_long_outlined, T.ordShopTitle, OrdersScreen(session: session, artisan: true)),
             action(Icons.brush_outlined, T.csTitle, ShopCustomRequestsScreen(session: session)),
+            action(Icons.location_on_outlined, T.pickupTitle, PickupPointScreen(session: session)),
             action(Icons.inventory_2_outlined, T.myProducts, MyProductsScreen(session: session)),
             action(Icons.edit_outlined, T.shopEditProfile, EditShopScreen(session: session, shop: shop)),
             action(Icons.photo_library_outlined, T.shopManagePortfolio, PortfolioScreen(session: session)),

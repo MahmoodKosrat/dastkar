@@ -149,6 +149,10 @@ The API returns field messages in English, so the app needs its own wording for 
 - **Create admin (Super Admin):** the Create user form without the role boxes, plus the three admin permission boxes (`POST admin/admins/`).
 - **Your own account and the Super Admin:** no edit, status, role or delete actions. Admins change their own language in Profile like everyone else.
 
+### Delivery (Phase 11.5)
+
+Built with the existing cards, notices, dialogs and order screen; no new component or dependency. A Driver's Deliveries section holds availability, the work phone and three lists (offers, active, history). The shop and the Super Admin act in one "Driver delivery" section of the order screen; the Customer sees a "Delivery" card there. Destructive steps are confirmed in red, and the Super Admin's exceptions list their consequences and need a reason. API and rules: [artisans.md](artisans.md#delivery-phase-11).
+
 ## Responsive layout
 
 | Width | Layout |
@@ -180,7 +184,7 @@ Text contrast of at least 4.5:1, status shown with a symbol and word as well as 
 | Change own name, email or phone | No endpoint; only the language can be saved (`PATCH auth/me/`) |
 | Forgot or change password | No endpoint |
 | Apply to become an artisan | No endpoint; an admin sets the role |
-| Shop and product content | Built in Phases 3 and 4 (shop profile, My Products, public storefront and product pages); delivery content is not built |
+| Shop and product content | Built in Phases 3 and 4 (shop profile, My Products, public storefront and product pages); delivery screens were built in Phase 11.5 (below) |
 
 ## Review checklist
 

@@ -97,9 +97,10 @@ class Session extends ChangeNotifier {
     if (user == null) return;
     try {
       final wasArtisan = user!.isArtisan;
+      final wasDriver = user!.isDriver;
       final account = await api.me();
       if (wasArtisan && !account.isArtisan) messaging.dropShop();
-      if (wasArtisan != account.isArtisan) notices.rolesChanged();
+      if (wasArtisan != account.isArtisan || wasDriver != account.isDriver) notices.rolesChanged();
       if (account.isAdmin != user!.isAdmin) {
         if (account.isAdmin) notices.reset();
         account.isAdmin

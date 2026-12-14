@@ -1123,12 +1123,12 @@ class ApiClient {
     }
   }
 
-  /// One audience, newest activity first; [shop] is the Artisan and applicant side.
-  Future<({List<AppNotice> rows, String? next})> notices({required bool shop, String? cursor}) => _notices(
+  /// One audience, newest activity first.
+  Future<({List<AppNotice> rows, String? next})> notices({required NoticeSide side, String? cursor}) => _notices(
     'GET',
     '',
     (j) => (rows: [for (final n in j['results'] as List<dynamic>) AppNotice.fromJson(n as Map<String, dynamic>)], next: j['next'] as String?),
-    query: {'audience': shop ? 'shop' : 'customer', 'cursor': ?cursor},
+    query: {'audience': side.name, 'cursor': ?cursor},
   );
 
   Future<NoticeCounts> noticeCounts() => _notices('GET', 'summary/', NoticeCounts.fromJson);
@@ -1137,8 +1137,79 @@ class ApiClient {
   Future<AppNotice> readNotice(int id) => _notices('POST', '$id/read/', AppNotice.fromJson);
 
   /// Every notice of one audience except message notices; answers the counts as they now are.
-  Future<NoticeCounts> readAllNotices({required bool shop}) =>
-      _notices('POST', 'read/', NoticeCounts.fromJson, body: {'audience': shop ? 'shop' : 'customer'});
+  Future<NoticeCounts> readAllNotices({required NoticeSide side}) =>
+      _notices('POST', 'read/', NoticeCounts.fromJson, body: {'audience': side.name});
+
+  // --- Delivery (Phase 11) ----------------------------------------------------
+
+  Future<V> _delivery<V>(
+    String method,
+    String path,
+    V Function(Map<String, dynamic>) read, {
+    Map<String, Object?>? body,
+    Map<String, Object>? query,
+  }) async {
+    final json = await _send(method, path, body: body, query: query);
+    try {
+      return read(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  Future<DriverProfileData> driverProfile() => _delivery('GET', 'driver/profile/', DriverProfileData.fromJson);
+
+  Future<DriverProfileData> saveDriverProfile(Map<String, Object?> changes) =>
+      _delivery('PATCH', 'driver/profile/', DriverProfileData.fromJson, body: changes);
+
+  /// [state] is offers, active or history.
+  Future<Paged<DriverDelivery>> driverDeliveries(String state, {int page = 1}) => _delivery(
+    'GET',
+    'driver/deliveries/',
+    (j) => Paged.fromJson(j, DriverDelivery.fromJson),
+    query: {'state': state, if (page > 1) 'page': '$page'},
+  );
+
+  Future<DriverDelivery> driverDelivery(int id) => _delivery('GET', 'driver/deliveries/$id/', DriverDelivery.fromJson);
+
+  /// accept, decline, release, collect, deliver or fail. Repeating a step changes nothing.
+  Future<DriverDelivery> driverStep(int id, String action, [Map<String, Object?> body = const {}]) =>
+      _delivery('POST', 'driver/deliveries/$id/$action/', DriverDelivery.fromJson, body: body);
+
+  Future<Map<String, dynamic>?> pickupPoint() =>
+      _delivery('GET', 'artisans/pickup-point/', (j) => j['pickup_point'] as Map<String, dynamic>?);
+
+  Future<void> savePickupPoint(Map<String, Object?> fields) => _send('PUT', 'artisans/pickup-point/', body: fields);
+
+  /// The shop's own order, or with [admin] any order.
+  String _assignment(int order, bool admin) => '${admin ? 'admin' : 'artisans'}/orders/$order';
+
+  Future<DeliveryAttempts> deliveryAttempts(int order, {bool admin = false}) =>
+      _delivery('GET', '${_assignment(order, admin)}/driver/', DeliveryAttempts.fromJson);
+
+  /// A name and an opaque reference; nothing else is known about a Driver.
+  Future<List<({String ref, String name})>> driverDirectory(int order, {bool admin = false, String search = ''}) => _delivery(
+    'GET',
+    '${_assignment(order, admin)}/drivers/',
+    (j) => [
+      for (final d in j['results'] as List<dynamic>)
+        (ref: (d as Map<String, dynamic>)['driver'] as String, name: d['name'] as String),
+    ],
+    query: {if (search.trim().isNotEmpty) 'search': search.trim()},
+  );
+
+  Future<void> offerDelivery(int order, String driver, int attempt, {bool admin = false}) =>
+      _send('POST', '${_assignment(order, admin)}/driver/', body: {'driver': driver, 'attempt': attempt});
+
+  /// withdraw, ready (the shop), returned, delivered or write-off (the Super Admin's two).
+  Future<void> deliveryStep(int order, String action, Map<String, Object?> body, {bool admin = false}) =>
+      _send('POST', '${_assignment(order, admin)}/driver/$action/', body: body);
+
+  Future<CustomerDelivery?> customerDelivery(int order) => _delivery(
+    'GET',
+    'orders/$order/delivery/',
+    (j) => j['delivery'] == null ? null : CustomerDelivery.fromJson(j['delivery'] as Map<String, dynamic>),
+  );
 
   // --- Transport ------------------------------------------------------------
 

@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dastkar/models.dart';
 import 'package:dastkar/l10n.dart';
 import 'package:dastkar/main.dart';
 import 'package:dastkar/notices.dart';
@@ -168,7 +169,7 @@ Future<void> centre(
   WidgetTester tester,
   Session session, {
   bool shop = false,
-}) => host(tester, session, NotificationsScreen(session: session, shop: shop));
+}) => host(tester, session, NotificationsScreen(session: session, side: shop ? NoticeSide.shop : NoticeSide.customer));
 
 Future<void> finish(WidgetTester tester, Session session) async {
   await tester.pumpWidget(const SizedBox());
@@ -186,11 +187,11 @@ void main() {
     final server = FakeNotices([notice(1, 'order_confirmed')]);
     final session = await signedIn(server);
     server.log.clear();
-    await session.api.notices(shop: false);
-    await session.api.notices(shop: true, cursor: '20');
+    await session.api.notices(side: NoticeSide.customer);
+    await session.api.notices(side: NoticeSide.shop, cursor: '20');
     expect((await session.api.noticeCounts()).customer, 1);
     expect((await session.api.readNotice(1)).read, isTrue);
-    await session.api.readAllNotices(shop: true);
+    await session.api.readAllNotices(side: NoticeSide.shop);
     expect(server.log, [
       'GET ?audience=customer',
       'GET ?audience=shop&cursor=20',
@@ -541,23 +542,23 @@ void main() {
     ])..pageSize = 3;
     final session = await signedIn(server);
     final store = session.notices;
-    List<int> ids() => [for (final n in store.feed(false).rows) n.id];
-    await store.refresh(false, full: true);
+    List<int> ids() => [for (final n in store.feed(NoticeSide.customer).rows) n.id];
+    await store.refresh(NoticeSide.customer, full: true);
     expect(ids(), [6, 5, 4]);
-    await store.loadMore(false);
+    await store.loadMore(NoticeSide.customer);
     expect(ids(), [6, 5, 4, 3, 2, 1]);
     server.rows = [
       for (final n in server.rows)
         if (n['id'] != 5)
           n['id'] == 2 ? notice(2, 'order_confirmed', at: 100) : n,
     ];
-    await store.refresh(false);
+    await store.refresh(NoticeSide.customer);
     expect(ids(), [2, 6, 4, 3, 1]);
     var changes = 0;
     store.addListener(() => changes++);
-    await store.refresh(false);
+    await store.refresh(NoticeSide.customer);
     expect(changes, 0, reason: 'an unchanged answer rebuilds nothing');
-    await store.refresh(false, full: true);
+    await store.refresh(NoticeSide.customer, full: true);
     expect(ids(), [2, 6, 4]);
     await finish(tester, session);
   });
@@ -570,10 +571,10 @@ void main() {
     final session = await signedIn(server);
     await tester.pumpWidget(DastkarApp(session: session));
     await settle(tester);
-    await session.notices.refresh(false, full: true);
+    await session.notices.refresh(NoticeSide.customer, full: true);
     expect(session.notices.counts.total, 1);
     server.gate = Completer<void>();
-    final late_ = session.notices.refresh(false).then((_) {}, onError: (_) {});
+    final late_ = session.notices.refresh(NoticeSide.customer).then((_) {}, onError: (_) {});
     final counting = session.notices.refreshSummary().then(
       (_) {},
       onError: (_) {},
@@ -585,7 +586,7 @@ void main() {
     await counting;
     await settle(tester);
     expect(session.notices.counts.total, 0);
-    expect(session.notices.feed(false).rows, isEmpty);
+    expect(session.notices.feed(NoticeSide.customer).rows, isEmpty);
     server.log.clear();
     await tester.pump(const Duration(minutes: 5));
     expect(server.log, isEmpty, reason: 'nothing polls after sign-out');
@@ -643,25 +644,25 @@ void main() {
       ]);
       final session = await signedIn(server);
       final store = session.notices;
-      await store.refresh(false, full: true);
+      await store.refresh(NoticeSide.customer, full: true);
       await store.refreshSummary();
       final stale = server.counts();
       final staleRows = [...server.rows];
       final release = server.hold = Completer<void>();
       final counting = store.refreshSummary();
-      final listing = store.refresh(false);
+      final listing = store.refresh(NoticeSide.customer);
       await tester.pump();
       // Only those two are held; what follows is answered at once.
       server
         ..hold = null
         ..held = (stale, staleRows);
-      await store.markAllRead(false);
+      await store.markAllRead(NoticeSide.customer);
       expect(store.counts.total, 0);
       release.complete();
       await counting;
       await listing;
       expect(store.counts.total, 0);
-      expect([for (final n in store.feed(false).rows) n.read], [true, true]);
+      expect([for (final n in store.feed(NoticeSide.customer).rows) n.read], [true, true]);
       await finish(tester, session);
     },
   );
@@ -674,18 +675,18 @@ void main() {
     ])..pageSize = 3;
     final session = await signedIn(server);
     final store = session.notices;
-    await store.refresh(false, full: true);
+    await store.refresh(NoticeSide.customer, full: true);
     final older = [for (var i = 3; i >= 1; i--) notice(i, 'order_confirmed')];
     final release = server.hold = Completer<void>();
-    final loading = store.loadMore(false);
+    final loading = store.loadMore(NoticeSide.customer);
     await tester.pump();
     server
       ..hold = null
       ..held = (server.counts(), older);
-    await store.markAllRead(false);
+    await store.markAllRead(NoticeSide.customer);
     release.complete();
     await loading;
-    expect(store.feed(false).rows.where((n) => !n.read), isEmpty);
+    expect(store.feed(NoticeSide.customer).rows.where((n) => !n.read), isEmpty);
     await finish(tester, session);
   });
 
@@ -855,13 +856,13 @@ void main() {
     }, store: storage);
     await tester.pumpWidget(DastkarApp(session: session));
     await settle(tester);
-    await session.notices.refresh(false, full: true);
+    await session.notices.refresh(NoticeSide.customer, full: true);
     ended = true;
     await tester.pump(noticeSummaryEvery);
     await settle(tester);
     expect(session.status, SessionStatus.signedOut);
     expect(session.notices.counts.total, 0);
-    expect(session.notices.feed(false).rows, isEmpty);
+    expect(session.notices.feed(NoticeSide.customer).rows, isEmpty);
     server.log.clear();
     await tester.pump(const Duration(minutes: 3));
     expect(server.log, isEmpty);
@@ -887,23 +888,23 @@ void main() {
             : failure('not_found', 404),
         store: storage,
       );
-      await session.notices.refresh(false, full: true);
-      await session.notices.refresh(true, full: true);
-      expect(session.notices.feed(true).rows, hasLength(2));
+      await session.notices.refresh(NoticeSide.customer, full: true);
+      await session.notices.refresh(NoticeSide.shop, full: true);
+      expect(session.notices.feed(NoticeSide.shop).rows, hasLength(2));
       roles = ['customer'];
       server.rows.removeWhere(
         (n) => n['kind'] == 'shop_order_placed',
       ); // the server hides it
       await session.refreshUser();
       expect(
-        session.notices.feed(true).rows,
+        session.notices.feed(NoticeSide.shop).rows,
         isEmpty,
         reason: 'nothing of the shop stays on the phone',
       );
-      expect(session.notices.feed(false).rows, hasLength(1));
-      await session.notices.refresh(true);
+      expect(session.notices.feed(NoticeSide.customer).rows, hasLength(1));
+      await session.notices.refresh(NoticeSide.shop);
       expect(
-        [for (final n in session.notices.feed(true).rows) n.kind],
+        [for (final n in session.notices.feed(NoticeSide.shop).rows) n.kind],
         ['application_approved'],
       );
       await finish(tester, session);
