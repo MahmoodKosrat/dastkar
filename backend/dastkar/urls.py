@@ -18,6 +18,8 @@ urlpatterns = [
     path("api/shops/", include("artisans.public_urls")),
     path("api/products/", include("marketplace.product_urls")),
     path("api/products/", include("artisans.product_public_urls")),
+    path("api/products/", include("reviews.product_urls")),
+    path("api/reviews/", include("reviews.urls")),
     path("api/favorites/", include("marketplace.favorite_urls")),
     path("api/catalog/", include("catalog.urls")),
     path("api/custom/", include("customorders.urls")),

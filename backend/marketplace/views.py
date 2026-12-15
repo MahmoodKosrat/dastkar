@@ -13,6 +13,8 @@ from artisans.product_views import PublicView
 from artisans.products import public_products
 from artisans.shop import public_list_item as shop_item, public_profiles, with_specialties
 
+from reviews import ratings
+
 from . import discovery
 from .models import FavoriteProduct, FavoriteShop
 
@@ -65,7 +67,7 @@ class FavoriteProductsView(FavoritesView):
         paginator, page = _page(request, self, FavoriteProduct.objects.filter(user=request.user).order_by("-created_at", "-id"))
         live = {
             p.pk: p
-            for p in public_products().filter(pk__in=[f.product_id for f in page])
+            for p in ratings.annotate(public_products().filter(pk__in=[f.product_id for f in page]))
             .select_related("subcategory__category", "profile").prefetch_related("images")
         }  # fmt: skip
         return paginator.get_paginated_response([

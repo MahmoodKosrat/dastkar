@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "messaging",
     "notifications",
     "deliveries",
+    "reviews",
     "dastkar",
 ]
 
@@ -95,6 +96,8 @@ REST_FRAMEWORK = {
         "driver_directory": "30/hour",  # searching for a Driver; per account
         "driver_offers": "20/hour",  # offering a delivery; per account
         "notifications": "120/min",  # the notification centre: lists, counts and marking read; per account
+        "reviews_write": "60/hour",  # writing, editing, withdrawing and republishing a review; per account
+        "reviews_read": "120/min",  # a Customer's own review lists; per account
     },
     # 0 ignores X-Forwarded-For, which clients can forge. Behind reverse proxies,
     # set this to how many there are.

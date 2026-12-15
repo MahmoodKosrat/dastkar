@@ -19,6 +19,7 @@ from catalog import attributes as attrs
 from catalog.models import LANGUAGES
 from dastkar.images import clean_image, reject
 from dastkar.params import whole
+from reviews import ratings
 
 from . import products as svc
 from .eligibility import publishing_eligibility
@@ -205,7 +206,7 @@ class PublicProductView(PublicView):
     def get(self, request, pk):
         _expire_holds(pk)
         p = get_object_or_404(svc.public_products().select_related(*DETAIL).prefetch_related("images"), pk=pk)
-        return Response(svc.public_product(p, request, self.lang()))
+        return Response({**svc.public_product(p, request, self.lang()), "rating": ratings.distribution(p.pk)})
 
 
 class PublicProductImageView(PublicView):
@@ -219,12 +220,12 @@ class ShopProductsView(PublicView):
         shop = get_object_or_404(public_profiles(), slug=slug)
         lang = self.lang()
         rows = (
-            svc.public_products().filter(profile=shop)
+            ratings.annotate(svc.public_products().filter(profile=shop))
             .select_related("subcategory__category").prefetch_related("images").order_by("-published_at", "-id")
         )  # fmt: skip
         paginator = Pagination()
         page = paginator.paginate_queryset(rows, request, view=self)
-        return paginator.get_paginated_response([svc.public_list_item(p, request, lang) for p in page])
+        return paginator.get_paginated_response([{**svc.public_list_item(p, request, lang), "rating": ratings.summary(p)} for p in page])
 
 
 # --- Super Admin ----------------------------------------------------------------------------------------

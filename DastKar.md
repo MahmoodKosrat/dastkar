@@ -275,7 +275,7 @@ All approved artisans also display their mandatory public contact phone number w
 
 ### 5.10 Ratings, reviews and reports
 
-Only buyers whose purchased orders have reached `delivered` status are eligible to review the purchased product. Reviews support a one-to-five-star rating and written feedback. The eligibility condition is checked by the backend, not just by the mobile UI. One review per eligible order item is a suggested rule. Product rating aggregates support discovery and filtering. A separate shop-rating aggregation policy is not finalized.
+Only buyers whose purchased orders have reached `delivered` status are eligible to review the purchased product. Reviews support a one-to-five-star rating and written feedback. The eligibility condition is checked by the backend, not just by the mobile UI. One review per eligible order item is a suggested rule. Product rating aggregates support discovery and filtering. A separate shop-rating aggregation policy is not finalized. **Later decisions (15 December 2026):** see [Review decisions](#review-decisions-approved-15-december-2026); they replace "suggested" and "not finalized" above.
 
 Customers and artisans can report suspicious or inappropriate products, artisans and reviews for administrative evaluation. The proposed report includes target, reason and review state; moderators may remove misleading listings or inappropriate reviews and suspend ordinary accounts when appropriate. Reports are not publicly exposed. Moderation decisions and any account restrictions are separate from review eligibility and fulfillment states.
 
@@ -504,7 +504,7 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 | Checkout | Standard and custom orders confirmed; final cart/multi-shop, inventory, delivery fee and COD settlement policy undecided |
 | Fulfillment exceptions | Cancellation, rejection after confirmation and dispute policy undecided; failed Driver delivery is decided (delivery decisions below) |
 | Driver role | Delivery decisions approved 14 December 2026; backend foundation (11.2) done, offers and assignment (11.3) done, fulfilment (11.4) done, screens (11.5) done, integration review (11.6) done; Phase 11 complete and approved 15 December 2026 |
-| Reviews | Delivered-purchase eligibility confirmed; shop aggregation and editing policy undecided |
+| Reviews | Delivered-purchase eligibility confirmed. **Decided 15 December 2026** ([review decisions](#review-decisions-approved-15-december-2026)): one review per Customer and product, renewable editing, query-based ratings, anonymous "Verified buyer"; separate shop ratings and Artisan replies deferred |
 | Discovery | Area filtering confirmed; exact area catalog and proximity logic undecided |
 | Business model | Goal is low barriers for creators; no final commission, subscription or promotion model selected |
 | UI | Beginner-friendly multilingual UI confirmed; exact branding, navigation, state management and design system undecided |
@@ -573,6 +573,23 @@ Approved by the owner after the Stage 10.1 architecture review; where they diffe
 - Closed and vacation shops stay messageable. When a shop is not public, general conversations become read-only for both sides, except messages referencing an active ordinary order (a structural exception: message content cannot be policed). Either participant closing a conversation blocks everyone, order references included; closing never affects an order.
 - Transport is REST polling. Message notices are grouped (one unread notice per recipient and conversation, its read state following the conversation's read marker). Messages are kept indefinitely for now; a reviewed erasure policy is a later decision.
 - **Push notifications remain a confirmed requirement and are not part of Phase 10.** They move to Stage 13.1 (Production Push Notification Integration), after the provider, the real application ID, production HTTPS and signing are decided. Section 12 still lists the provider as undecided.
+
+### Review decisions (approved 15 December 2026)
+
+Approved by the owner after the Stage 12.1 architecture review, its correction report and its final addendum; where they differ from sections 5.4, 5.10, 5.12 or 12, these apply. Reference: [docs/artisans.md](docs/artisans.md#reviews-phase-12). **Phase 12 is in progress and is not releasable before Stage 12.6 is approved.**
+
+- **Eligibility (R-1).** Ordinary, delivered purchases of the Customer, historical ones included within the creation window. Custom-order feedback is deferred (R-5), as are separate shop ratings (R-6) and public Artisan responses (R-9).
+- **One review per Customer and product (R-2).** Repeat purchases and quantities never add a vote. The qualifying purchase (the latest delivered one at creation, found by the server) is frozen as the anchor.
+- **Content and windows (R-3).** A required integer rating from 1 to 5 and an optional text of 3 to 1,000 characters. Creation within 90 days of the delivery. Editing: 30 days from creation with three edits; **each later qualifying purchase delivered after the review was created renews the window from its delivery event with a fresh three edits** (A1, A2); unused edits never accumulate; republishing spends one edit; withdrawing is always possible unless a moderator hid the review (A3).
+- **Lifecycle (R-4).** Published at once; the author's withdrawal and a moderator's hiding are independent facts; no hard deletion. A moderator's restoration never clears a withdrawal.
+- **Ratings (R-7).** Computed by query: average (shown to one decimal, ordered by the exact value), count, a five-star distribution on the product page, sort by rating (then review count, then the newest product, unrated last) and a minimum rating filter.
+- **Reviewer identity (R-8).** Public reviews show "Verified buyer": no name, initial, account or purchase identifier. The Super Admin sees the reviewer only in moderation (Stage 12.4).
+- **Reports (R-10 to R-12, built from Stage 12.4).** Targets are public products, public Artisan shops and public reviews, with target-specific reasons and optional details of up to 500 characters (required for `other`). Active non-staff accounts report; no self-reports; one open report per reporter and target; at most ten new reports per rolling 24 hours (withdrawn ones count, a duplicate does not); **a cooldown of seven days after any closure, voluntary withdrawal included, before the same reporter may report the same target again** (the owner changed this from 14 days on 15 December 2026; **the duration is to be reconciled finally before Stage 12.4**). Report states: open, dismissed, action_taken, withdrawn; reporters see their own reports and a generic closure notice, never confidential moderation information.
+- **Authority (R-13).** Report handling and review moderation are Super Admin only; no new delegated permission, and the existing permissions are untouched.
+- **Audit and notices (R-14, R-15).** Mandatory moderation reasons and resolution notes, durable audit evidence; Customer-audience notices `review_hidden`, `review_restored` and `report_closed`; no push, no new administrative audience, and the five legacy notification scopes are preserved.
+- **Availability (R-16).** Reviews persist through product, shop and account changes; public visibility is derived. Reviewer suspension, deactivation or soft deletion do not remove a rating. **Public references (R-17)** are random.
+- **Stages (R-18).** 12.2 to 12.6 are separate; Flutter and backend stages are not merged; messaging is unchanged. **R-19** (the global `StrictSerializer` correction) is not authorized in Phase 12 and stays a documented follow-up.
+- **Database.** A `delivered` order may never leave `delivered` (an additive PostgreSQL trigger, reviews 0001).
 
 ## 14. Source and decision provenance
 

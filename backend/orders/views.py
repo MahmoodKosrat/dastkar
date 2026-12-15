@@ -13,6 +13,7 @@ from accounts.permissions import IsApprovedArtisan, IsCustomer
 from accounts.serializers import PhoneNumberField, StrictSerializer
 from accounts.views import Pagination
 from artisans.shop import my_profile
+from reviews import orderinfo as reviews_info
 
 from . import checkout, fulfillment, services
 from .models import DRIVER_DISCLOSURES, MAX_LINES, MAX_QUANTITY, Address, CartItem, Order
@@ -165,7 +166,9 @@ class OrdersView(CartMixin):
             rows = rows.filter(ended if state == "past" else ~ended)
         paginator = Pagination()
         page = paginator.paginate_queryset(rows, request, view=self)
-        return paginator.get_paginated_response([checkout.order_data(o) for o in page])
+        data = [checkout.order_data(o) for o in page]
+        reviews_info.add(request.user, page, data)
+        return paginator.get_paginated_response(data)
 
     def post(self, request):
         data = _valid(_Place, request.data)
@@ -186,7 +189,10 @@ class _Outcome(StrictSerializer):
 class OrderView(Mine):
     def get(self, request, pk):
         checkout.expire_overdue(customer=request.user)
-        return Response(checkout.order_data(get_object_or_404(Order, pk=pk, customer=request.user)))
+        order = get_object_or_404(Order, pk=pk, customer=request.user)
+        data = checkout.order_data(order)
+        reviews_info.add(request.user, [order], [data])
+        return Response(data)
 
 
 class PayView(Mine):

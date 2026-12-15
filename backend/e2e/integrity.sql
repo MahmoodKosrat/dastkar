@@ -96,6 +96,23 @@ SELECT check_name, found, expected, CASE WHEN found = expected THEN 'PASS' ELSE 
     WHERE d.outcome = 'delivered' AND d.cash_confirmed_iqd IS DISTINCT FROM CASE WHEN o.payment_method = 'cod' THEN o.total_iqd END
   UNION ALL SELECT 'two open deliveries for one order', count(*), 0 FROM
     (SELECT 1 FROM deliveries_delivery WHERE closed_at IS NULL GROUP BY order_id HAVING count(*) > 1) d
+  -- Reviews
+  UNION ALL SELECT 'reviews whose line is not the Customer''s, the product''s or an ordinary delivered one', count(*), 0 FROM reviews_review r
+    LEFT JOIN orders_orderitem i ON i.id = r.order_item_id LEFT JOIN orders_order o ON o.id = i.order_id
+    WHERE i.id IS NULL OR i.product_id IS DISTINCT FROM r.product_id OR i.custom IS NOT NULL OR o.customer_id <> r.customer_id OR o.status <> 'delivered'
+  UNION ALL SELECT 'reviews by the owner of the shop they review', count(*), 0 FROM reviews_review r
+    JOIN artisans_product p ON p.id = r.product_id JOIN artisans_businessprofile s ON s.id = p.profile_id WHERE s.user_id = r.customer_id
+  UNION ALL SELECT 'reviews whose delivery time is not the delivery event''s', count(*), 0 FROM reviews_review r
+    JOIN orders_orderitem i ON i.id = r.order_item_id
+    WHERE r.anchor_delivered_at IS DISTINCT FROM (SELECT min(e.created_at) FROM orders_orderevent e WHERE e.order_id = i.order_id AND e.to_status = 'delivered')
+  UNION ALL SELECT 'renewed windows whose source is not a later delivery of the same purchase', count(*), 0 FROM reviews_review r
+    LEFT JOIN orders_orderitem i ON i.id = r.epoch_source_id LEFT JOIN orders_order o ON o.id = i.order_id
+    WHERE r.epoch_source_id IS NOT NULL AND (i.product_id <> r.product_id OR o.customer_id <> r.customer_id OR o.status <> 'delivered'
+      OR r.epoch_start IS DISTINCT FROM (SELECT min(e.created_at) FROM orders_orderevent e WHERE e.order_id = o.id AND e.to_status = 'delivered'))
+  UNION ALL SELECT 'two reviews for one Customer and product', count(*), 0 FROM
+    (SELECT 1 FROM reviews_review GROUP BY customer_id, product_id HAVING count(*) > 1) d
+  UNION ALL SELECT 'delivered orders without a delivered event', count(*), 0 FROM orders_order o
+    WHERE o.status = 'delivered' AND NOT EXISTS (SELECT 1 FROM orders_orderevent e WHERE e.order_id = o.id AND e.to_status = 'delivered')
 ) checks;
 SELECT (SELECT count(*) FROM messaging_conversation) AS conversations, (SELECT count(*) FROM messaging_message) AS messages,
   (SELECT count(*) FROM artisans_notification) AS notices, (SELECT count(*) FROM orders_order) AS orders;

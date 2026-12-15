@@ -17,12 +17,13 @@ from catalog.attributes import _num, effective_definitions
 from catalog.models import AttributeDefinition as D, AttributeOption as O, Category, Subcategory
 from dastkar.params import whole
 from dastkar.search import search_q
+from reviews import ratings
 
 T = D.Type
 FILTERABLE = {T.BOOLEAN, T.SINGLE, T.MULTIPLE, T.NUMBER, T.MEASUREMENT}
 MAX_PRICE = 100_000_000
 MAX_ATTRS = 8
-SORTS = {"newest": ("-published_at", "-id"), "price_asc": ("effective", "id"), "price_desc": ("-effective", "-id")}
+SORTS = {"newest": ("-published_at", "-id"), "price_asc": ("effective", "id"), "price_desc": ("-effective", "-id"), "rating": None}
 NAMES = [f"{r}__name_{l}" for r in ("subcategory", "subcategory__category") for l in ("en", "ckb", "ar")]
 SEARCH_FIELDS = ["title", "description", "profile__business_name", *NAMES]
 
@@ -176,15 +177,20 @@ def discover(q):
         bad("min_price", "invalid_range", "The minimum is above the maximum.")
     sort = q.get("sort", "newest")
     if sort not in SORTS:
-        bad("sort", "invalid", "Use newest, price_asc or price_desc.")
+        bad("sort", "invalid", "Use newest, price_asc, price_desc or rating.")
     mode = q.get("mode")
     if mode not in (None, "", "ready_made", "made_to_order"):
         bad("mode", "invalid", "Use ready_made or made_to_order.")
     customizable, available = _flag(q, "customizable"), _flag(q, "available")
+    minimum = _int(q, "min_rating", 5)
+    if minimum is not None and minimum < 1:
+        bad("min_rating", "invalid", "From 1 to 5.")
     attributes = _attribute_filters(q, category, subcategory)
     text = search_q(q.get("search"), SEARCH_FIELDS)
 
-    rows = public_products().annotate(effective=Coalesce("discount_price_iqd", "price_iqd"))
+    rows = ratings.annotate(public_products().annotate(effective=Coalesce("discount_price_iqd", "price_iqd")))
+    if minimum is not None:
+        rows = rows.filter(rating_avg__gte=minimum)  # the exact average; an unrated product never qualifies
     if subcategory is not None:
         rows = rows.filter(subcategory=subcategory)
     elif category is not None:
@@ -208,13 +214,15 @@ def discover(q):
         rows = rows.filter(Exists(ProductAttributeValue.objects.filter(product=OuterRef("pk"), definition=d, **cond)))
     if text is not None:
         rows = rows.filter(text)
-    return rows.select_related("subcategory__category", "profile").prefetch_related("images").order_by(*SORTS[sort])
+    order = ratings.order_by_rating() if sort == "rating" else SORTS[sort]
+    return rows.select_related("subcategory__category", "profile").prefetch_related("images").order_by(*order)
 
 
 def discovery_item(p, request, lang):
     from artisans.shop import shop_state
 
     item = public_list_item(p, request, lang)
+    item["rating"] = ratings.summary(p)  # `p` was annotated by `discover` or `ratings.annotate`
     item["shop"] = {
         "slug": p.profile.slug, "business_name": p.profile.business_name,
         "city": p.profile.city, "district": p.profile.district, "state": shop_state(p.profile)["state"],

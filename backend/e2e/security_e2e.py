@@ -214,7 +214,9 @@ check("shop products are public", call("GET", "shops/e2e-clay/products/")[0], 20
 # Phase 5: discovery and favorites.
 check("guest product search", call("GET", "products/?search=bowl")[0], 200)
 check("bad price range", call("GET", "products/?min_price=9&max_price=1")[0], 400)
-check("bad sort", call("GET", "products/?sort=rating")[0], 400)
+check("bad sort", call("GET", "products/?sort=stars")[0], 400)
+check("rating sort is valid (Stage 12.2)", call("GET", "products/?sort=rating&min_rating=1")[0], 200)
+check("bad minimum rating", call("GET", "products/?min_rating=9")[0], 400)
 check("attribute filter without a category", call("GET", "products/?attr=1:true")[0], 400)
 check("removed product is not discoverable", pid in [p["id"] for p in call("GET", "products/")[1]["results"]], False)
 check("guest favorites list", call("GET", "favorites/products/")[0], 401)

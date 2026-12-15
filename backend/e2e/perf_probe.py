@@ -123,3 +123,73 @@ for name, client, url in cases:
             times.append((time.perf_counter() - t) * 1000)
         count = counter.n
     print(f"| {name} | {r.status_code} | {count} | {statistics.median(times):.0f} | {max(times):.0f} |")
+
+
+# --- Stage 12.2: ratings. The same lists before and after reviews exist, then the review endpoints ---------------
+from datetime import timedelta  # noqa: E402
+
+from orders.models import Order, OrderEvent, OrderItem  # noqa: E402
+from reviews.models import Review  # noqa: E402
+
+REVIEWERS = int(os.environ.get("PROBE_REVIEWERS", "60"))
+PER_REVIEWER = int(os.environ.get("PROBE_REVIEWS_EACH", "100"))
+
+
+def measure(label, client, url, runs=7):
+    times, count = [], 0
+    for _ in range(runs):
+        counter = Counter()
+        with connection.execute_wrapper(counter):
+            t = time.perf_counter()
+            r = client.get(url)
+            times.append((time.perf_counter() - t) * 1000)
+        count = counter.n
+    print(f"| {label} | {r.status_code} | {count} | {statistics.median(times):.0f} | {max(times):.0f} |")
+
+
+rating_cases = [
+    ("list, newest (rating shown)", anon, "/api/products/"),
+    ("list, sort=rating", anon, "/api/products/?sort=rating"),
+    ("list, sort=rating, page 20 of 20", anon, "/api/products/?sort=rating&page=20&page_size=20"),
+    ("list, min_rating=4", anon, "/api/products/?min_rating=4"),
+    ("list, min_rating=4 + sort=rating + search", anon, "/api/products/?min_rating=4&sort=rating&search=bowl"),
+    ("shop products (rating shown)", anon, "/api/shops/probe-3/products/"),
+]
+print("\nRatings, before any review exists\n| request | status | queries | median ms | max ms |\n|---|---|---|---|---|")
+for case in rating_cases:
+    measure(*case)
+
+started = time.perf_counter()
+published = [p for p in products if p.status == "published"]
+buyers = User.objects.bulk_create([User(email=f"rv{i}@example.test", full_name=f"Reviewer {i}", phone_number=f"+96478{i:08d}", password="!") for i in range(REVIEWERS)])
+pairs = [(b, p) for b in buyers for p in random.sample(published, min(PER_REVIEWER, len(published)))]
+orders = Order.objects.bulk_create([
+    Order(customer=b, shop_id=p.profile_id, shop_name="S", shop_phone="07501234567", status="delivered", payment_method="cod", payment_status="paid",
+          stock_state="consumed", fulfillment="pickup", pickup_instructions="Ring", subtotal_iqd=100, delivery_fee_iqd=0, total_iqd=100,
+          idempotency_key=f"probe-{b.pk}-{p.pk}", fingerprint="f") for b, p in pairs
+], batch_size=1000)
+items = OrderItem.objects.bulk_create([
+    OrderItem(order=o, product=p, title="P", subcategory_names={}, list_price_iqd=100, unit_price_iqd=100, quantity=1, line_total_iqd=100, production_mode="ready_made")
+    for o, (b, p) in zip(orders, pairs)
+], batch_size=1000)
+events = OrderEvent.objects.bulk_create([OrderEvent(order=o, from_status="ready_for_pickup", to_status="delivered") for o in orders], batch_size=1000)
+stamp = now - timedelta(days=1)
+Review.objects.bulk_create([
+    Review(customer=b, product=p, order_item=i, anchor_delivered_at=e.created_at, rating=random.choices([1, 2, 3, 4, 5], [1, 1, 2, 4, 6])[0],
+           body="Nice" if n % 3 else "", created_at=stamp, epoch_start=stamp)
+    for n, ((b, p), i, e) in enumerate(zip(pairs, items, events))
+], batch_size=1000)
+reviewed = Review.objects.values("product").distinct().count()
+print(f"\nreview dataset: {Review.objects.count()} reviews on {reviewed} products by {REVIEWERS} Customers; built in {time.perf_counter() - started:.1f}s")
+
+top = Review.objects.values("product").annotate(n=__import__("django.db.models", fromlist=["Count"]).Count("id")).order_by("-n").first()
+mine = APIClient(HTTP_HOST="127.0.0.1")
+mine.force_authenticate(buyers[0])
+print("\nRatings, with reviews\n| request | status | queries | median ms | max ms |\n|---|---|---|---|---|")
+for case in rating_cases:
+    measure(*case)
+measure(f"product detail with distribution ({top['n']} reviews)", anon, f"/api/products/{top['product']}/")
+measure(f"public review list ({top['n']} reviews)", anon, f"/api/products/{top['product']}/reviews/")
+measure(f"public review list, page 2 of size 2", anon, f"/api/products/{top['product']}/reviews/?page=2&page_size=2")
+measure(f"own reviews ({PER_REVIEWER})", mine, "/api/reviews/mine/?page_size=100")
+measure("own pending", mine, "/api/reviews/pending/")

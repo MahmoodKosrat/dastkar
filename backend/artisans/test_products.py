@@ -538,7 +538,7 @@ class PublicTests(ProductCase):
         self.assertTrue(d["images"][0]["url"].endswith(f"/api/products/{pid}/images/{d['images'][0]['id']}/"))
         listing = self.call("get", f"/api/shops/{self.profile().slug}/products/?lang=ar").json()
         self.assertEqual([r["id"] for r in listing["results"]], [pid])
-        self.assertEqual(set(listing["results"][0]), {"id", "title", "subcategory", "price_iqd", "discount_price_iqd", "effective_price_iqd", "production_mode", "in_stock", "is_available", "cover"})
+        self.assertEqual(set(listing["results"][0]), {"id", "title", "subcategory", "price_iqd", "discount_price_iqd", "effective_price_iqd", "production_mode", "in_stock", "is_available", "cover", "rating"})
 
     def test_only_published_products_are_public(self):
         pid = self.live()

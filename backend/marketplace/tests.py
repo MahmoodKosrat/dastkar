@@ -165,7 +165,7 @@ class SearchAndFilterTests(Market):
     def test_malformed_parameters_are_refused(self):
         self.live()
         for query in ("category=abc", "category=-1", "subcategory=9999", "category=9999", "min_price=x", "min_price=1.5", "max_price=100000001",
-                      "min_price=10&max_price=5", "sort=rating", "mode=custom", "customizable=yes", "available=1", "lang=xx",
+                      "min_price=10&max_price=5", "sort=stars", "min_rating=0", "min_rating=6", "mode=custom", "customizable=yes", "available=1", "lang=xx",
                       f"category={self.food.pk}&subcategory={self.pottery.pk}", "attr=abc", "attr=1:true"):
             self.assertEqual(self.call("get", f"{LIST}?{query}").status_code, 400, query)
         self.assertEqual(self.call("get", f"{LIST}?page=9").status_code, 404)

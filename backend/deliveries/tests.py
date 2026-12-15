@@ -297,8 +297,9 @@ class LostStockTests(Base):
         self.assertEqual(self.cancel(released).status_code, 200)
         consumed = self.order_for("confirm", "prepare", "dispatch", "complete", key="key-lost-000000000003")
         before = self.stock()
-        for why, pk in [("still held", held), ("already released", released), ("already consumed", consumed)]:
-            with self.subTest(why), self.refused("lost"):
+        # A delivered order is refused earlier still, by the delivered guard of reviews 0001 (Stage 12.2).
+        for why, pk, message in [("still held", held, "lost"), ("already released", released, "lost"), ("already consumed", consumed, "stays delivered")]:
+            with self.subTest(why), self.refused(message):
                 Order.objects.filter(pk=pk).update(**self.LOST)
         order = Order.objects.get(pk=held)
         order.pk, order.idempotency_key, order._state.adding = None, "key-lost-000000000004", True
