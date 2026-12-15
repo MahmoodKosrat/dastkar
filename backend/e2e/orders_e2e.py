@@ -310,6 +310,8 @@ check("customer notices", [k for k in notes(buyer_id) if "admin" in k], ["order_
 check("the shops were told", ("shop_order_admin" in notes(maker["id"]), "shop_order_admin" in notes(maker2["id"])), (True, True))
 check("the customer sees who", call("GET", f"orders/{stuck_a}/", None, buyer_token)[1]["timeline"][-1]["by"], "admin")
 check("reinstate the first Artisan", call("PATCH", f"admin/users/{maker['id']}/", {"status": "active"}, root)[0], 200)
+check("the suspended session stays dead after reinstating", step(paid_confirmed, "prepare")[0], 401)  # permanent session invalidation (Stage 11.4)
+maker["token"] = login(maker["email"])[0]  # a fresh sign-in works
 check("its confirmed order is not stuck any more", call("GET", "admin/orders/?attention=1", None, root)[1]["count"], 0)
 check("and can be finished by the Artisan", (step(paid_confirmed, "prepare")[0], step(paid_confirmed, "dispatch")[0], step(paid_confirmed, "complete")[0]), (200, 200, 200))
 invariants("W7")

@@ -1439,7 +1439,7 @@ enum T {
   notifRemoved('Removed by moderation', 'لەلایەن چاودێرییەوە لابرا', 'أزالته الإدارة'),
   // Delivery: the Driver's workspace.
   drvAvailable('Available for new offers', 'بەردەستە بۆ پێشنیاری نوێ', 'متاح لعروض جديدة'),
-  drvAvailableNote('Turning this off does not affect deliveries you already have.', 'کوژاندنەوەی کاریگەری لەسەر ئەو گەیاندنانە نییە کە هەتە.', 'إيقافه لا يؤثر على التوصيلات التي لديك.'),
+  drvAvailableNote('Turning this off does not affect deliveries you already have.', 'کوژاندنەوەی ئەمە کاریگەری لەسەر ئەو گەیاندنانە نییە کە هەتن.', 'إيقافه لا يؤثر على التوصيلات التي لديك.'),
   drvWorkPhone('Work phone', 'ژمارەی کار', 'هاتف العمل'),
   drvNoPhone('Add a work phone to become available.', 'ژمارەی کار زیادبکە بۆ ئەوەی بەردەست بیت.', 'أضف هاتف العمل لتصبح متاحاً.'),
   drvPhoneConsent('Shops see this number once you accept their delivery, and the Customer once you collect the package.', 'دوکانەکان دوای قبوڵکردنی گەیاندنەکەیان ئەم ژمارەیە دەبینن، و کڕیاریش دوای وەرگرتنی پاکێجەکە.', 'ترى المتاجر هذا الرقم بعد قبولك توصيلها، ويراه الزبون بعد استلامك الطرد.'),
@@ -1458,7 +1458,7 @@ enum T {
   dlvReadyState('Ready to collect', 'ئامادەیە بۆ وەرگرتن', 'جاهز للاستلام'),
   dlvCollected('Collected', 'وەرگیراوە', 'تم الاستلام'),
   dlvDeclined('Declined', 'ڕەتکرایەوە', 'مرفوض'),
-  dlvReleased('Given back by the Driver', 'شۆفێر کارەکەی گەڕاندەوە', 'تخلى عنه السائق'),
+  dlvReleased('Given back by the Driver', 'شۆفێر وازی لە کارەکە هێنا', 'تخلى عنه السائق'),
   dlvWithdrawn('Withdrawn', 'کشێندرایەوە', 'مسحوب'),
   dlvReturnedState('Returned to the shop', 'گەڕایەوە بۆ دوکان', 'أُعيد إلى المتجر'),
   dlvLost('Written off', 'وەک لەناوچوو تۆمارکرا', 'شُطب'),
@@ -1505,7 +1505,7 @@ enum T {
   dlvAssign('Choose a Driver', 'هەڵبژاردنی شۆفێر', 'اختيار سائق'),
   dlvSearchHint('Search by name', 'گەڕان بە ناو', 'ابحث بالاسم'),
   dlvNoDrivers('No Driver is available for this order right now.', 'لە ئێستادا هیچ شۆفێرێک بۆ ئەم داواکارییە بەردەست نییە.', 'لا يوجد سائق متاح لهذا الطلب حالياً.'),
-  dlvOfferQ('Offer this delivery to {n}?', 'ئەم گەیاندنە پێشنیاری {n} بکەیت؟', 'هل تعرض هذا التوصيل على {n}؟'),
+  dlvOfferQ('Offer this delivery to {n}?', 'ئەم گەیاندنە بۆ {n} پێشنیار بکەیت؟', 'هل تعرض هذا التوصيل على {n}؟'),
   dlvOffer('Send offer', 'ناردنی پێشنیار', 'إرسال العرض'),
   dlvWithdraw('Withdraw the Driver', 'کشاندنەوەی شۆفێر', 'سحب السائق'),
   dlvWithdrawQ('Withdraw this delivery from {n}?', 'ئەم گەیاندنە لە {n} دەکشێنیتەوە؟', 'هل تسحب هذا التوصيل من {n}؟'),
@@ -1523,13 +1523,14 @@ enum T {
   dlvPickupNeeded('Add your pickup point before offering a Driver delivery.', 'پێش پێشنیارکردنی گەیاندن شوێنی وەرگرتن زیادبکە.', 'أضف نقطة الاستلام قبل عرض التوصيل على سائق.'),
   dlvPickupMissing('The shop has not set a pickup point.', 'دوکانەکە شوێنی وەرگرتنی دانەناوە.', 'لم يحدد المتجر نقطة استلام.'),
   dlvNotEligible('This order cannot be given to a Driver. It may have been placed before Driver delivery, or be at a step that does not allow it.', 'ئەم داواکارییە ناتوانرێت بدرێت بە شۆفێر. لەوانەیە پێش دەستپێکردنی گەیاندن بە شۆفێر تۆمارکرابێت، یان لە قۆناغێکدا بێت کە ڕێگە نادات.', 'لا يمكن إسناد هذا الطلب إلى سائق. ربما قُدّم قبل إتاحة التوصيل بالسائق، أو أنه في مرحلة لا تسمح بذلك.'),
+  dlvHidden('Contact details are hidden until the server confirms them again.', 'وردەکارییەکانی پەیوەندی شاردراونەتەوە تا سێرڤەر دووبارە پشتڕاستیان دەکاتەوە.', 'أُخفيت بيانات الاتصال حتى يؤكدها الخادم مجدداً.'),
   dlvReasonNote('Kept in the audit log. The Customer and the shop do not see it.', 'لە تۆماری چاودێریدا دەمێنێتەوە. کڕیار و دوکان نایبینن.', 'يُحفظ في سجل التدقيق، ولا يراه الزبون ولا المتجر.'),
   dlvAttempt('Attempt {n}', 'هەوڵی {n}', 'المحاولة {n}'),
   dlvHeldRevoked('This Driver lost the role while holding the goods. Get them back, then confirm the return.', 'ئەم شۆفێرە لە کاتێکدا کاڵاکەی لابوو ڕۆڵەکەی لەدەستدا. وەریبگرەوە و پاشان گەڕانەوەکە پشتڕاست بکەرەوە.', 'فقد هذا السائق دوره والبضاعة معه. استرجعها ثم أكد إعادتها.'),
   pickupTitle('Driver pickup point', 'شوێنی وەرگرتنی شۆفێر', 'نقطة استلام السائق'),
   pickupPrivate('Private. Only a Driver who accepts one of your deliveries sees this address. It is never part of your public shop.', 'تایبەتە. تەنها شۆفێرێک کە یەکێک لە گەیاندنەکانت قبوڵ دەکات ئەم ناونیشانە دەبینێت. هەرگیز بەشێک نییە لە دوکانە گشتییەکەت.', 'خاص. لا يرى هذا العنوان إلا السائق الذي يقبل أحد توصيلاتك، ولا يظهر أبداً في متجرك العام.'),
   // Delivery: the Customer.
-  discDriver('If the shop uses a Driver, the Driver offered your delivery sees your city and district, and after collecting it also your name, phone and street.', 'ئەگەر دوکانەکە شۆفێر بەکاربهێنێت، ئەو شۆفێرەی گەیاندنەکەت پێشنیار دەکرێت شار و گەڕەکت دەبینێت، و دوای وەرگرتنی ناو و ژمارە و شەقامیشت دەبینێت.', 'إذا استعان المتجر بسائق، يرى السائق المعروض عليه توصيلك مدينتك وحيك، وبعد استلامه الطرد يرى أيضاً اسمك وهاتفك وشارعك.'),
+  discDriver('If the shop uses a Driver, the Driver offered your delivery sees your city and district, and after collecting it also your name, phone and street.', 'ئەگەر دوکانەکە شۆفێر بەکاربهێنێت، ئەو شۆفێرەی گەیاندنەکەتی پێ پێشنیار دەکرێت شار و گەڕەکت دەبینێت، و دوای وەرگرتنی پاکێجەکە ناو و ژمارە و شەقامیشت دەبینێت.', 'إذا استعان المتجر بسائق، يرى السائق المعروض عليه توصيلك مدينتك وحيك، وبعد استلامه الطرد يرى أيضاً اسمك وهاتفك وشارعك.'),
   dlvCustOnWay('Your order is on the way with a Driver.', 'داواکارییەکەت لەگەڵ شۆفێرێک لە ڕێگایە.', 'طلبك في الطريق مع سائق.'),
   dlvCustFailed('The Driver could not deliver it yet.', 'شۆفێر هێشتا نەیتوانیوە بیگەیەنێت.', 'لم يتمكن السائق من توصيله بعد.'),
   dlvCustReturned('Your order went back to the shop. The shop arranges the next step.', 'داواکارییەکەت گەڕایەوە بۆ دوکان. دوکان هەنگاوی داهاتوو ڕێکدەخات.', 'عاد طلبك إلى المتجر، وسيرتب المتجر الخطوة التالية.'),
@@ -1538,14 +1539,14 @@ enum T {
   evFailed('Delivery failed', 'گەیاندن سەرکەوتوو نەبوو', 'فشل التوصيل'),
   evReturned('Goods returned to the shop', 'کاڵاکە گەڕایەوە بۆ دوکان', 'أُعيدت البضاعة إلى المتجر'),
   evRecollected('Collected again by a Driver', 'دووبارە لەلایەن شۆفێرەوە وەرگیرایەوە', 'استلمها سائق مجدداً'),
-  evRecorded('Delivery recorded by an administrator', 'گەیاندن لەلایەن بەڕێوەبەرەوە تۆمارکرا', 'سجّل مشرف التوصيل'),
+  evRecorded('Delivery recorded by an administrator', 'گەیاندن لەلایەن بەڕێوەبەرەوە تۆمارکرا', 'سجّلت الإدارة التوصيل'),
   evWrittenOff('Cancelled: the goods were lost or damaged', 'هەڵوەشێنرایەوە: کاڵاکە ونبوو یان زیانی پێگەیشت', 'أُلغي: فُقدت البضاعة أو تلفت'),
   evByDriver('By the Driver', 'لەلایەن شۆفێرەوە', 'بواسطة السائق'),
   ordStuckDriver('A Driver lost the role while holding the goods. The return or the delivery has to be resolved.', 'شۆفێرێک لە کاتێکدا کاڵاکەی لابوو ڕۆڵەکەی لەدەستدا. دەبێت گەڕانەوە یان گەیاندنەکە چارەسەر بکرێت.', 'فقد سائق دوره والبضاعة معه. يجب تسوية الإرجاع أو التوصيل.'),
-  actionDlvOffered('Delivery offered by an administrator', 'بەڕێوەبەر گەیاندنی پێشنیار کرد', 'عرض مشرف توصيلاً'),
-  actionDlvWithdrawn('Driver withdrawn by an administrator', 'بەڕێوەبەر شۆفێرەکەی کشاندەوە', 'سحب مشرف السائق'),
-  actionDlvReturned('Return confirmed by an administrator', 'بەڕێوەبەر گەڕانەوەی پشتڕاستکردەوە', 'أكد مشرف الإرجاع'),
-  actionDlvWrittenOff('Goods written off by an administrator', 'بەڕێوەبەر کاڵاکەی وەک لەناوچوو تۆمارکرد', 'شطب مشرف البضاعة'),
+  actionDlvOffered('Delivery offered by an administrator', 'بەڕێوەبەر گەیاندنی پێشنیار کرد', 'عرضت الإدارة توصيلاً'),
+  actionDlvWithdrawn('Driver withdrawn by an administrator', 'بەڕێوەبەر شۆفێرەکەی کشاندەوە', 'سحبت الإدارة السائق'),
+  actionDlvReturned('Return confirmed by an administrator', 'بەڕێوەبەر گەڕانەوەی پشتڕاستکردەوە', 'أكدت الإدارة الإرجاع'),
+  actionDlvWrittenOff('Goods written off by an administrator', 'بەڕێوەبەر کاڵاکەی وەک لەناوچوو تۆمارکرد', 'شطبت الإدارة البضاعة'),
   auditOrderStatus('Order status', 'دۆخی داواکاری', 'حالة الطلب'),
   auditPayment('Payment', 'پارەدان', 'الدفع'),
   auditStock('Stock', 'کۆگا', 'المخزون'),
@@ -1555,11 +1556,12 @@ enum T {
   heldConsumed('Sold', 'فرۆشرا', 'بيع'),
   // Delivery: refusals.
   errAmountMismatch('The cash amount does not match the order total.', 'بڕی پارەکە لەگەڵ کۆی داواکارییەکە یەکناگرێتەوە.', 'المبلغ لا يطابق مجموع الطلب.'),
+  errFailureLimit('The most failed tries are already reported. Deliver the package or have it returned to the shop.', 'زۆرترین هەوڵی سەرنەکەوتوو پێشتر ڕاپۆرت کراوە. پاکێجەکە بگەیەنە یان با بگەڕێندرێتەوە بۆ دوکان.', 'تم الإبلاغ عن الحد الأقصى من المحاولات الفاشلة. سلّم الطرد أو أعده إلى المتجر.'),
   errDlvChanged('The delivery changed. Check it and try again.', 'گەیاندنەکە گۆڕاوە. بیپشکنە و دووبارە هەوڵبدەرەوە.', 'تغيّر التوصيل. تحقق منه وحاول مجدداً.'),
   errDlvClosed('This delivery has already ended.', 'ئەم گەیاندنە پێشتر کۆتایی هاتووە.', 'انتهى هذا التوصيل بالفعل.'),
   errDlvLimit('The limit of deliveries in hand has been reached.', 'گەیشتوویتە سنووری گەیاندنەکانی لەدەستدا.', 'بلغت الحد الأقصى للتوصيلات.'),
   errDriverAssigned('A Driver has this delivery. Withdraw them first.', 'شۆفێرێک ئەم گەیاندنەی لایە. سەرەتا بیکشێنەرەوە.', 'هذا التوصيل لدى سائق. اسحبه أولاً.'),
-  errDriverUnavailable('This Driver cannot be offered this order.', 'ناتوانرێت ئەم داواکارییە پێشنیاری ئەم شۆفێرە بکرێت.', 'لا يمكن عرض هذا الطلب على هذا السائق.'),
+  errDriverUnavailable('This Driver cannot be offered this order.', 'ناتوانرێت ئەم داواکارییە بۆ ئەم شۆفێرە پێشنیار بکرێت.', 'لا يمكن عرض هذا الطلب على هذا السائق.'),
   errGoodsWithDriver('A Driver is holding the goods, so this cannot be done now.', 'شۆفێرێک کاڵاکەی لایە، بۆیە ئێستا ئەمە ناکرێت.', 'البضاعة مع سائق، لذا لا يمكن ذلك الآن.'),
   errNotReady('The shop has not said the package is ready.', 'دوکان ڕایینەگەیاندووە پاکێجەکە ئامادەیە.', 'لم يؤكد المتجر جاهزية الطرد.'),
   errOfferLimit('Too many offers for this order today. Try again tomorrow.', 'ئەمڕۆ پێشنیاری زۆر بۆ ئەم داواکارییە کراوە. سبەی هەوڵبدەرەوە.', 'عروض كثيرة لهذا الطلب اليوم. حاول غداً.'),
@@ -1584,7 +1586,7 @@ enum T {
   notifShopReleased('The Driver gave the delivery back', 'شۆفێر وازی لە گەیاندنەکە هێنا', 'تخلى السائق عن التوصيل'),
   notifShopRevoked('The Driver lost the role', 'شۆفێر ڕۆڵەکەی لەدەستدا', 'فقد السائق دوره'),
   notifShopCollected('The Driver collected the package', 'شۆفێر پاکێجەکەی وەرگرت', 'استلم السائق الطرد'),
-  notifShopAdminOffer('An administrator offered it to a Driver', 'بەڕێوەبەر پێشنیاری شۆفێرێکی کرد', 'عرضه مشرف على سائق'),
+  notifShopAdminOffer('An administrator offered it to a Driver', 'بەڕێوەبەر بۆ شۆفێرێکی پێشنیار کرد', 'عرضته الإدارة على سائق'),
   notifProductRestored('Restored', 'گەڕێندرایەوە', 'تمت استعادته');
 
   const T(this.en, this.ckb, this.ar);
@@ -1602,6 +1604,9 @@ enum T {
 
 /// Keeps numbers, phone numbers and dates left to right inside RTL text.
 String ltr(String value) => '\u2066$value\u2069';
+
+/// A name inside a sentence reads by its own first letter, whatever script it is written in.
+String isolated(String value) => '\u2068$value\u2069';
 
 extension Translate on BuildContext {
   AppLanguage get appLanguage =>

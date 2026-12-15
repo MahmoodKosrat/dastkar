@@ -302,12 +302,12 @@ Code: `backend/orders/administration.py`, `checkout.record_event`; Flutter `scre
 | Request | Result |
 |---|---|
 | `GET admin/orders/?search=&status=&payment_status=&shop=&from=&to=&attention=1&page=` | All orders, newest first. `search` is an order number (`DK-000012`, `dk-12` or `12`), anything else finds nothing; dates are `YYYY-MM-DD` business days (Baghdad); unknown values are `400` |
-| `GET admin/orders/<id>/` | One order: shop, customer name, delivery city and district, items, totals, payment, timeline (`by`: customer, shop, admin or system), `stuck`, `stuck_reason`, `actions` |
+| `GET admin/orders/<id>/` | One order: shop, customer name, delivery city and district, items, totals, payment, timeline (`by`: customer, shop, driver, admin or system), `stuck`, `stuck_reason`, `actions` |
 | `POST admin/orders/<id>/cancel/` `{reason}` | Exceptional cancellation, any order not finished. `reason` is required (500 characters) |
 
 **Privacy.** Never a phone number, street address, pickup address, email, idempotency key or fingerprint.
 
-**Stuck.** Confirmed, preparing, out for delivery or ready, and the Artisan's account is suspended, inactive or deleted, or has lost the role. A restricted Artisan can still finish, and a pending order expires by itself, so neither is stuck. From Stage 11.2 an order is also stuck when a revoked Driver still holds its goods (`stuck_reason` `driver_revoked`), and `actions` is empty on any unfinished order while a Driver holds them, because cancelling is refused. Nothing can create a delivery yet; the app does not know `driver_revoked` and would show its suspended-Artisan text (Stage 11.5).
+**Stuck.** Confirmed, preparing, out for delivery or ready, and the Artisan's account is suspended, inactive or deleted, or has lost the role. A restricted Artisan can still finish, and a pending order expires by itself, so neither is stuck. From Stage 11.2 an order is also stuck when a revoked Driver still holds its goods (`stuck_reason` `driver_revoked`), and `actions` is empty on any unfinished order while a Driver holds them, because cancelling is refused.
 
 **Cancelling.** Reuses `checkout._close`: stock released once, a paid simulated payment refunded, status, payment and timeline updated, and an `order_cancelled` audit entry (`object_type=order`, status, payment status and reason) written in the same transaction. Repeating it, or cancelling an order already cancelled, changes nothing; delivered and rejected orders are `409 invalid_transition`; an overdue pending order is expired instead (`409 order_expired`). No other request changes a status. It locks the order, then the products, never an account or shop, so it cannot cycle with payment, expiry, the shop's steps or the Customer's cancellation; none of the racing ones can run twice.
 
@@ -573,7 +573,8 @@ Code: `backend/notifications/` (`audience.py`, `serializers.py`, `views.py`; **n
 | Audience | Kinds | Who sees them |
 |---|---|---|
 | `customer` | `order_*`, `custom_*`, `message_new` | the account they were sent to; `message_new` only while its conversation is readable |
-| `shop` (Artisan and applicant) | `application_*`, `specialty_*`, `selling_*`, `product_*` and any unknown kind (the legacy default scope) | the account they were sent to, applicant and former Artisan included |
+| `driver` | `delivery_*` | the account they were sent to, only while it is a current Driver |
+| `shop` (Artisan and applicant) | `application_*`, `specialty_*`, `selling_*`, `product_*` and any unknown kind but `delivery_*` (the legacy default scope) | the account they were sent to, applicant and former Artisan included |
 | | `shop_order_*`, `shop_custom_*` | only while the account holds the Artisan role |
 | | `shop_message_new` | only while `messaging.access` shows the conversation |
 
@@ -584,7 +585,7 @@ A hidden row is never deleted or marked read; it comes back with the access. Sta
 | Method and path | Body or query | Success |
 |---|---|---|
 | `GET ''` | `audience=customer` (default), `shop` or `driver` ([delivery](#delivery-phase-11)), `limit` (20, at most 50), `cursor` | `{results, next}` |
-| `GET summary/` | | `{customer: {unread, unread_messages}, shop: {unread, unread_messages}}` |
+| `GET summary/` | | `{customer: {unread, unread_messages}, shop: {unread, unread_messages}}`, plus `driver` for a current Driver |
 | `POST <id>/read/` | empty | the item; `409 message_notice` for a message notice; `404` for another's, hidden or missing |
 | `POST read/` | `{audience}` | the summary. Marks every visible notice of that audience except message notices |
 
@@ -596,7 +597,7 @@ An item is `id`, `kind`, `audience`, `created_at`, `activity_at`, `read`, `can_m
 
 **Legacy.** `artisans/me`, its five counters, `artisans/notifications/` (scopes, order by id, mark read) and `messages/summary/` are unchanged, and share the same rows: a notice marked here lowers its legacy counter, and the existing list screens still mark their own scope read when opened. One difference by design: the legacy `unread_shop_order_notices` and `unread_shop_custom_notices` still count a former Artisan's rows that the centre hides.
 
-**App.** A bell in the app bar (everyone but staff) with the unread total; Artisan Studio has a **Notifications** row. Two tabs, Customer and Artisan. A tap marks an ordinary notice read and opens its screen, which checks access itself; an order, request or product that answers `403` or `404`, or an Artisan screen for an account without the role, shows **No longer available** and keeps the notice. Older notices without a target open the matching list. **Mark all as read** and the row menu never touch message notices, and the list says why. The store runs on the messaging store's pollers, so it pauses in the background, backs off and stops with the session; nothing is written to disk. The bell asks every 60 s; an open list asks for its first page and the counts every 30 s (notices are not urgent, and chats have their own badge), and both again on resume, after marking, on return from a screen, after a conversation is acknowledged and when messaging's unread counts change. An answer asked before something was marked is dropped. After marking, the home and Studio screens reload their older banners, which count the same rows.
+**App.** A bell in the app bar (everyone but staff) with the unread total; Artisan Studio has a **Notifications** row. Two tabs, Customer and Artisan, and a third for a Driver. A tap marks an ordinary notice read and opens its screen, which checks access itself; an order, request or product that answers `403` or `404`, or an Artisan screen for an account without the role, shows **No longer available** and keeps the notice. Older notices without a target open the matching list. **Mark all as read** and the row menu never touch message notices, and the list says why. The store runs on the messaging store's pollers, so it pauses in the background, backs off and stops with the session; nothing is written to disk. The bell asks every 60 s; an open list asks for its first page and the counts every 30 s (notices are not urgent, and chats have their own badge), and both again on resume, after marking, on return from a screen, after a conversation is acknowledged and when messaging's unread counts change. An answer asked before something was marked is dropped. After marking, the home and Studio screens reload their older banners, which count the same rows.
 
 **Limits.** A message notice does not say which conversation it is until opened. The application status screen and the list screens still mark their whole legacy scope read on opening, so opening one application notice also clears product, selling and specialty notices. A count above the first page is correct but its rows need **Load more**. Query cost at scale is unmeasured; throttle counters are per process until Phase 13.
 
@@ -709,7 +710,7 @@ Guests get `401`; Customers, staff and (for the pickup point) a role without a p
 
 **By the Super Admin.** An offer or withdrawal also writes an audit entry (`delivery_offered`, `delivery_withdrawn`: the order, the attempt number and the Driver's id) and a shop notice (`shop_order_admin_offer`, `shop_order_admin_withdraw`), in the same transaction. A repeat or a refused request writes neither; the shop's own offers are not audited.
 
-An attempt is `attempt`, `state`, `outcome`, `driver` (`name`; `work_phone` for the shop only, from acceptance until it closes), `offered_at`, `accepted_at`, `closed_at`, `actions`. Reassignment is a withdrawal and a new offer.
+An attempt is `attempt`, `state`, `outcome`, `driver` (`name`; `work_phone` for the shop only, from acceptance until it closes), `offered_at`, `accepted_at`, `closed_at`, `revoked` (goods held by someone who is no longer a Driver), `actions`. Reassignment is a withdrawal and a new offer.
 
 `attempt` is the number the caller means to create. Repeating it for the same Driver returns that attempt (`200`), even if closed; a stale or skipped number, or the same number for another Driver, is `409 delivery_changed`. So a delayed request never makes a second attempt.
 
@@ -738,14 +739,14 @@ Request limits count per server process; a shared store comes with deployment (P
 | `POST artisans/orders/<id>/driver/ready/` `{attempt}` | the shop only | The attempt is ready; the order must be `preparing`, or `out_for_delivery` with returned goods. A new attempt starts not ready |
 | `POST driver/deliveries/<id>/collect/` | its Driver | Needs readiness and an active Artisan (closed, vacation and restricted shops still hand over). `preparing → out_for_delivery`; after a return the status stays |
 | `POST driver/deliveries/<id>/deliver/` `{cash_iqd?}` | its Driver | Cash on delivery: the exact total (`409 amount_mismatch`); a prepaid order refuses the field. `delivered`, stock consumed, cash marked paid. The shop's state is not asked |
-| `POST driver/deliveries/<id>/fail/` `{failure, reason}` | its Driver | `failure` numbers the try (1, 2, ...); `reason` is `unreachable`, `wrong_address`, `refused`, `damaged`, `lost` or `other`. The order stays `out_for_delivery` with its stock reserved; the Driver may try again |
+| `POST driver/deliveries/<id>/fail/` `{failure, reason}` | its Driver | `failure` numbers the try (1, 2, ...); `reason` is `unreachable`, `wrong_address`, `refused`, `damaged`, `lost` or `other`. The order stays `out_for_delivery` with its stock reserved; the Driver may try again, up to 20 reports for one attempt: the 21st answers `409 failure_limit`, writes no event or notice and removes `fail` from `actions`, while a repeat of the last report still answers `200`. Delivering, a verified return and the Super Admin's resolutions are not limited, and a new attempt counts from zero |
 | `POST artisans/orders/<id>/driver/returned/` `{attempt, confirm}` | the shop | Goods back in sellable condition, after a failure or revocation. The order stays `out_for_delivery`, stock reserved |
 | `POST admin/orders/<id>/driver/returned/` `{attempt, confirm, reason}` | Super Admin | Only when the Artisan is inactive, staff or without the role (`409 shop_must_confirm`) |
 | `POST admin/orders/<id>/driver/delivered/` `{attempt, confirm, reason, cash_iqd?}` | Super Admin | Records a delivery the Driver cannot confirm, after a failure or revocation; exact cash where due |
 | `POST admin/orders/<id>/driver/write-off/` `{attempt, confirm, reason}` | Super Admin | Lost, damaged or never coming back, after a failure or revocation |
 | `GET orders/<id>/delivery/` | the Customer | `{"delivery": null}` or `state` (`on_the_way`, `failed`, `returned`, `interrupted` after a revocation) and `driver` (`name`, `work_phone`; null when returned or interrupted) |
 
-Every step repeats safely and authorization comes first. Refusals: `not_ready`, `resolution_not_allowed`, `delivery_closed`, `invalid_transition`, `shop_unavailable`, `delivery_changed`, `amount_mismatch`; `confirm` not true is `400 confirmation_required`.
+Every step repeats safely and authorization comes first. Refusals: `not_ready`, `failure_limit`, `resolution_not_allowed`, `delivery_closed`, `invalid_transition`, `shop_unavailable`, `delivery_changed`, `amount_mismatch`; `confirm` not true is `400 confirmation_required`.
 
 **After a verified return** the shop may offer the order again (readiness and collection anew), deliver it itself with `complete`, or cancel it (stock released once).
 
@@ -773,19 +774,22 @@ Every step repeats safely and authorization comes first. Refusals: `not_ready`, 
 - **Super Admin:** the same section in the order screen with record-as-delivered, write-off and return, each with a reason kept in the audit log; a mark on orders whose Driver lost the role; the audit entries.
 - **Notices:** a Driver tab, counted in the bell.
 
-**How soon the app knows.** The server refuses a step at once. The screen learns at its next read: the open Driver delivery, the shop or Super Admin delivery section and the Customer's delivery card read every 30 seconds while in front, and at once when the app returns to the foreground; so a withdrawn or revoked contact can stay visible for about 30 seconds, longer after failed reads. While the server cannot be reached the Driver and shop screens keep what they last showed (the Customer's card hides). The Driver's lists hold no recipient details and are read on opening, pulling or returning; the bell reads every 60 seconds. There is no push, and no instant revocation on the client.
+**How soon the app knows.** The server refuses a step at once. The screen learns at its next read: the open Driver delivery, the shop or Super Admin delivery section and the Customer's delivery card read every 30 seconds (behind a dialog or another screen too) and at once when the app returns to the foreground. Contacts and addresses fail closed: without a successful read for 90 seconds (no network, or a phone that slept) the recipient, the pickup address, the shop phone and the Driver's work phone are hidden behind a retry, judged by a timer and by the clock on resume. So a withdrawn contact can stay visible for about 30 seconds while the server is reachable, and at most 90 seconds when it is not; nothing is pushed. The Driver's lists show no recipient details (the list response carries them for collected parcels; they are held in memory, not shown) and are read on opening, pulling or returning; the bell reads every 60 seconds.
 
 **Phase 13 note.** One integrity test plants faults with `session_replication_role`, so it needs a superuser test database; least-privilege database access must keep the tests' role separate.
 
-**Stage 11.6 obligations** (integration and security review):
+**Stage 11.6 review** (15 December 2026, owner-approved; Phase 11 complete; results and findings in [testing-report.md](testing-report.md#phase-116-final-integration-and-security-review-15-december-2026)). No critical, high or open medium finding. Corrected: private contacts hidden after 90 seconds without a successful read (they were kept indefinitely while reads failed), reads that continue behind a dialog, `search` with a NUL answers `400`, the `revoked` flag on an attempt, a limit of 20 failed-try reports per attempt (final correction), and smaller app, wording and documentation faults.
 
-- Full backend and Flutter regression on the final code, the two `live_*` Flutter tests, the HTTP end-to-end scripts and `e2e/integrity.sql` on a synthetic database.
-- Live API and delivery journeys on the emulator, with ordinary and custom orders, cash on delivery and simulated prepaid.
-- Driver revocation, verified returns, reassignment, decline, release, withdraw, and the Super Admin's offer, recorded delivery, return and write-off.
-- Kurdish and Arabic on a device (11.5 showed only the Driver's screens in Arabic); native-speaker review of the wording.
-- Permanent session invalidation on the actual app: an ended session returns to sign-in.
-- Privacy under stale responses, polling, role loss, account switching and app resume.
-- Notification routing, counts and audience isolation (`notifications_emulator_test.dart` was updated and not run).
-- Review the known limits: the 30-second read above; a change of both email or phone can still deadlock (answered `503`, and its log line wrongly says the database could not be reached); a `QuerySet.update()` or raw SQL revocation sends no notice.
+**Decided (final correction, 15 December 2026):**
+
+- **Failed-try reports:** at most 20 per attempt, enforced under the attempt's lock with no migration (see the table above).
+- **Disclosure `v1` stays.** The original Sorani text named every item the approved English names (city and district for the offered Driver; name, phone and street after collection), so it did not hide what is shared. What it blurred was when: "after receiving" with nothing said to be received, and a missing particle in the first clause. The corrected text says after receiving the package, as the English and Arabic do. The policy is unchanged. No real order has a recorded disclosure (the real database holds one order and no delivery attempt), so no existing order is affected.
+- **Two database checks** (a delivered attempt's cash equals the order's cash total; a recorded failure reason and time cannot be rewritten while the count stands): deferred to Phase 13. Both guard only against raw SQL and each needs a migration.
+- **The in-flight boundary is kept:** a shop's `ready`, `returned` and `withdraw` already past authorization may finish after the Artisan is suspended. The Driver's steps and new offers re-check after their locks.
+- **Accepted as cosmetic:** a prepaid delivery replayed with a cash amount answers `409` where the first call answered `400`.
+
+**Follow-up obligations** (not Phase 11; each needs its own instruction): a lone surrogate as an unknown field name answers `500` (`accounts/serializers.py`); the `city` and `district` product filters and the audit-log `search` and `object_type` may share the NUL fault (not verified); `OrdersScreen` retries the next page after a failed refresh; "Sold by" is translated with the word for seller.
+
+**Still required:** native-speaker review of the Kurdish and Arabic delivery wording, the corrected disclosure included; physical Android and iOS devices; and the Phase 13 list: production deployment, a shared store for request limits, stored refresh tokens in the database and backups, the recorded credential exposure.
 
 **Later.** A shared store for request limits: Phase 13.

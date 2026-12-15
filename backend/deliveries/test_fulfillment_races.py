@@ -194,6 +194,22 @@ class RevocationAgainstResolutionRaces(Carrying):
         self.assertEqual(self.final(), ("", True, "out_for_delivery"))
 
 
+class FailureReportRaces(Carrying):
+    """The count is read under the attempt's lock, so two reports of one try make one."""
+
+    def test_two_reports_of_the_same_try_make_one(self):
+        for n in range(2, 20):
+            self.driving("fail", data={"failure": n, "reason": "other"})()
+        first, second = self.interleave(
+            self.driving("fail", data={"failure": 20, "reason": "refused"}),
+            self.driving("fail", data={"failure": 20, "reason": "damaged"}),
+        )
+        self.assertOk(first)
+        self.assertRefused(second, "delivery_changed")
+        row = Delivery.objects.get()
+        self.assertEqual((row.failure_count, row.failure_reason), (20, "refused"))
+
+
 class AfterReturnRaces(Carrying):
     def setUp(self):
         super().setUp()

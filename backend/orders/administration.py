@@ -2,7 +2,8 @@
 
 Nothing here edits a status freely. `cancel` reuses `checkout._close`, so stock, payment and the
 timeline move exactly as for any other cancellation; it also writes an audit entry. It locks the
-order, then the products, never an account or a shop, so it cannot cycle with them. Responses carry
+order, then the Driver's account if an open delivery closes, then the products; never a shop, so it cannot
+cycle with them. Responses carry
 a name and the delivery city and district; never a phone number or a street address.
 """
 

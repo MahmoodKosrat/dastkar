@@ -2,7 +2,7 @@
 
 Multilingual marketplace for homemade and handmade products. Project background is in [DastKar.md](DastKar.md).
 
-Built so far: accounts, roles and user management, categories, Artisan applications and shops, products, the marketplace with favorites, orders and checkout with simulated payment, custom orders, in-app messaging and the notification centre ([PROGRESS.md](PROGRESS.md) has the state of each phase). Delivery, reviews, reports, push notifications and a production deployment are not built. Details: [authentication API](docs/api-auth.md), [role-based access control](docs/rbac.md), [user management](docs/user-management.md), [UI design](docs/ui-design.md), the [Flutter app](frontend/README.md), [categories](docs/catalog.md) and [Artisans and everything built on them](docs/artisans.md). Test results and a demonstration script are in the [testing report](docs/testing-report.md).
+Built so far: accounts, roles and user management, categories, Artisan applications and shops, products, the marketplace with favorites, orders and checkout with simulated payment, custom orders, in-app messaging, the notification centre and Driver delivery ([PROGRESS.md](PROGRESS.md) has the state of each phase). Reviews, reports, push notifications and a production deployment are not built. Details: [authentication API](docs/api-auth.md), [role-based access control](docs/rbac.md), [user management](docs/user-management.md), [UI design](docs/ui-design.md), the [Flutter app](frontend/README.md), [categories](docs/catalog.md) and [Artisans and everything built on them](docs/artisans.md). Test results and a demonstration script are in the [testing report](docs/testing-report.md).
 
 ```text
 backend/            Django + Django REST Framework API

@@ -106,7 +106,7 @@ Build tabs from `roles`. Hiding a control is only convenience; the server enforc
 | Login | `POST auth/login/` | wrong details, throttled, session ended, loading, offline |
 | Register | `POST auth/register/` | field validation, success |
 | Profile | `GET auth/me/`, `PATCH auth/me/` (language) | saving, saved, failed, loading, load error |
-| Customer, Artisan, Driver dashboards | `GET auth/me/` | honest empty states for unbuilt features |
+| Customer, Artisan, Driver dashboards | `GET auth/me/` | honest empty states; the Driver's is the delivery workspace |
 | Admin dashboard | `GET admin/users/` counts with filters and `page_size=1` | sample data |
 | Super Admin dashboard | the above, `admin/admins/`, `admin/audit-logs/` | sample data |
 | User list | `GET admin/users/` | loading, empty search, 403, offline, success banner, pagination |

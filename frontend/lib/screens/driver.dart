@@ -21,6 +21,49 @@ import 'product_public.dart' show iqd;
 /// How often an open delivery is read again, so a withdrawal or revocation does not stay on screen.
 const deliveryReadEvery = Duration(seconds: 30);
 
+/// How long private contacts stay on screen without the server confirming them again: long enough for one
+/// failed read and its retry, short enough that a withdrawn permission does not linger.
+const contactsFor = Duration(seconds: 90);
+
+/// Contacts are shown only while recently confirmed, whatever stopped the reads: no network, a screen on top
+/// of this one, or a sleeping phone.
+mixin ConfirmedContacts<W extends StatefulWidget> on State<W> {
+  Session get session;
+  Timer? _expiry;
+  DateTime? _confirmedAt;
+  bool contactsHidden = false;
+
+  /// After a read or a step the server answered.
+  void confirmContacts() {
+    _confirmedAt = session.messaging.now();
+    contactsHidden = false;
+    _expiry?.cancel();
+    _expiry = Timer(contactsFor, _hideContacts);
+  }
+
+  /// By the clock too: a sleeping phone's timer may not have run.
+  void expireContacts() {
+    final at = _confirmedAt;
+    if (at != null && !contactsHidden && session.messaging.now().difference(at) >= contactsFor) _hideContacts();
+  }
+
+  void _hideContacts() {
+    if (mounted) setState(() => contactsHidden = true);
+  }
+
+  @override
+  void dispose() {
+    _expiry?.cancel();
+    super.dispose();
+  }
+}
+
+/// Says why contacts are missing and asks again.
+List<Widget> hiddenContacts(BuildContext context, VoidCallback onRetry) => [
+  Notice(context.tr(T.dlvHidden), tone: Tone.saffron, icon: Icons.lock_clock_outlined),
+  OutlinedButton(onPressed: onRetry, child: Text(context.tr(T.retry))),
+];
+
 T deliveryState(String state, String outcome, {bool ready = false}) => switch (state) {
   'offered' => T.dlvOffered,
   'accepted' => ready ? T.dlvReadyState : T.dlvAccepted,
@@ -80,6 +123,7 @@ class _DriverHomeState extends State<DriverHome> {
   List<DriverDelivery> _rows = const [];
   int _count = 0;
   int _page = 0;
+  int _failedPage = 1;
   bool _more = false;
   bool _loading = true;
   ApiError? _error;
@@ -150,6 +194,7 @@ class _DriverHomeState extends State<DriverHome> {
       _refused(error);
       setState(() {
         _error = error;
+        _failedPage = page;
         _loading = false;
         if (error.status == 403) _rows = const [];
       });
@@ -160,6 +205,7 @@ class _DriverHomeState extends State<DriverHome> {
     setState(() {
       _tab = tab;
       _rows = const [];
+      _count = 0;
       _more = false;
     });
     unawaited(_load(1));
@@ -235,7 +281,7 @@ class _DriverHomeState extends State<DriverHome> {
             ),
             if (_tab == 'active' && _count > 0) Notice(context.tr(T.drvInHand, _count)),
             if (_loading && _rows.isEmpty) const Skeleton(cards: 2),
-            if (_error != null) ErrorState(_error!, onRetry: () => _load(_rows.isEmpty ? 1 : _page + 1)),
+            if (_error != null) ErrorState(_error!, onRetry: () => _load(_failedPage)),
             for (final row in _rows) _card(context, row),
             if (!_loading && _error == null && _rows.isEmpty)
               MessageState(
@@ -373,11 +419,11 @@ class DriverDeliveryScreen extends StatefulWidget {
   State<DriverDeliveryScreen> createState() => _DriverDeliveryScreenState();
 }
 
-class _DriverDeliveryScreenState extends State<DriverDeliveryScreen> {
+class _DriverDeliveryScreenState extends State<DriverDeliveryScreen> with ConfirmedContacts {
+  @override
   Session get session => widget.session;
   late final int? _user = session.user?.id;
   late final Poller _poller;
-  ModalRoute<Object?>? _route;
 
   DriverDelivery? _delivery;
   ApiError? _loadError;
@@ -398,31 +444,29 @@ class _DriverDeliveryScreenState extends State<DriverDeliveryScreen> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _route = ModalRoute.of(context);
-  }
-
-  @override
   void dispose() {
     session.messaging.stop(_poller);
     super.dispose();
   }
 
-  Future<void> _tick() async {
-    if (_route?.isCurrent ?? true) await _load();
-  }
+  /// Also behind a dialog: what it covers may have been taken away meanwhile.
+  Future<void> _tick() => _load();
 
   void _show(DriverDelivery next) {
+    confirmContacts();
     _delivery = next;
     _gone = false;
     _loadError = null;
     final waiting = _unanswered;
     if (waiting == null) return;
-    final done = waiting.action == 'fail'
-        ? next.failureCount >= (waiting.body['failure'] as int)
-        : !next.actions.contains(waiting.action);
-    if (done) _unanswered = null;
+    final done = next.state == 'closed' ||
+        (waiting.action == 'fail'
+            ? next.failureCount >= (waiting.body['failure'] as int)
+            : !next.actions.contains(waiting.action));
+    if (done) {
+      _unanswered = null;
+      _message = null;
+    }
   }
 
   /// Nothing private stays on screen once the server no longer allows it.
@@ -435,6 +479,7 @@ class _DriverDeliveryScreenState extends State<DriverDeliveryScreen> {
   }
 
   Future<void> _load() async {
+    expireContacts();
     if (!_mine || _busy) return;
     final asked = ++_asked;
     try {
@@ -544,8 +589,9 @@ class _DriverDeliveryScreenState extends State<DriverDeliveryScreen> {
 
   List<Widget> _details(BuildContext context, DriverDelivery d) {
     final styles = Theme.of(context).textTheme;
+    // Unconfirmed for too long: districts stay, addresses, names and phones go.
     final pickup = d.pickup;
-    final recipient = d.recipient;
+    final recipient = contactsHidden ? null : d.recipient;
     final cash = d.cash ?? 0;
     String part(Map<String, dynamic> from, String key) => from[key] as String? ?? '';
     return [
@@ -559,14 +605,17 @@ class _DriverDeliveryScreenState extends State<DriverDeliveryScreen> {
       if (d.state == 'accepted')
         Notice(context.tr(d.readyAt == null ? T.dlvAwaitReady : T.dlvReadyNow), tone: Tone.saffron),
       if (d.failureCount > 0) Notice(failureText(context, d.failureCount, d.failureReason), tone: Tone.saffron),
+      if (contactsHidden && d.state != 'closed') ...hiddenContacts(context, _reload),
       if (pickup != null)
         Section(
           title: context.tr(T.dlvPickupFrom),
           children: [
             Text(_place(context, part(pickup, 'district'), part(pickup, 'city'))),
-            if (part(pickup, 'address').isNotEmpty) Text(part(pickup, 'address')),
-            if (part(pickup, 'directions').isNotEmpty) Text('${context.tr(T.dlvDirections)}: ${part(pickup, 'directions')}'),
-            if (d.shopPhone != null) Text('${context.tr(T.dlvShopPhone)}: ${ltr(d.shopPhone!)}'),
+            if (!contactsHidden) ...[
+              if (part(pickup, 'address').isNotEmpty) Text(part(pickup, 'address')),
+              if (part(pickup, 'directions').isNotEmpty) Text('${context.tr(T.dlvDirections)}: ${part(pickup, 'directions')}'),
+              if (d.shopPhone != null) Text('${context.tr(T.dlvShopPhone)}: ${ltr(d.shopPhone!)}'),
+            ],
           ],
         ),
       Section(
@@ -577,7 +626,7 @@ class _DriverDeliveryScreenState extends State<DriverDeliveryScreen> {
             Text('${context.tr(T.dlvRecipient)}: ${part(recipient, 'name')}'),
             Text(ltr(part(recipient, 'phone'))),
             Text(part(recipient, 'details')),
-          ] else if (d.state != 'closed')
+          ] else if (d.state != 'closed' && d.recipient == null)
             Text(context.tr(T.dlvRecipientLater), style: styles.bodySmall),
         ],
       ),

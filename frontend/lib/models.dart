@@ -1890,7 +1890,8 @@ class DeliveryAttempt {
       closedAt = _date(json['closed_at']),
       failureCount = (json['failures'] as Map<String, dynamic>?)?['count'] as int? ?? 0,
       failureReason = (json['failures'] as Map<String, dynamic>?)?['reason'] as String? ?? '',
-      actions = _strings(json['actions']);
+      actions = _strings(json['actions']),
+      revoked = json['revoked'] == true;
 
   final int number;
   final String state;
@@ -1904,6 +1905,9 @@ class DeliveryAttempt {
   final int failureCount;
   final String failureReason;
   final List<String> actions;
+
+  /// The Driver lost the role while holding the goods.
+  final bool revoked;
 }
 
 class DeliveryAttempts {

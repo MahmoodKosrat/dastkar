@@ -23,7 +23,7 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 
 ## Permission matrix
 
-"Own" means only the user's own records. Rows marked *planned* have no endpoint yet; their permission class is ready.
+"Own" means only the user's own records.
 
 | Operation | Guest | Customer | Artisan | Driver | Admin | Super Admin |
 |---|---|---|---|---|---|---|
@@ -31,9 +31,10 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | Register, log in | yes | yes | yes | yes | log in | log in |
 | Refresh, log out, view own profile, save own language | no | yes | yes | yes | yes | yes |
 | Browse the public categories ([catalog](catalog.md)) | yes | yes | yes | yes | yes | yes |
-| Browse the product catalog (*planned*) | yes | yes | yes | yes | yes | yes |
-| Customer features (*planned*) | no | own | own | own | no | no |
-| Artisan features (*planned*) | no | no | own | no | no | no |
+| Browse the product catalog | yes | yes | yes | yes | yes | yes |
+| Cart, addresses, orders, custom requests, favorites | no | own | own | own | no | no |
+| Shop, products, shop orders, quotations | no | no | own | no | no | no |
+| See who is delivering your own order | no | own | own | own | no | no |
 | Delivery work profile (availability, work phone) | no | no | no | own | no | no |
 | Private shop pickup point | no | no | own | no | no | no |
 | Offer or withdraw a delivery | no | no | own shop | no | no | any order |

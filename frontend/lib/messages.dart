@@ -15,6 +15,7 @@ const _deliveryErrors = {
   'delivery_limit': T.errDlvLimit,
   'driver_assigned': T.errDriverAssigned,
   'driver_unavailable': T.errDriverUnavailable,
+  'failure_limit': T.errFailureLimit,
   'goods_with_driver': T.errGoodsWithDriver,
   'invalid_transition': T.errStepInvalid,
   'not_ready': T.errNotReady,

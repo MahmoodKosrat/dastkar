@@ -41,6 +41,8 @@ def search_q(raw, fields, param="search"):
     text = fold(raw).strip()
     if not text:
         return None
+    if "\0" in text:  # PostgreSQL text cannot hold it: the query would fail instead of finding nothing
+        raise serializers.ValidationError({param: [ErrorDetail("The search has characters that cannot be used.", code="invalid_characters")]})
     if len(text) > MAX_LENGTH or len(text.split()) > MAX_TERMS:
         raise serializers.ValidationError({param: [ErrorDetail("The search is too long.", code="too_long")]})
     return reduce(and_, (reduce(or_, (Q(**{f"{f}__folded__icontains": w}) for f in fields)) for w in text.split()))

@@ -165,7 +165,7 @@ class OfferTests(AssignCase):
         self.assertEqual(
             set(body),
             {"attempt", "state", "outcome", "driver", "offered_at", "accepted_at", "ready_at", "collected_at", "closed_at",
-             "failures", "actions"},
+             "failures", "revoked", "actions"},
         )
         self.assertEqual((body["attempt"], body["state"], body["driver"], body["actions"]),
                          (1, "offered", {"name": self.driver.full_name}, ["withdraw"]))  # fmt: skip

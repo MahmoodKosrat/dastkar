@@ -190,6 +190,127 @@ class ContactPrivacyTests(FulfillCase):
             self.assertEqual(self.drive(row, action, body).status_code, 404, action)
 
 
+class FailureLimitTests(FulfillCase):
+    """At most twenty failed tries are reported for one attempt; nothing else about the delivery is limited."""
+
+    REASONS = ("unreachable", "wrong_address", "refused", "damaged", "other")
+
+    def at_the_limit(self, **kwargs):
+        pk, row = self.collected(**kwargs)
+        for n in range(1, 21):
+            self.ok(self.drive(row, "fail", {"failure": n, "reason": self.REASONS[n % 5]}, kwargs.get("driver")))
+        return pk, row
+
+    def trace(self, pk, row):
+        return (Delivery.objects.get(pk=row).failure_count, OrderEvent.objects.filter(order_id=pk).count(),
+                Notification.objects.count(), self.the(pk).status, self.stock())  # fmt: skip
+
+    def test_the_twenty_first_report_is_refused_and_leaves_no_trace(self):
+        pk, row = self.at_the_limit()
+        before = self.trace(pk, row)
+        self.assertEqual(before[0], 20)
+        self.assertError(self.drive(row, "fail", {"failure": 21, "reason": "other"}), 409, "failure_limit")
+        self.assertEqual(self.trace(pk, row), before)  # no event, no notice, no change
+        held = self.ok(self.call("get", f"{MINE}{row}/", self.driver))
+        self.assertNotIn("fail", held["actions"])
+        self.assertIn("deliver", held["actions"])
+
+    def test_a_repeat_of_the_last_report_still_changes_nothing_and_is_not_refused(self):
+        pk, row = self.at_the_limit()
+        before = self.trace(pk, row)
+        last = {"failure": 20, "reason": self.REASONS[20 % 5]}
+        for _ in range(2):
+            self.ok(self.drive(row, "fail", last))
+        self.assertEqual(self.trace(pk, row), before)
+
+    def test_the_limit_does_not_stop_the_delivery(self):
+        pk, row = self.at_the_limit()
+        self.ok(self.drive(row, "deliver", {"cash_iqd": self.the(pk).total_iqd}))
+        self.assertEqual(self.the(pk).status, "delivered")
+
+    def test_the_limit_does_not_stop_a_verified_return_and_the_next_attempt_starts_again(self):
+        pk, row = self.at_the_limit()
+        self.ok(self.step(pk, "returned", {"attempt": 1, "confirm": True}))
+        driver, ref = self.another()
+        pk, second = self.collected(ref=ref, driver=driver, attempt=2, pk=pk)
+        self.ok(self.drive(second, "fail", {"failure": 1, "reason": "refused"}, driver))  # a new attempt, a new count
+
+    def test_the_limit_does_not_stop_the_super_admin(self):
+        pk, row = self.at_the_limit()
+        total = self.the(pk).total_iqd
+        self.ok(self.step(pk, "delivered", {"attempt": 1, "confirm": True, "reason": "seen", "cash_iqd": total}, admin=True))
+        self.assertEqual(self.the(pk).status, "delivered")
+        other, ref = self.another()
+        pk, row = self.at_the_limit(ref=ref, driver=other)
+        self.ok(self.step(pk, "write-off", {"attempt": 1, "confirm": True, "reason": "gone"}, admin=True))
+        self.assertEqual((self.the(pk).status, self.the(pk).stock_state), ("cancelled", "lost"))
+
+
+class CrossAccountAndStaleAttemptTests(FulfillCase):
+    def test_another_driver_gets_nothing_from_a_collected_delivery(self):
+        pk, row = self.collected()
+        other, _ = self.another()
+        before = (self.the(pk).status, self.stock(), OrderEvent.objects.count(), Notification.objects.count())
+        self.assertEqual(self.call("get", f"{MINE}{row}/", other).status_code, 404)
+        for action, body in [("collect", {}), ("deliver", {"cash_iqd": self.the(pk).total_iqd}), ("fail", {"failure": 1, "reason": "lost"})]:
+            self.assertEqual(self.drive(row, action, body, other).status_code, 404, action)
+        self.assertEqual((self.the(pk).status, self.stock(), OrderEvent.objects.count(), Notification.objects.count()), before)
+
+    def test_a_step_for_an_earlier_attempt_does_not_touch_the_live_one(self):
+        pk, _ = self.failed()
+        self.ok(self.step(pk, "returned", {"attempt": 1, "confirm": True}))
+        driver, ref = self.another()
+        pk, row = self.collected(ref=ref, driver=driver, attempt=2, pk=pk)
+        live = Delivery.objects.filter(pk=row).values().get()
+        before = (self.the(pk).status, self.stock(), OrderEvent.objects.count(), AuditLog.objects.count())
+        self.assertError(self.mark_ready(pk, 1), 409, "delivery_closed")
+        self.ok(self.step(pk, "returned", {"attempt": 1, "confirm": True}))  # attempt 1 did return: a repeat
+        ending = {"attempt": 1, "confirm": True, "reason": "late"}
+        self.assertError(self.step(pk, "delivered", {**ending, "cash_iqd": self.the(pk).total_iqd}, admin=True), 409, "delivery_closed")
+        self.assertError(self.step(pk, "write-off", ending, admin=True), 409, "delivery_closed")
+        self.assertEqual(Delivery.objects.filter(pk=row).values().get(), live)
+        self.assertEqual((self.the(pk).status, self.stock(), OrderEvent.objects.count(), AuditLog.objects.count()), before)
+
+    def test_returns_and_recorded_deliveries_keep_their_boundaries(self):
+        pk, _ = self.failed()
+        rival = account("artisan")
+        self.assertIn(self.step(pk, "returned", {"attempt": 1, "confirm": True}, user=rival).status_code, (403, 404))
+        for who in (account("admin"), self.artisan, self.driver):
+            for end in ("returned", "delivered"):
+                r = self.step(pk, end, {"attempt": 1, "confirm": True, "reason": "x"}, admin=True, user=who)
+                self.assertEqual(r.status_code, 403, end)
+        User.objects.filter(pk=self.artisan.pk).update(is_artisan=False)  # the shop cannot confirm for itself
+        for _ in range(2):
+            self.ok(self.step(pk, "returned", {"attempt": 1, "confirm": True, "reason": "Shop closed"}, admin=True))
+        self.assertEqual(AuditLog.objects.filter(action="delivery_returned", object_id=pk).count(), 1)
+        before = self.stock()
+        for _ in range(2):
+            self.call("post", f"/api/admin/orders/{pk}/cancel/", self.boss, {"reason": "Shop closed"})
+        self.assertEqual((self.the(pk).stock_state, self.stock()), ("released", (before[0], before[1] - 1)))
+
+    def test_a_prepaid_order_takes_no_cash_from_the_super_admin_either(self):
+        pk, row = self.collected(pk=self.paid_order())
+        self.ok(self.drive(row, "fail", {"failure": 1, "reason": "other"}))
+        r = self.step(pk, "delivered", {"attempt": 1, "confirm": True, "reason": "x", "cash_iqd": 0}, admin=True)
+        self.assertCode(r, "not_allowed", "cash_iqd")
+        self.assertEqual(self.the(pk).status, "out_for_delivery")
+
+    def test_the_shop_is_told_which_attempt_lost_its_driver(self):
+        pk, row = self.failed()
+        self.assertFalse(self.attempts(pk)["results"][0]["revoked"])
+        boss = User.objects.get(pk=self.boss.pk)
+        accounts.change_account(boss, self.driver.pk, AuditLog.Action.ACCOUNT_UPDATED, {"is_driver": False})
+        self.settled()
+        self.assertTrue(self.attempts(pk)["results"][0]["revoked"])
+        self.ok(self.step(pk, "returned", {"attempt": 1, "confirm": True}))
+        self.assertFalse(self.attempts(pk)["results"][0]["revoked"])  # resolved: nothing is held any more
+
+    def test_a_nul_in_the_directory_search_is_refused_not_crashed(self):
+        pk = self.order("confirm", "prepare")
+        self.assertCode(self.call("get", f"{SHOP}{pk}/drivers/?search=%00", self.artisan), "invalid_characters", "search")
+        self.assertCode(self.call("get", "/api/products/?search=a%00b", self.me), "invalid_characters", "search")
+
+
 class DeliveryAndPaymentTests(FulfillCase):
     def test_cash_on_delivery_needs_the_exact_total_and_happens_once(self):
         pk, row = self.collected()
@@ -444,6 +565,31 @@ class RevocationNoticeTests(FulfillCase):
 
 
 class CustomOriginTests(cc.ConversionCase):
+    def test_a_custom_order_lost_with_the_driver_moves_no_stock(self):
+        driver = account("driver")
+        DriverProfile.objects.create(user=driver, available=True, work_phone=PHONE, consent_version="driver-phone-v1", consent_at="2026-12-14T00:00:00Z")
+        PickupPoint.objects.create(shop=BusinessProfile.objects.get(user=self.artisan), city="E", district="D", address="A")
+        pk = self.accept({**self.body(), "driver_disclosure": "v1"}).json()["id"]
+        stock = list(Product.objects.values_list("stock_quantity", "reserved_quantity"))
+
+        def post(url, user, body):
+            r = self.call("post", url, user, body)
+            self.assertIn(r.status_code, (200, 201), r.content)
+            connection.check_constraints()
+            return r.json()
+
+        post(f"{SHOP}{pk}/prepare/", self.artisan, {})
+        post(f"{SHOP}{pk}/driver/", self.artisan, {"driver": DriverProfile.objects.get(user=driver).ref, "attempt": 1})
+        row = Delivery.objects.get(order_id=pk).pk
+        post(f"{MINE}{row}/accept/", driver, {})
+        post(f"{SHOP}{pk}/driver/ready/", self.artisan, {"attempt": 1})
+        post(f"{MINE}{row}/collect/", driver, {})
+        post(f"{MINE}{row}/fail/", driver, {"failure": 1, "reason": "lost"})
+        post(f"/api/admin/orders/{pk}/driver/write-off/", self.boss, {"attempt": 1, "confirm": True, "reason": "Lost"})
+        order = Order.objects.get(pk=pk)
+        self.assertEqual((order.status, order.stock_state, order.payment_status), ("cancelled", "lost", "voided"))
+        self.assertEqual(list(Product.objects.values_list("stock_quantity", "reserved_quantity")), stock)
+
     def test_a_custom_order_is_delivered_without_moving_stock(self):
         driver = account("driver")
         DriverProfile.objects.create(user=driver, available=True, work_phone=PHONE, consent_version="driver-phone-v1", consent_at="2026-12-14T00:00:00Z")

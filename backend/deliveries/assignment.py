@@ -117,6 +117,7 @@ def attempt_data(attempt, shop):
         "offered_at": attempt.offered_at, "accepted_at": attempt.accepted_at, "ready_at": attempt.ready_at,
         "collected_at": attempt.collected_at, "closed_at": attempt.closed_at,
         "failures": {"count": attempt.failure_count, "reason": attempt.failure_reason},
+        "revoked": open_ and attempt.revoked_at is not None,  # goods held by someone who is no longer a Driver
         "actions": _actions(attempt, shop),
     }  # fmt: skip
 

@@ -498,6 +498,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         appBar: AppBar(
           title: Text(context.tr(T.notifTitle)),
           bottom: TabBar(
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4), // three tabs fit a narrow phone
             controller: _tabs,
             tabs: [
               for (final side in _sides)

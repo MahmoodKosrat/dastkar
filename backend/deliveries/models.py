@@ -14,6 +14,7 @@ MAX_ACTIVE = 5  # accepted or collected deliveries of one Driver
 MAX_OFFERS_PER_DRIVER = 5  # unanswered offers
 MAX_OFFERS_PER_SHOP_AND_DRIVER = 1  # unanswered
 MAX_OFFERS_PER_ORDER_PER_DAY = 5
+MAX_FAILURES = 20  # failed tries reported on one attempt; only the report is limited, never the delivery or its resolution
 PHONE_CONSENT_VERSION = "driver-phone-v1"
 
 FILLED = r"\S"

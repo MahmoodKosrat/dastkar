@@ -21,6 +21,8 @@ import 'product_public.dart' show iqd;
 Future<void> openOrders(BuildContext context, Session session) =>
     Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => OrdersScreen(session: session)));
 
+final _number = RegExp(r'^[+0-9 ()-]+$');
+
 String _when(DateTime t) {
   String two(int n) => '$n'.padLeft(2, '0');
   return ltr('${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}');
@@ -603,7 +605,7 @@ class _OrderScreenState extends State<OrderScreen> {
             if (widget.admin) Text(order.shopName),
             if (order.shopPhone != null) Text('${order.shopName}  ${ltr(order.shopPhone!)}'),
             if (place.isNotEmpty) Text(context.tr(order.pickup ? T.ordPickup : T.ordAddress), style: styles.titleMedium),
-            for (final line in place) Text(line),
+            for (final line in place) Text(_number.hasMatch(line) ? ltr(line) : line), // a phone keeps its + in front
           ],
         ),
       if (!order.pickup && order.id != null)

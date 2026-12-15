@@ -7,11 +7,7 @@
 /// accounts.
 library;
 
-import 'dart:convert';
-
-import 'package:dastkar/api.dart';
 import 'package:dastkar/l10n.dart';
-import 'package:dastkar/main.dart';
 import 'package:dastkar/screens/cart.dart';
 import 'package:dastkar/screens/delivery_panel.dart';
 import 'package:dastkar/screens/driver.dart';
@@ -19,111 +15,29 @@ import 'package:dastkar/screens/notifications.dart';
 import 'package:dastkar/screens/orders.dart';
 import 'package:dastkar/session.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'marketplace_emulator_test.dart' show call, login, openSection, tap, until, upload;
+import 'delivery_setup.dart';
+import 'marketplace_emulator_test.dart' show openSection, tap, until;
 import 'messaging_emulator_test.dart' show get, shot;
-import 'orders_emulator_test.dart' show Memory, accept, png, settle;
+import 'orders_emulator_test.dart' show accept, settle;
 
-const _password = String.fromEnvironment('DEMO_PASSWORD');
-const _stamp = String.fromEnvironment('STAMP');
 const _driverPhone = '07509990001';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('a delivery from checkout to cash, and a write-off', (tester) async {
-    final bytes = (await tester.runAsync(png))!;
-    final digits = _stamp.padLeft(8, '0');
-
-    Future<Map<String, dynamic>> api(String method, String path, String token, [Map<String, Object?>? body]) async {
-      final (status, answer) = await call(method, path, token: token, body: body ?? (method == 'GET' ? null : {}));
-      expect(status, lessThan(300), reason: '$method $path $answer');
-      return answer as Map<String, dynamic>? ?? const {};
-    }
-
-    Future<(String, String)> register(String tag, String name, String last) async {
-      final email = '$tag$_stamp@example.test';
-      final (status, body) = await call('POST', 'auth/register/', body: {
-        'email': email,
-        'full_name': name,
-        'phone_number': '07$digits$last',
-        'password': _password,
-      }); // fmt: skip
-      expect(status, 201, reason: '$body');
-      return (email, (body as Map<String, dynamic>)['access'] as String);
-    }
-
-    // --- Accounts, a shop with a product, and a Driver ------------------------------------------
-    final (artisanEmail, artisan) = await register('da', 'Maker', '1');
-    final (buyerEmail, buyer) = await register('db', 'Buyer Person', '2');
-    final (driverEmail, driver) = await register('dd', 'Driver Person $_stamp', '3');
-    final root = await login('root@example.test');
-    final crafts = ((await api('GET', 'catalog/categories/', artisan))['results'] as List<dynamic>)
-        .cast<Map<String, dynamic>>()
-        .firstWhere((c) => c['name'] == 'Handmade Crafts');
-    final pottery = ((await api('GET', 'catalog/categories/${crafts['id']}/', artisan))['subcategories'] as List<dynamic>)
-        .cast<Map<String, dynamic>>()
-        .firstWhere((s) => s['name'] == 'Pottery and ceramics')['id'] as int; // fmt: skip
-    await api('POST', 'artisans/application/', artisan);
-    await api('PATCH', 'artisans/application/', artisan, {
-      'business_name': 'Delivery $_stamp',
-      'description': 'Handmade goods',
-      'operates_from': 'home',
-      'city': 'Erbil',
-      'district': 'Ankawa',
-      'public_phone': '07501234567',
-      'accept_terms': true,
-      'accept_public_phone': true,
-      'specialties': [pottery],
-    });
-    final submitted = await api('POST', 'artisans/application/submit/', artisan);
-    await api('POST', 'admin/artisans/applications/${submitted['id']}/approve/', root, {
-      'specialties': [
-        {'subcategory': pottery, 'approved': true, 'reason': ''},
-      ],
-    });
-    await api('PATCH', 'artisans/shop/', artisan, {'offers_delivery': true, 'delivery_fee_iqd': 2500});
-    final product = (await api('POST', 'artisans/products/', artisan, {
-      'subcategory': pottery,
-      'title': 'Cup $_stamp',
-      'description': 'Handmade',
-      'price_iqd': 9000,
-      'stock_quantity': 5,
-      'attributes': {'materials': 'Clay'},
-    }))['id'] as int; // fmt: skip
-    await upload('artisans/products/$product/images/', artisan, bytes);
-    await api('POST', 'artisans/products/$product/publish/', artisan);
-    final driverId = (await api('GET', 'auth/me/', driver))['id'] as int;
-    await api('PATCH', 'admin/users/$driverId/', root, {'is_driver': true});
-    final address = (await api('POST', 'addresses/', buyer, {
-      'recipient_name': 'Recipient Person',
-      'phone': '07501112233',
-      'city': 'Erbil',
-      'district': 'Iskan',
-      'details': 'House 9',
-    }))['id'] as int; // fmt: skip
-    await api('POST', 'cart/items/', buyer, {'product': product, 'quantity': 1});
+    final c = await cast(tester);
+    final (artisan, buyer, driver) = (c.artisan.token, c.buyer.token, c.drivers.single.token);
+    final (artisanEmail, buyerEmail, driverEmail) = (c.artisan.email, c.buyer.email, c.drivers.single.email);
+    final driverName = c.drivers.single.name;
+    await api('POST', 'cart/items/', buyer, {'product': c.product, 'quantity': 1});
 
     // --- One app per account, signed in once ----------------------------------------------------
-    final sessions = <String, Session>{};
-    Future<Session> app(String email, {AppLanguage language = AppLanguage.en}) async {
-      await tester.pumpWidget(const SizedBox());
-      var session = sessions[email];
-      if (session == null) {
-        final store = Memory(language.code);
-        session = Session(ApiClient(store: store), store);
-        await session.start();
-        await session.login(email, _password);
-        sessions[email] = session;
-      }
-      await session.setLanguage(language);
-      await tester.pumpWidget(DastkarApp(session: session));
-      await tester.pump(const Duration(seconds: 1));
-      return session;
-    }
+    final apps = Apps(tester);
+    Future<Session> app(String email, {AppLanguage language = AppLanguage.en}) => apps.open(email, language);
 
     NavigatorState navigator() => tester.state<NavigatorState>(find.byType(Navigator).first);
     Future<void> open(Widget page) async {
@@ -146,6 +60,8 @@ void main() {
     await open(CartScreen(session: session));
     await tap(tester, button(T.coTitle.en)); // the way the app gets to checkout
     await until(tester, find.text(T.discDriver.en));
+    await tester.ensureVisible(find.text(T.discDriver.en).last);
+    await tester.pump(const Duration(seconds: 1));
     await shot(tester, 'checkout');
     await tap(tester, button(T.coPlace.en));
     await accept(tester, T.coPlace.en);
@@ -184,7 +100,7 @@ void main() {
     await eventually(tester, () async => (await get(artisan, 'artisans/pickup-point/'))['pickup_point'] != null, 'saved');
     await open(OrderScreen(session: session, id: orderId, artisan: true));
     await tap(tester, find.text(T.dlvAssign.en));
-    await tap(tester, find.text('Driver Person $_stamp'));
+    await tap(tester, find.text(driverName));
     await accept(tester, T.dlvOffer.en);
     await until(tester, find.text(T.dlvOffered.en));
     await shot(tester, 'shop-offered');
@@ -245,28 +161,8 @@ void main() {
     expect(part(_driverPhone.substring(1)), findsNothing);
 
     // --- A second order, lost on the way, written off by the Super Admin ------------------------
-    await api('POST', 'cart/items/', buyer, {'product': product, 'quantity': 1});
-    final choice = {'fulfillment': 'delivery', 'address': address, 'payment_method': 'cod'};
-    final quote = await api('POST', 'orders/preview/', buyer, choice);
-    final placed = await http.post(
-      Uri.parse('$apiBaseUrl/orders/'),
-      headers: {'authorization': 'Bearer $buyer', 'content-type': 'application/json', 'idempotency-key': 'delivery-$_stamp-000000'},
-      body: jsonEncode({
-        ...choice,
-        'driver_disclosure': 'v1',
-        'items': [
-          for (final i in quote['items'] as List<dynamic>)
-            {'product': (i as Map)['product'], 'quantity': i['quantity'], 'unit_price_iqd': i['unit_price_iqd']},
-        ],
-        'delivery_fee_iqd': quote['delivery_fee_iqd'],
-        'total_iqd': quote['total_iqd'],
-      }),
-    ); // fmt: skip
-    expect(placed.statusCode, 201, reason: placed.body);
-    final second = (jsonDecode(placed.body) as Map<String, dynamic>)['id'] as int;
-    await api('POST', 'artisans/orders/$second/confirm/', artisan);
-    await api('POST', 'artisans/orders/$second/prepare/', artisan);
-    final ref = ((await get(artisan, 'artisans/orders/$second/drivers/?search=$_stamp'))['results'] as List<dynamic>).first as Map;
+    final second = await placed(c, 'delivery-$stamp');
+    final ref = ((await get(artisan, 'artisans/orders/$second/drivers/?search=$stamp'))['results'] as List<dynamic>).first as Map;
     await api('POST', 'artisans/orders/$second/driver/', artisan, {'driver': ref['driver'], 'attempt': 1});
     final next = ((await get(driver, 'driver/deliveries/?state=offers'))['results'] as List<dynamic>).first as Map;
     await api('POST', 'driver/deliveries/${next['id']}/accept/', driver);
@@ -306,11 +202,7 @@ void main() {
     await until(tester, find.text(T.notifDrvWrittenOff.ar));
     await shot(tester, 'driver-notices-ar');
 
-    await tester.pumpWidget(const SizedBox());
-    for (final s in sessions.values) {
-      s.notices.reset();
-      s.messaging.reset();
-    }
+    await apps.close();
   }, timeout: const Timeout(Duration(minutes: 15)));
 }
 

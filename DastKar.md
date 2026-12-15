@@ -502,8 +502,8 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 | Notifications | In-app and push confirmed; push provider not selected |
 | Messaging | In-app confirmed; WebSockets, polling, read receipts and retention details undecided |
 | Checkout | Standard and custom orders confirmed; final cart/multi-shop, inventory, delivery fee and COD settlement policy undecided |
-| Fulfillment exceptions | Cancellation, rejection after confirmation, failed delivery and dispute policy undecided |
-| Driver role | Delivery decisions approved 14 December 2026; backend foundation (11.2) done, offers and assignment (11.3) done, fulfilment (11.4) done, screens (11.5) done, integration review (11.6) not started |
+| Fulfillment exceptions | Cancellation, rejection after confirmation and dispute policy undecided; failed Driver delivery is decided (delivery decisions below) |
+| Driver role | Delivery decisions approved 14 December 2026; backend foundation (11.2) done, offers and assignment (11.3) done, fulfilment (11.4) done, screens (11.5) done, integration review (11.6) done; Phase 11 complete and approved 15 December 2026 |
 | Reviews | Delivered-purchase eligibility confirmed; shop aggregation and editing policy undecided |
 | Discovery | Area filtering confirmed; exact area catalog and proximity logic undecided |
 | Business model | Goal is low barriers for creators; no final commission, subscription or promotion model selected |

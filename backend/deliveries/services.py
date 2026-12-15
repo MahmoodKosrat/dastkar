@@ -17,6 +17,7 @@ CARRIABLE = ("preparing", "out_for_delivery")  # an order a package can be colle
 FAILURES = ("unreachable", "wrong_address", "refused", "damaged", "lost", "other")  # the app translates them
 REFUSALS = {
     "amount_mismatch": "The cash amount does not match the order.",
+    "failure_limit": "The most failed tries are already reported. Deliver it or have it returned.",
     "not_ready": "The shop has not confirmed the package is ready.",
     "resolution_not_allowed": "This needs a failed or revoked delivery.",
     "shop_must_confirm": "The shop confirms returned goods.",

@@ -11,7 +11,10 @@ import 'package:dastkar/screens/audit.dart';
 import 'package:dastkar/screens/driver.dart';
 import 'package:dastkar/screens/notifications.dart';
 import 'package:dastkar/screens/orders.dart';
+import 'package:dastkar/theme.dart';
 import 'package:dastkar/session.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -33,6 +36,11 @@ class Server {
   bool gone = false;
   int refused = 0; // 403 from the delivery: the role is gone
   Completer<void>? gate; // holds the delivery's answer back
+  bool offline = false; // the delivery reads get no answer
+  bool limit = false; // the next report of a failed try is refused as one too many
+  int failList = 0; // how many of the next list reads get no answer
+  int historyCount = 0;
+  String outcome = 'delivered'; // of a closed delivery
   bool lose = false; // the next step is applied but its answer never arrives
   String workPhone = '';
   bool available = false;
@@ -51,6 +59,7 @@ class Server {
   List<Map<String, Object?>> notices = [];
 
   final log = <String>[];
+  final queries = <Map<String, String>>[];
   final bodies = <Map<String, dynamic>>[];
 
   Map<String, Object?> delivery() {
@@ -58,7 +67,7 @@ class Server {
     return {
       'id': 5,
       'state': state,
-      'outcome': state == 'closed' ? 'delivered' : '',
+      'outcome': state == 'closed' ? outcome : '',
       'order_number': 'DK-000007',
       'shop_name': "Sara's Clay",
       'dropoff': {'city': 'Erbil', 'district': 'Ankawa'},
@@ -67,7 +76,7 @@ class Server {
       'actions': switch (state) {
         'offered' => ['accept', 'decline'],
         'accepted' => [if (ready) 'collect', 'release'],
-        'collected' => ['deliver', 'fail'],
+        'collected' => ['deliver', if (failures < 20) 'fail'],
         _ => <String>[],
       },
       if (state != 'closed') ...{
@@ -104,6 +113,7 @@ class Server {
     'shop': {'business_name': "Sara's Clay"},
     'customer_name': 'Recipient Person',
     'area': {'city': 'Erbil', 'district': 'Ankawa'},
+    'address': {'recipient_name': 'Recipient Person', 'phone': _recipientPhone, 'city': 'Erbil', 'district': 'Iskan', 'details': 'House 9'},
     'items': [
       {'product': 7, 'title': 'Blue bowl', 'quantity': 2, 'unit_price_iqd': 9000, 'line_total_iqd': 18000},
     ],
@@ -122,7 +132,11 @@ class Server {
     final path = r.url.path.replaceFirst('/api/', '');
     final body = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as Map<String, dynamic>;
     log.add('${r.method} $path');
+    queries.add(r.url.queryParameters);
     if (r.method != 'GET') bodies.add(body);
+    if (offline && r.method == 'GET' && (path.endsWith('/delivery/') || path.endsWith('/driver/') || path == 'driver/deliveries/5/')) {
+      throw http.ClientException('offline');
+    }
     switch (path) {
       case 'driver/profile/':
         if (r.method == 'PATCH') {
@@ -131,9 +145,13 @@ class Server {
         }
         return json({'available': available, 'work_phone': workPhone, 'consent_version': 'v1', 'consent_at': null, 'blocked': null});
       case 'driver/deliveries/':
+        if (failList > 0) {
+          failList--;
+          throw http.ClientException('offline');
+        }
         final tab = r.url.queryParameters['state'];
         final here = tab == 'offers' && state == 'offered' || tab == 'active' && state != 'offered' && state != 'closed';
-        return json(page([if (here) delivery()]));
+        return json(page([if (here) delivery()], count: tab == 'history' ? historyCount : null));
       case 'driver/deliveries/5/':
         if (gate != null) await gate!.future;
         if (refused > 0) return failure('permission_denied', refused);
@@ -143,6 +161,7 @@ class Server {
       case 'artisans/orders/7/' || 'admin/orders/7/' || 'orders/7/':
         return json(order());
       case 'artisans/orders/7/driver/' || 'admin/orders/7/driver/':
+        if (gate != null) await gate!.future;
         if (r.method == 'POST') return json({}, 201);
         return json({'results': attempts, 'next_attempt': attempts.length + 1, 'blocked': blocked});
       case 'artisans/orders/7/drivers/':
@@ -152,6 +171,7 @@ class Server {
           ],
         });
       case 'orders/7/delivery/':
+        if (gate != null) await gate!.future;
         return customerStatus == 200 ? json({'delivery': customer}) : failure('not_found', customerStatus);
       case 'artisans/notifications/':
         return json({});
@@ -176,6 +196,7 @@ class Server {
         case 'deliver':
           state = 'closed';
         case 'fail':
+          if (limit) return failure('failure_limit', 409);
           failures = body['failure'] as int;
           failureReason = body['reason'] as String;
       }
@@ -191,7 +212,8 @@ class Server {
   }
 }
 
-Map<String, Object?> attempt(String state, List<String> actions, {String? phone, int failures = 0, int number = 1}) => {
+Map<String, Object?> attempt(String state, List<String> actions, {String? phone, int failures = 0, int number = 1, bool revoked = false}) => {
+  'revoked': revoked,
   'attempt': number,
   'state': state,
   'outcome': '',
@@ -438,9 +460,10 @@ void main() {
       final server = Server()
         ..orderStatus = 'out_for_delivery'
         ..blocked = 'driver_assigned'
-        ..attempts = [attempt('collected', ['delivered', 'write_off'])];
+        ..attempts = [attempt('collected', ['delivered', 'write_off'], revoked: true)];
       final session = await order(tester, server, admin: true);
-      expect(find.text(T.dlvHeldRevoked.en), findsOneWidget, reason: 'resolvable with no failed try: revoked');
+      expect(find.text(T.ordStuckDriver.en), findsOneWidget, reason: 'the Super Admin is not told to confirm a return');
+      expect(find.text(T.dlvHeldRevoked.en), findsNothing);
       await tapText(tester, T.dlvRecord.en);
       await tester.enterText(find.byType(TextFormField), 'Customer confirmed by phone');
       await tester.pump();
@@ -493,6 +516,323 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining(_driverPhone), findsNothing, reason: 'what cannot be confirmed is not shown');
       await _finish(tester, session);
+    });
+  });
+
+  group('Unconfirmed contacts', () {
+    Future<void> wait(WidgetTester tester, int seconds) async {
+      for (var passed = 0; passed < seconds; passed += 10) {
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pump();
+      }
+    }
+
+    testWidgets('the Driver screen hides them once the server has been silent too long', (tester) async {
+      final server = Server()..state = 'collected';
+      final session = await _delivery(tester, server);
+      server.offline = true;
+      await wait(tester, 60);
+      expect(find.textContaining(_recipientPhone), findsOneWidget, reason: 'a short gap keeps the Driver working');
+      await wait(tester, 600);
+      expect(find.textContaining(_recipientPhone), findsNothing);
+      expect(find.textContaining('Recipient Person'), findsNothing);
+      expect(find.textContaining('House 9'), findsNothing);
+      expect(find.textContaining('Workshop lane'), findsNothing);
+      expect(find.textContaining('+9647500000001'), findsNothing, reason: 'the shop phone');
+      expect(find.text(ltr('DK-000007')), findsOneWidget, reason: 'which delivery it is stays readable');
+      server.offline = false;
+      await tapText(tester, T.retry.en);
+      expect(find.textContaining(_recipientPhone), findsOneWidget);
+      await _finish(tester, session);
+    });
+
+    testWidgets('after a long sleep they are hidden before the first read answers', (tester) async {
+      final server = Server()..state = 'collected';
+      final session = await _delivery(tester, server);
+      var later = Duration.zero;
+      session.messaging.now = () => DateTime.now().add(later);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      later = const Duration(minutes: 10); // a phone's timers may not count its sleep
+      server.gate = Completer<void>();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.textContaining(_recipientPhone), findsNothing);
+      server.gate!.complete();
+      server.gate = null;
+      await tester.pumpAndSettle();
+      expect(find.textContaining(_recipientPhone), findsOneWidget);
+      await _finish(tester, session);
+    });
+
+    testWidgets("the shop's section hides the Driver's work phone the same way", (tester) async {
+      final server = Server()
+        ..blocked = 'driver_assigned'
+        ..attempts = [attempt('accepted', ['ready', 'withdraw'], phone: _driverPhone)];
+      phone(tester, const Size(390, 2400));
+      final session = await _session(server, roles: const ['customer', 'artisan']);
+      await open(tester, session, OrderScreen(session: session, id: 7, artisan: true));
+      server.offline = true;
+      await wait(tester, 600);
+      expect(find.textContaining(_driverPhone), findsNothing);
+      expect(find.textContaining('Karwan Driver'), findsOneWidget);
+      await _finish(tester, session);
+    });
+
+    testWidgets("the shop's section hides the Driver's work phone after a long sleep, before its read answers", (tester) async {
+      final server = Server()
+        ..blocked = 'driver_assigned'
+        ..attempts = [attempt('accepted', ['withdraw'], phone: _driverPhone)];
+      phone(tester, const Size(390, 2400));
+      final session = await _session(server, roles: const ['customer', 'artisan']);
+      await open(tester, session, OrderScreen(session: session, id: 7, artisan: true));
+      expect(find.textContaining(_driverPhone), findsOneWidget);
+      var later = Duration.zero;
+      session.messaging.now = () => DateTime.now().add(later);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      later = const Duration(minutes: 10); // a phone's timers may not count its sleep
+      server.gate = Completer<void>();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.textContaining(_driverPhone), findsNothing);
+      server.gate!.complete();
+      server.gate = null;
+      await tester.pumpAndSettle();
+      await _finish(tester, session);
+    });
+
+    testWidgets("the Customer's card hides the Driver's contact after a long sleep, before its read answers", (tester) async {
+      final server = Server()
+        ..orderStatus = 'out_for_delivery'
+        ..customer = {
+          'state': 'on_the_way',
+          'driver': {'name': 'Karwan Driver', 'work_phone': _driverPhone},
+        };
+      phone(tester, const Size(390, 2400));
+      final session = await _session(server, roles: const ['customer']);
+      await open(tester, session, OrderScreen(session: session, id: 7));
+      expect(find.textContaining(_driverPhone), findsOneWidget);
+      var later = Duration.zero;
+      session.messaging.now = () => DateTime.now().add(later);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      later = const Duration(minutes: 10);
+      server.gate = Completer<void>();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.textContaining(_driverPhone), findsNothing);
+      server.gate!.complete();
+      server.gate = null;
+      await tester.pumpAndSettle();
+      await _finish(tester, session);
+    });
+
+    testWidgets("the Customer's card shows no contact it cannot confirm after being covered", (tester) async {
+      final server = Server()
+        ..orderStatus = 'out_for_delivery'
+        ..customer = {
+          'state': 'on_the_way',
+          'driver': {'name': 'Karwan Driver', 'work_phone': _driverPhone},
+        };
+      phone(tester, const Size(390, 2400));
+      final session = await _session(server, roles: const ['customer']);
+      await open(tester, session, OrderScreen(session: session, id: 7));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+      await tester.pumpAndSettle();
+      server.offline = true;
+      await wait(tester, 600);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.textContaining(_driverPhone), findsNothing);
+      await _finish(tester, session);
+    });
+  });
+
+  group('Review findings', () {
+    testWidgets('an open dialog does not stop the delivery being read', (tester) async {
+      final server = Server()..state = 'collected';
+      final session = await _delivery(tester, server);
+      await tapText(tester, 'Confirm delivery');
+      server.gone = true; // resolved by the shop or the Super Admin meanwhile
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(_recipientPhone), findsNothing);
+      await _finish(tester, session);
+    });
+
+    testWidgets('retrying a failed refresh asks for the same page again', (tester) async {
+      final server = Server();
+      phone(tester, const Size(390, 2000));
+      final session = await _session(server);
+      await open(tester, session, Scaffold(body: DriverHome(session: session, onProfile: () {})));
+      server.failList = 1;
+      await tapTooltip(tester, T.ordRefresh.en);
+      server.log.clear();
+      await tapText(tester, T.retry.en);
+      expect(server.log, contains('GET driver/deliveries/'));
+      expect(server.queries.last['page'], isNull, reason: 'the page that failed, not the one after it');
+      await _finish(tester, session);
+    });
+
+    testWidgets('nothing asks to be sent again once the delivery has ended', (tester) async {
+      final server = Server()
+        ..state = 'collected'
+        ..lose = true
+        ..offline = true;
+      final session = await _delivery(tester, server..offline = false);
+      server.offline = true; // the report and the reading after it get no answer
+      await tapText(tester, 'Report a failed try');
+      await tester.tap(find.text(T.failAddress.en));
+      await tester.pump();
+      await tester.tap(find.text(T.dlvFailSend.en));
+      await tester.pumpAndSettle();
+      expect(find.text(T.retry.en), findsWidgets);
+      server
+        ..offline = false
+        ..state = 'closed'
+        ..outcome = 'returned';
+      await tapTooltip(tester, T.ordRefresh.en);
+      expect(find.text(T.retry.en), findsNothing);
+      expect(find.text(T.offline.en), findsNothing, reason: 'the old failure is not left on screen');
+      await _finish(tester, session);
+    });
+
+    testWidgets('the order above the delivery section follows what the section learns', (tester) async {
+      final server = Server()
+        ..blocked = 'driver_assigned'
+        ..attempts = [attempt('accepted', ['withdraw'], phone: _driverPhone)];
+      phone(tester, const Size(390, 2400));
+      final session = await _session(server, roles: const ['customer', 'artisan']);
+      await open(tester, session, OrderScreen(session: session, id: 7, artisan: true));
+      server
+        ..orderStatus = 'out_for_delivery'
+        ..attempts = [attempt('collected', [])];
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+      expect(find.text(T.ordOut.en), findsOneWidget);
+      await _finish(tester, session);
+    });
+
+    testWidgets('the count in hand belongs to the active list only', (tester) async {
+      final server = Server()
+        ..state = 'accepted'
+        ..historyCount = 40;
+      phone(tester, const Size(390, 2000));
+      final session = await _session(server);
+      await open(tester, session, Scaffold(body: DriverHome(session: session, onProfile: () {})));
+      await tapText(tester, T.ordActive.en);
+      expect(find.textContaining('of 5 deliveries'), findsOneWidget);
+      await tapText(tester, T.history.en);
+      server.failList = 1;
+      await tapText(tester, T.ordActive.en);
+      expect(find.textContaining('of 5 deliveries'), findsNothing);
+      await _finish(tester, session);
+    });
+
+    testWidgets('the shop is told a Driver was removed, also after a failed try', (tester) async {
+      final server = Server()
+        ..orderStatus = 'out_for_delivery'
+        ..blocked = 'driver_assigned'
+        ..attempts = [attempt('collected', ['returned'], failures: 1, revoked: true)];
+      phone(tester, const Size(390, 2400));
+      final session = await _session(server, roles: const ['customer', 'artisan']);
+      await open(tester, session, OrderScreen(session: session, id: 7, artisan: true));
+      expect(find.text(T.dlvHeldRevoked.en), findsOneWidget);
+      server.attempts = [attempt('collected', ['returned'], failures: 1)];
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+      expect(find.text(T.dlvHeldRevoked.en), findsNothing, reason: 'a failed try alone is not a removal');
+      await _finish(tester, session);
+    });
+
+    testWidgets('a name keeps its own direction inside a sentence', (tester) async {
+      final server = Server();
+      phone(tester, const Size(390, 2400));
+      final session = await _session(server, roles: const ['customer', 'artisan']);
+      await open(tester, session, OrderScreen(session: session, id: 7, artisan: true));
+      await tapText(tester, T.dlvAssign.en);
+      await tapText(tester, 'Karwan Driver');
+      expect(find.textContaining('\u2068Karwan Driver\u2069'), findsOneWidget);
+      await _finish(tester, session);
+    });
+
+    testWidgets('three notification tabs fit a narrow phone', (tester) async {
+      final fonts = FontLoader('Vazirmatn')..addFont(rootBundle.load('assets/fonts/Vazirmatn.ttf'));
+      // Outside the fake clock, so the font-change message has arrived before anything is drawn.
+      await tester.runAsync(fonts.load);
+      await tester.pump();
+      final server = Server();
+      phone(tester, const Size(320, 640));
+      final session = await _session(server);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(warm: true),
+          localizationsDelegates: appLocalizationsDelegates,
+          home: NotificationsScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final label in [T.customer.en, T.artisan.en, T.driver.en]) {
+        final text = tester.renderObject<RenderParagraph>(find.descendant(of: find.widgetWithText(Tab, label), matching: find.text(label)));
+        expect(text.size.width, greaterThanOrEqualTo(text.getMaxIntrinsicWidth(double.infinity) - 0.5), reason: '$label is cut off');
+      }
+      await _finish(tester, session);
+    });
+  });
+
+  group('Failed-try limit', () {
+    testWidgets('the refusal is explained in words, and nothing asks to be sent again', (tester) async {
+      final server = Server()
+        ..state = 'collected'
+        ..failures = 19
+        ..failureReason = 'other'
+        ..limit = true;
+      final session = await _delivery(tester, server);
+      await tapText(tester, 'Report a failed try');
+      await tester.tap(find.text(T.failAddress.en));
+      await tester.pump();
+      await tester.tap(find.text(T.dlvFailSend.en));
+      await tester.pumpAndSettle();
+      expect(find.text(T.errFailureLimit.en), findsOneWidget);
+      expect(find.text(T.retry.en), findsNothing, reason: 'a refusal is not a lost answer');
+      await _finish(tester, session);
+    });
+
+    testWidgets('once the server stops offering the report, the button goes and delivering stays', (tester) async {
+      final server = Server()
+        ..state = 'collected'
+        ..failures = 20
+        ..failureReason = 'other';
+      final session = await _delivery(tester, server);
+      expect(find.text(T.dlvFail.en), findsNothing);
+      expect(find.text(T.dlvDeliver.en), findsOneWidget);
+      await _finish(tester, session);
+    });
+
+    test('every language has the message', () {
+      for (final language in AppLanguage.values) {
+        expect(T.errFailureLimit.text(language), isNotEmpty);
+      }
+    });
+  });
+
+  group('Wording', () {
+    testWidgets('a phone number in the delivery address keeps its plus sign in front, in Arabic too', (tester) async {
+      final server = Server()..orderStatus = 'out_for_delivery';
+      phone(tester, const Size(390, 2400));
+      final session = await _session(server, roles: const ['customer'], language: 'ar');
+      await open(tester, session, OrderScreen(session: session, id: 7), language: 'ar');
+      expect(find.text(ltr(_recipientPhone)), findsOneWidget);
+      await _finish(tester, session);
+    });
+
+    test('the Sorani disclosure says the details follow the collection of the package', () {
+      expect(T.discDriver.ckb, contains('پاکێجەکە'));
     });
   });
 

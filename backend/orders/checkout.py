@@ -5,7 +5,8 @@ Artisan's accounts, the shop, the products, their categories and their subcatego
 ascending id). Every rule is read after the last lock: that is the serialisation point. A writer
 that changes any of these rows either committed before it (and is seen) or waits for the order.
 Accounts, categories and subcategories are locked FOR SHARE, so checkouts do not queue on them.
-Changing an existing order (cancel, pay, expire) locks the order and then its products; a successful
+Changing an existing order (cancel, pay, expire) locks the order and then its products (cancelling one with an
+open delivery takes the Driver's account between them); a successful
 payment of a custom order instead takes, after the order, the accounts, shop, category and subcategory
 FOR SHARE (as confirming does) to confirm it. Checkout and conversion never lock an existing order. So expiry never runs inside a checkout: callers run `expire_overdue` first, each
 order in its own transaction.

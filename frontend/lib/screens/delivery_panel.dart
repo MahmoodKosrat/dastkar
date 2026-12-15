@@ -18,11 +18,9 @@ import 'driver.dart';
 import 'product_public.dart' show iqd;
 
 /// Reads again while its screen is in front, so contact details do not outlive the permission to see them.
-mixin _Watched<W extends StatefulWidget> on State<W> {
-  Session get session;
+mixin _Watched<W extends StatefulWidget> on ConfirmedContacts<W> {
   late final int? user = session.user?.id;
   late final Poller _poller;
-  ModalRoute<Object?>? _route;
 
   bool get mine => mounted && session.user?.id == user;
 
@@ -31,15 +29,12 @@ mixin _Watched<W extends StatefulWidget> on State<W> {
   @override
   void initState() {
     super.initState();
-    _poller = session.messaging.poll(() async {
-      if (_route?.isCurrent ?? true) await read();
+    // Also while something is on top: a dialog must not keep what was taken away, nor show it on return.
+    // By the clock first: a sleeping phone's timer may not have run, and the read may take a while to answer.
+    _poller = session.messaging.poll(() {
+      expireContacts();
+      return read();
     }, () => deliveryReadEvery);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _route = ModalRoute.of(context);
   }
 
   @override
@@ -72,7 +67,7 @@ class DeliveryPanel extends StatefulWidget {
   State<DeliveryPanel> createState() => _DeliveryPanelState();
 }
 
-class _DeliveryPanelState extends State<DeliveryPanel> with _Watched {
+class _DeliveryPanelState extends State<DeliveryPanel> with ConfirmedContacts, _Watched {
   @override
   Session get session => widget.session;
   DeliveryAttempts? _data;
@@ -96,10 +91,15 @@ class _DeliveryPanelState extends State<DeliveryPanel> with _Watched {
     try {
       final data = await session.api.deliveryAttempts(_order, admin: widget.admin);
       if (!mine || asked != _asked) return;
+      String? latest(DeliveryAttempts? of) => of == null || of.results.isEmpty ? null : '${of.results.last.number} ${of.results.last.state}';
+      final before = _data;
       setState(() {
+        confirmContacts();
         _data = data;
         _error = null;
       });
+      // The Driver moved on: the order's status and buttons above are read again.
+      if (before != null && latest(before) != latest(data)) unawaited(widget.onChanged());
     } on ApiError catch (error) {
       if (!mine || asked != _asked) return;
       if (error.status == 403) unawaited(session.refreshUser());
@@ -197,6 +197,7 @@ class _DeliveryPanelState extends State<DeliveryPanel> with _Watched {
       children: [
         if (_error != null) Notice.error(errorText(context, _error!)),
         if (_message != null) Notice.error(_message!),
+        if (contactsHidden && data.results.any((a) => a.workPhone != null)) ...hiddenContacts(context, reload),
         for (final a in data.results.reversed) ..._attempt(context, a),
         if (data.blocked == null)
           FilledButton.icon(
@@ -218,28 +219,29 @@ class _DeliveryPanelState extends State<DeliveryPanel> with _Watched {
 
   List<Widget> _attempt(BuildContext context, DeliveryAttempt a) {
     final styles = Theme.of(context).textTheme;
-    // Goods still with the Driver, resolvable, and no failed try: the role was taken away.
-    final revoked = a.state == 'collected' && a.failureCount == 0 && a.actions.any(const {'returned', 'delivered'}.contains);
     return [
       Text(context.tr(T.dlvAttempt, a.number), style: styles.titleSmall),
       Text(
         context.tr(deliveryState(a.state, a.outcome, ready: a.readyAt != null)),
         style: styles.bodyMedium?.copyWith(color: Palette.primary),
       ),
-      Text(a.workPhone == null ? a.driverName : '${a.driverName}  ${ltr(a.workPhone!)}'),
+      Text(a.workPhone == null || contactsHidden ? a.driverName : '${a.driverName}  ${ltr(a.workPhone!)}'),
       if (a.failureCount > 0) Text(failureText(context, a.failureCount, a.failureReason)),
-      if (revoked) Notice(context.tr(T.dlvHeldRevoked), tone: Tone.saffron),
+      // Goods held by someone who is no longer a Driver. The Super Admin, who may not be able to confirm a
+      // return, is told at the top of the order already when the server says it is stuck for this.
+      if (a.revoked && !(widget.admin && widget.order.stuckReason == 'driver_revoked'))
+        Notice(context.tr(widget.admin ? T.ordStuckDriver : T.dlvHeldRevoked), tone: Tone.saffron),
       for (final action in a.actions)
         switch (action) {
           'ready' => FilledButton(
-            onPressed: _busy ? null : () => _ask(action, T.dlvReady, context.tr(T.dlvReadyQ, a.driverName), a),
+            onPressed: _busy ? null : () => _ask(action, T.dlvReady, context.tr(T.dlvReadyQ, isolated(a.driverName)), a),
             child: Text(context.tr(T.dlvReady)),
           ),
           'withdraw' => OutlinedButton(
             style: OutlinedButton.styleFrom(foregroundColor: Palette.danger),
             onPressed: _busy
                 ? null
-                : () => _ask(action, T.dlvWithdraw, context.tr(T.dlvWithdrawQ, a.driverName), a, destructive: true),
+                : () => _ask(action, T.dlvWithdraw, context.tr(T.dlvWithdrawQ, isolated(a.driverName)), a, destructive: true),
             child: Text(context.tr(T.dlvWithdraw)),
           ),
           'returned' => OutlinedButton(
@@ -388,7 +390,7 @@ class _DriverPickerScreenState extends State<DriverPickerScreen> {
     final yes = await confirm(
       context,
       title: context.tr(T.dlvOffer),
-      text: context.tr(T.dlvOfferQ, driver.name),
+      text: context.tr(T.dlvOfferQ, isolated(driver.name)),
       action: context.tr(T.dlvOffer),
       keep: context.tr(T.ordBack),
       icon: Icons.local_shipping_outlined,
@@ -467,7 +469,7 @@ class CustomerDeliveryCard extends StatefulWidget {
   State<CustomerDeliveryCard> createState() => _CustomerDeliveryCardState();
 }
 
-class _CustomerDeliveryCardState extends State<CustomerDeliveryCard> with _Watched {
+class _CustomerDeliveryCardState extends State<CustomerDeliveryCard> with ConfirmedContacts, _Watched {
   @override
   Session get session => widget.session;
   CustomerDelivery? _delivery;
@@ -486,7 +488,10 @@ class _CustomerDeliveryCardState extends State<CustomerDeliveryCard> with _Watch
     try {
       final delivery = await session.api.customerDelivery(widget.order.id!);
       if (!mine || asked != _asked) return;
-      setState(() => _delivery = delivery);
+      setState(() {
+        confirmContacts();
+        _delivery = delivery;
+      });
     } on ApiError {
       // Whatever went wrong, a name and phone that cannot be confirmed are not shown.
       if (!mine || asked != _asked) return;
@@ -510,8 +515,12 @@ class _CustomerDeliveryCardState extends State<CustomerDeliveryCard> with _Watch
             _ => T.dlvCustOnWay,
           }),
         ),
-        if (d.driverName != null) Text('${context.tr(T.driver)}: ${d.driverName}'),
-        if (d.workPhone != null) Text(ltr(d.workPhone!)),
+        if (contactsHidden && d.driverName != null)
+          ...hiddenContacts(context, reload)
+        else ...[
+          if (d.driverName != null) Text('${context.tr(T.driver)}: ${d.driverName}'),
+          if (d.workPhone != null) Text(ltr(d.workPhone!)),
+        ],
       ],
     );
   }

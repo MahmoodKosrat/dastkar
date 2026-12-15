@@ -1392,3 +1392,80 @@ The Django suite, the live Flutter tests and the live API scripts were not run (
 ### Stage 11.5 approval and final review (15 December 2026)
 
 Approved by the owner. The final review of the changed files found one more wording fault: the audit log described a recorded cash delivery as "paid (simulated)". Fixed (it now reads as paid in cash, from the entry's cash amount), with a misplaced code comment; `delivery_test.dart` (22 of 22) and `flutter analyze` were rerun, the full suite and the emulator were not. Real database, read only: 58 migrations, schema, rows and media as after `accounts` 0013 when compared on the same columns; no sign-in since that migration.
+
+## Phase 11.6: Final integration and security review (15 December 2026)
+
+An independent review of Phase 11 at `64f6f92`, with corrections. Five read-only review agents each took one area (backend integrity; authentication, authorization and privacy; Flutter state and privacy; notifications and localization; tests and documents); one writer made every correction. Disposable databases, synthetic accounts and scratch media only; the real database was only read.
+
+**Assessment.** No critical or high finding and no open medium finding. Approved by the owner on 15 December 2026, with the final focused correction below, which closes Phase 11. Not a claim of production readiness or of freedom from deadlocks.
+
+### Findings
+
+| # | Severity | Finding | Result |
+|---|---|---|---|
+| 1 | Medium | The Driver delivery screen and the shop's section kept recipient, pickup, phone and Driver contact indefinitely while reads failed or were skipped (reproduced: still shown after ten minutes) | Fixed: hidden after 90 seconds without a successful read, by timer and by clock on resume, with a retry |
+| 2 | Medium | An open dialog stopped the delivery reads, so private data stayed behind it | Fixed: reads continue |
+| 3 | Medium | The Sorani disclosure of what a Driver sees dropped "the package" | Fixed (draft wording) |
+| 4 | Low | `search=%00` in the Driver directory (and the product and shop searches) answered `500` | Fixed: `400 invalid_characters` |
+| 5 | Low | A shop could not tell that a Driver was removed after a failed try | Fixed: `revoked` on the attempt (no migration) |
+| 6 | Low | Driver list: retry asked for the next page; the in-hand count crossed tabs; a retry button and an old error outlived a closed delivery | Fixed |
+| 7 | Low | The shop's order header and buttons did not follow its delivery section | Fixed |
+| 8 | Low | The Super Admin was told to confirm a return they usually cannot | Fixed |
+| 9 | Low | Names inside left-to-right isolates; the third notification tab cut "Customer" at 320 px (reproduced with the real font); a recipient's phone read `9647…+` in right-to-left; Arabic and Sorani wording | Fixed |
+| 10 | Low | Stale statements in six documents; missing tests (forged ids on money and recipient steps, stale attempts, custom-order write-off, boundaries) and no HTTP-level delivery coverage | Fixed: documents corrected, 7 backend tests, `e2e/deliveries_e2e.py`, device journeys |
+| 11 | Low | A regression of my own, found by the final check: the dialog fix dropped the clock check on resume from the shop section and the Customer's card, leaving the 90-second timer alone | Fixed, with a test for each screen that fails without it |
+
+Decided afterwards (see "Final focused correction" below): the failed-try limit is built; the two database checks go to Phase 13; the in-flight boundary stays; the prepaid replay difference is accepted; disclosure `v1` stays. The Driver's list response carries the recipient of a collected parcel (held in memory, never shown). Follow-ups outside Phase 11: a surrogate field name, the NUL fault in other filters (not verified), the seller wording, the order list retry.
+
+### Tests
+
+| Run | Result |
+|---|---|
+| Django, full suite, at `64f6f92` | 1,141 of 1,141 (48 minutes, machine busy) |
+| Flutter, at `64f6f92`: analyzer, then the whole suite | clean; 446 passed, 2 skipped (the live tests) |
+| Django after the corrections: `deliveries`, `marketplace`, `artisans`, `orders` (every module that uses the changed code) | 500 of 501; the failure was a test listing the attempt's exact keys, updated for `revoked`, then its class 11 of 11 |
+| Flutter after the corrections: analyzer, then the whole suite | clean; 462 passed, 2 skipped (460 before the last fix below; that fix is covered by widget tests, the emulator was not rerun after it) |
+| Django `dastkar` package (the shared search function) | 24 of 24 |
+| The two live Flutter tests on a disposable server | 2 of 2 |
+| Live scripts on one fresh disposable database (`security` 314, `orders` 188, `custom` 95, `messaging` 46, `notifications` 37, `pagination` 24, `deliveries` 172) | 876 of 876; no traceback or `500` in any server log |
+| `e2e/integrity.sql` on that database (2 written-off orders, 15 delivered, 25 attempts) | 35 of 35, the six delivery checks included; the three probes refused, no row content in the output or the server log |
+| Emulator, smoke test (English with Arabic screens), on the final code | passed three times; one further run timed out after its first five screenshots (environment, below) and the rerun passed |
+| Emulator, journeys test: English once (before the phone display fix), Sorani twice (after it) | passed |
+| Emulator, `notifications_emulator_test.dart` and `messaging_emulator_test.dart` (English), after the notice refactor | passed |
+
+The Django suite was **not** rerun in full after the corrections. The other modules (`accounts`, `catalog`, `customorders`, `messaging`, `notifications`) were searched: none uses `search_q`, `fold` or `attempt_data`, and the `dastkar` package that holds the shared function was run. The final state is therefore verified by the lists above, not by one green full run.
+
+Classification of what failed on the way. **Production defects:** the findings above. **Environment:** Docker and the emulator stopped by two machine restarts, interrupting runs that were redone; the emulator screen asleep, which turned the screenshots of three device runs black (the tests passed; repeated with the screen held awake and inspected); the register limit of a reused server. **Undetermined:** one smoke run, right after a cold boot, hung after the notice tap and timed out after 15 minutes with no failed assertion; four other runs of the same code passed, including the rerun on the warm emulator, and the cause was not found. **Test defects:** the `orders` script reused a token from before a suspension (permanent invalidation now ends it; the script signs in again and asserts the old token is dead); the first `deliveries` script run used a wrong endpoint and a wrong expectation for an enormous cash amount (`409`, not `400`); running the scripts twice on one database fails checks that expect a fresh one. None was a production fault.
+
+The deterministic races (assignment, acceptance, withdrawal, cancellation, collection, revocation, delivery, return, write-off), `CrossRevocationRaces` with the controlled `503`, the lock audit and the session tests are part of the full Django run; no general freedom from deadlocks is claimed.
+
+### Emulator (`Medium_Phone_API_37.0s`, disposable server)
+
+Device runs, as distinct from the widget tests: the smoke test (checkout with the disclosure, work phone, offer, accept, ready, collect, failed try, the Customer's view, cash delivery, a write-off, the audit entry, Arabic screens) and the journeys test, in English and in Sorani: the Super Admin's offer, decline, give back, withdraw, a failed try, return and collection again, a prepaid delivery, a custom order accepted in the app and delivered, a recorded delivery with exact cash, an account suspended while its delivery is open (the app returns to Welcome with the session-ended notice; reactivating revives nothing; signing in again works and the work is blocked), and a Driver role removed while the goods are on screen (the recipient and the Deliveries section go). Screenshots were inspected one by one, with the screen held awake: the checkout shows the disclosure above "Place order", the shop's order shows the recipient's phone as `+9647501112233` in Sorani, and the ended session, the blocked custody and the removed role read correctly. Arabic was driven for the Driver's screens only. Notification routing and messaging were re-run on the device.
+
+### Limits of this review
+
+Reading and tests only for Kurdish and Arabic wording: no native speaker. No physical device. The in-flight boundary and the documented limits are unchanged. Offers still never expire (decided).
+
+### Final focused correction (15 December 2026)
+
+**Failed-try limit.** At most 20 reports per attempt, read under the attempt's lock, so there is no migration. The 21st answers `409 failure_limit` (translated in the three languages) before anything is written: no event, no notice, no change. A repeat of the last report still answers `200`; `fail` leaves the Driver's `actions` at the limit; delivering, a verified return and the Super Admin's recorded delivery and write-off still work; a new attempt counts from zero.
+
+| Run | Result |
+|---|---|
+| New backend tests: the 21st refused without a trace, repeats, delivery, return then a new attempt, the Super Admin's two resolutions, two reports of one try at 20 | 6 of 6 (the test of the 21st report failed before the rule; the rest pin behaviour that must not change) |
+| New app tests: the refusal explained in words and no retry offered, the report button gone, the message in every language | 3 of 3 (they could not compile before the message existed; the hidden button follows the server's `actions` and needed no app change) |
+| `deliveries.test_fulfillment`, `test_fulfillment_races`, `test_assignment` (the failure step, the attempt's `actions`, the exact-keys test); `check`; `makemigrations --check` | 85 of 85; clean; no migration |
+| Flutter `delivery_test`, `app_test`, `api_test`; analyzer | 86 of 86; clean |
+
+The full Django and Flutter suites, the 876 live checks and the device journeys were not repeated: the correction touches the failure step, the attempt's `actions` and one refusal message. Their results above stand for the code they ran on.
+
+**Which results are before and after what.** The emulator runs preceded the restored clock check on the shop section and the Customer's card, and the failed-try limit; the device did not run after them. Those two are verified by widget tests only (462 passed before the limit; the delivery, app and api files 86 passed after it). The smoke-test timeout stays **undetermined**: not shown to be an environment fault.
+
+**Disclosure `v1`.** English: the offered Driver sees city and district; after collecting, also name, phone and street. The original Sorani named all five items, so what is shared was disclosed; it blurred when ("after receiving", with nothing said to be received) and lacked a particle in its first clause. The corrected Sorani restores the English and Arabic meaning (after receiving the package) and changes no policy, so `v1` stays. No real order has a recorded disclosure (one order, no delivery attempt), so no existing order is affected; the version records that the approved notice was shown, not its wording in a language. The wording still needs a native speaker.
+
+**Decisions recorded.** Two database checks against raw SQL go to Phase 13; the approved in-flight boundary is kept; the prepaid replay answering `409` instead of `400` is accepted; the surrogate field name, the NUL in other filters (not verified), the order list retry and the seller wording are follow-up obligations; native-speaker review and physical devices remain required.
+
+### Closure (15 December 2026)
+
+Stage 11.6 and Phase 11 approved by the owner and committed. What each result covers: the full Django suite (1,141) and the full Flutter suite (446 passed, 2 skipped) ran at `64f6f92`, before the corrections; after them the Flutter suite ran in full once (462), then only targeted runs (backend 500 of 501 with a test defect fixed, `dastkar` 24, 85 for the failure step, Flutter 86), the 876 live checks, the integrity checks and the device journeys. The emulator covered the smoke test, the journeys (English once, Sorani twice), notifications and messaging; it did not run after the restored clock check or the failed-try limit, which rest on widget and backend tests. The smoke-test timeout is undetermined. Deferred and required: native-speaker review of the Kurdish and Arabic wording; physical Android and iOS devices; the Phase 13 list, including two database checks against raw SQL; the follow-up obligations recorded above.

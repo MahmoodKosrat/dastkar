@@ -15,7 +15,7 @@ from orders import checkout, fulfillment
 from orders.models import Order
 from orders.services import fail
 
-from .models import MAX_ACTIVE, Delivery, DriverProfile
+from .models import MAX_ACTIVE, MAX_FAILURES, Delivery, DriverProfile
 from .services import CARRIABLE, close, exact_cash, refuse, shop_available, state, tell
 
 STATES = {
@@ -46,6 +46,8 @@ def data(attempt):
         "shop_name": order.shop_name, "dropoff": {"city": order.city, "district": order.district},
         "offered_at": attempt.offered_at, "closed_at": attempt.closed_at, "actions": list(ACTIONS.get(now, [])),
     }  # fmt: skip
+    if attempt.failure_count >= MAX_FAILURES and "fail" in out["actions"]:
+        out["actions"].remove("fail")  # nothing more to report; delivering and returning stay
     if attempt.closed_at:
         if attempt.outcome == "delivered":
             out["cash_confirmed_iqd"] = attempt.cash_confirmed_iqd
@@ -165,7 +167,7 @@ def _deliver(attempt, order, owner, profile, data):
 
 def _fail(attempt, order, owner, profile, data):
     """A try at the door that did not end in delivery; the goods stay with the Driver. `failure` numbers it, so a
-    repeated report records nothing."""
+    repeated report records nothing. At most `MAX_FAILURES` are reported for one attempt."""
     number, reason = data["failure"], data["reason"]
     if (number, reason) == (attempt.failure_count, attempt.failure_reason):
         return
@@ -175,6 +177,8 @@ def _fail(attempt, order, owner, profile, data):
         refuse("invalid_transition")
     if number != attempt.failure_count + 1:
         refuse("delivery_changed")
+    if attempt.failure_count >= MAX_FAILURES:  # read under the attempt's lock, so two reports cannot both pass
+        refuse("failure_limit")
     attempt.failure_count, attempt.failure_reason, attempt.failed_at = number, reason, timezone.now()
     attempt.save(update_fields=["failure_count", "failure_reason", "failed_at"])
     checkout.record_event(
