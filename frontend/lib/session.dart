@@ -8,6 +8,7 @@ import 'l10n.dart';
 import 'messaging.dart';
 import 'models.dart';
 import 'notices.dart';
+import 'reviews.dart';
 import 'storage.dart';
 
 enum SessionStatus { loading, signedOut, signedIn, offline }
@@ -29,6 +30,7 @@ class Session extends ChangeNotifier {
   );
 
   late final notices = NotificationStore(api, messaging);
+  late final reviews = ReviewsStore(api);
 
   SessionStatus status = SessionStatus.loading;
   Account? user;
@@ -140,6 +142,7 @@ class Session extends ChangeNotifier {
     this.notice = notice;
     status = SessionStatus.signedIn;
     favorites.clear(); // never carry the previous account's hearts over
+    reviews.clear();
     cart.reset();
     notices.reset();
     messaging.reset();
@@ -162,6 +165,7 @@ class Session extends ChangeNotifier {
   void _signedOut(T? reason) {
     user = null;
     favorites.clear();
+    reviews.clear();
     cart.reset();
     notices.reset();
     messaging.reset();

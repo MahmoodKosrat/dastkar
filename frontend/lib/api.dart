@@ -27,6 +27,7 @@ class ApiError implements Exception {
     this.status,
     this.fieldCodes = const {},
     this.retryAfter,
+    this.review,
   });
 
   /// The server could not be reached.
@@ -36,6 +37,9 @@ class ApiError implements Exception {
   final int? status;
   final Map<String, List<String>> fieldCodes;
   final int? retryAfter;
+
+  /// A refused review change carries the author's current review (only they ever receive it).
+  final Map<String, dynamic>? review;
 
   @override
   String toString() => 'ApiError($status, $code, $fieldCodes)';
@@ -488,6 +492,45 @@ class ApiClient {
       throw const ApiError('server_error');
     }
   }
+
+  // --- Reviews and ratings (Phase 12) ---------------------------------------------------
+
+  /// The public reviews of a public product, newest first. A product that is not public is a 404.
+  Future<Paged<PublicReview>> productReviews(int product, {int page = 1}) async =>
+      _paged(await _send('GET', 'products/$product/reviews/', auth: false, query: {if (page > 1) 'page': '$page'}), PublicReview.fromJson);
+
+  /// The Customer's products that may still be reviewed, one line per product.
+  Future<Paged<PendingReview>> pendingReviews({int page = 1}) async =>
+      _paged(await _send('GET', 'reviews/pending/', query: {if (page > 1) 'page': '$page'}), PendingReview.fromJson);
+
+  /// The author's own reviews in every state; [state] may be `published`, `withdrawn` or `hidden`.
+  Future<Paged<OwnReview>> myReviews({String? state, int page = 1}) async => _paged(
+    await _send('GET', 'reviews/mine/', query: {'state': ?state, if (page > 1) 'page': '$page'}),
+    OwnReview.fromJson,
+  );
+
+  OwnReview _review(Map<String, dynamic> json) {
+    try {
+      return OwnReview.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  /// Creates the review, or answers with it again when the same one already stands (a repeat is safe).
+  Future<OwnReview> createReview({required int product, required int rating, required String body}) async =>
+      _review(await _send('POST', 'reviews/', body: {'product': product, 'rating': rating, if (body.isNotEmpty) 'body': body}));
+
+  /// Always sends the version the change was made from; a stale one is refused, never replayed.
+  Future<OwnReview> editReview(String ref, int version, {required int rating, required String body}) async => _review(
+    await _send('PATCH', 'reviews/$ref/', body: {'expected_version': version, 'rating': rating, 'body': body}),
+  );
+
+  Future<OwnReview> withdrawReview(String ref, int version) async =>
+      _review(await _send('POST', 'reviews/$ref/withdraw/', body: {'expected_version': version}));
+
+  Future<OwnReview> republishReview(String ref, int version) async =>
+      _review(await _send('POST', 'reviews/$ref/republish/', body: {'expected_version': version}));
 
   // --- Marketplace --------------------------------------------------------------
 
@@ -1320,6 +1363,7 @@ class ApiClient {
             entry.key: _flatten(entry.value).toList(),
       },
       retryAfter: int.tryParse(response.headers['retry-after'] ?? ''),
+      review: error['review'] is Map<String, dynamic> ? error['review'] as Map<String, dynamic> : null,
     );
   }
 

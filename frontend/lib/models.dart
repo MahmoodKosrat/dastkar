@@ -1,6 +1,10 @@
 /// Typed forms of the Django API responses (see docs/api-auth.md).
 library;
 
+import 'review_models.dart';
+
+export 'review_models.dart';
+
 List<String> _strings(Object? value) =>
     (value as List<dynamic>? ?? const []).cast<String>();
 
@@ -827,7 +831,11 @@ class ProductRow {
       cover = json['cover'] as String?,
       shopName = (json['shop'] as Map<String, dynamic>?)?['business_name'] as String?,
       shopCity = (json['shop'] as Map<String, dynamic>?)?['city'] as String?,
-      shopState = (json['shop'] as Map<String, dynamic>?)?['state'] as String?;
+      shopState = (json['shop'] as Map<String, dynamic>?)?['state'] as String?,
+      rating = RatingSummary.fromJson(json['rating']);
+
+  /// The public rating: unrated (no average) for a product nobody reviewed, or when an answer lacks it.
+  final RatingSummary rating;
 
   /// Only the marketplace lists carry the shop; a shop's own list does not.
   final String? shopName;
@@ -878,7 +886,11 @@ class PublicProduct {
       delivery = (json['shop'] as Map<String, dynamic>)['offers_delivery'] as bool,
       pickup = (json['shop'] as Map<String, dynamic>)['offers_pickup'] as bool,
       shopState = ((json['shop'] as Map<String, dynamic>)['availability'] as Map<String, dynamic>)['state'] as String,
-      shopMessage = ((json['shop'] as Map<String, dynamic>)['availability'] as Map<String, dynamic>)['message'] as String? ?? '';
+      shopMessage = ((json['shop'] as Map<String, dynamic>)['availability'] as Map<String, dynamic>)['message'] as String? ?? '',
+      rating = json['rating'] == null ? null : RatingSummary.fromJson(json['rating']);
+
+  /// Null in the owner's private preview, which is not a public page and has no reviews.
+  final RatingSummary? rating;
 
   final int id;
   final String title;
@@ -999,6 +1011,7 @@ class ProductFilters {
     this.customizable = false,
     this.available = false,
     this.sort = 'newest',
+    this.minRating = 0,
     Map<int, String>? attributes,
   }) : attributes = attributes ?? {};
 
@@ -1013,19 +1026,22 @@ class ProductFilters {
   bool available;
   String sort;
 
+  /// 0 means no minimum; 1 to 5 is sent as `min_rating` and the server compares its exact average.
+  int minRating;
+
   /// Filter definition id -> the value text the API expects (`id1,id2`, `true`, `min~max`).
   Map<int, String> attributes;
 
   ProductFilters copy() => ProductFilters(
     search: search, category: category, subcategory: subcategory, minPrice: minPrice, maxPrice: maxPrice,
-    city: city, mode: mode, customizable: customizable, available: available, sort: sort,
+    city: city, mode: mode, customizable: customizable, available: available, sort: sort, minRating: minRating,
     attributes: Map.of(attributes),
   );
 
   /// Chosen filters other than the search words, the category and the sort.
   int get applied =>
       (minPrice.isNotEmpty || maxPrice.isNotEmpty ? 1 : 0) + (city.isNotEmpty ? 1 : 0) + (mode != null ? 1 : 0) +
-      (customizable ? 1 : 0) + (available ? 1 : 0) + attributes.length;
+      (customizable ? 1 : 0) + (available ? 1 : 0) + (minRating > 0 ? 1 : 0) + attributes.length;
 
   bool get isEmpty => applied == 0 && search.isEmpty && category == null && subcategory == null && sort == 'newest';
 
@@ -1042,6 +1058,7 @@ class ProductFilters {
     if (customizable) 'customizable': 'true',
     if (available) 'available': 'true',
     if (sort != 'newest') 'sort': sort,
+    if (minRating > 0) 'min_rating': '$minRating',
     if (attributes.isNotEmpty) 'attr': [for (final e in attributes.entries) '${e.key}:${e.value}'],
   };
 }
@@ -1232,7 +1249,17 @@ class OrderLine {
       quantity = json['quantity'] as int,
       unitPrice = json['unit_price_iqd'] as int,
       lineTotal = json['line_total_iqd'] as int,
-      custom = json['custom'] == null ? null : AgreedTerms.fromJson(json['custom'] as Map<String, dynamic>);
+      custom = json['custom'] == null ? null : AgreedTerms.fromJson(json['custom'] as Map<String, dynamic>),
+      canReview = json['can_review'] == true,
+      reviewUntil = DateTime.tryParse(json['review_until'] as String? ?? '')?.toLocal(),
+      review = json['review'] == null ? null : LineReview.fromJson(json['review'] as Map<String, dynamic>);
+
+  /// Only the Customer's own order answers carry these three: the server says whether this line may
+  /// be reviewed now (the latest delivered purchase of the product, not yet reviewed), until when,
+  /// and the Customer's review of the product if there is one.
+  final bool canReview;
+  final DateTime? reviewUntil;
+  final LineReview? review;
 
   /// Null on the line of a custom order, which has no catalog product.
   final int? product;

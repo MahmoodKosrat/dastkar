@@ -12,6 +12,8 @@ import '../widgets.dart';
 import 'chat.dart';
 import 'cart.dart';
 import 'marketplace.dart';
+import 'ratings.dart';
+import 'reviews.dart';
 import 'shop.dart';
 
 /// 15000 -> "15,000 IQD", with Western digits, kept left to right inside RTL text.
@@ -123,8 +125,11 @@ class PublicProductScreen extends StatelessWidget {
         child: PageBody(
           maxWidth: 720,
           children: [
-            Loader<PublicProduct>(
-              key: ValueKey('$id $language'),
+            ListenableBuilder(
+              listenable: session.reviews,
+              builder: (context, _) => Loader<PublicProduct>(
+              // A review the Customer changed moves the product's rating: read the page again.
+              key: ValueKey('$id $language ${session.reviews.revision}'),
               session: session,
               load: () => session.api.publicProduct(id, language),
               builder: (context, product, _) => Column(
@@ -145,8 +150,10 @@ class PublicProductScreen extends StatelessWidget {
                   ),
                   if (product.customizable && product.shopState == 'open')
                     RequestCustomButton(session: session, shopSlug: product.shopSlug, product: product),
+                  ProductReviewsSection(session: session, productId: id, productTitle: product.title, rating: product.rating),
                 ],
               ),
+            ),
             ),
           ],
         ),
@@ -210,6 +217,7 @@ class _ProductViewState extends State<ProductView> {
             ),
         ],
         Text(p.title, style: styles.headlineSmall),
+        if (p.rating != null) RatingLine(p.rating!, large: true),
         PriceText(price: p.price, effective: p.effective, large: true),
         Wrap(
           spacing: 8,

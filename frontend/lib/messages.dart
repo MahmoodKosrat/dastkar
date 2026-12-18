@@ -30,12 +30,26 @@ const _deliveryErrors = {
   'work_phone_required': T.errPhoneRequired,
 };
 
+/// Review refusals (Phase 12), by the API's code. `invalid_transition` keeps its general wording.
+const _reviewErrors = {
+  'review_not_eligible': T.revErrNotEligible,
+  'review_window_closed': T.revErrClosed,
+  'review_exists': T.revErrExists,
+  'review_changed': T.revErrChanged,
+  'review_hidden': T.revErrHidden,
+  'review_withdrawn': T.revErrWithdrawn,
+  'edit_window_closed': T.revErrWindow,
+  'edit_limit': T.revErrLimit,
+  'request_too_large': T.revErrTooLarge,
+};
+
 /// The same words for a refusal code the server only names (why nothing can be offered now).
 T deliveryCode(String code) => _deliveryErrors[code] ?? T.errNotAssignable;
 
 String errorText(BuildContext context, ApiError error) {
   final general = error.fieldCodes['non_field_errors'] ?? const [];
   if (_deliveryErrors[error.code] case final key?) return context.tr(key);
+  if (_reviewErrors[error.code] case final key?) return context.tr(key);
   if (error.fieldCodes['work_phone']?.contains('required') == true) {
     return context.tr(T.errPhoneRequired);
   }

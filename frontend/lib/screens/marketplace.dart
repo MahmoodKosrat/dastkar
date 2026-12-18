@@ -16,6 +16,7 @@ import '../widgets.dart';
 import 'cart.dart';
 import 'entry.dart' show LoginScreen, RegisterScreen;
 import 'product_public.dart';
+import 'ratings.dart';
 import 'shop.dart';
 
 const _pageSize = 20;
@@ -150,6 +151,7 @@ class ProductCard extends StatelessWidget {
                 children: [
                   Text(row.title, maxLines: 2, overflow: TextOverflow.ellipsis),
                   PriceText(price: row.price, effective: row.effective),
+                  RatingLine(row.rating),
                   if (row.shopName != null)
                     Text(row.shopName!, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.bodySmall),
                   if (!row.available)
@@ -250,7 +252,7 @@ class MarketplaceSection extends StatelessWidget {
                 if (products.results.isNotEmpty) ...[
                   _Heading(context.tr(T.marketLatest), () => openProducts(context, session)),
                   SizedBox(
-                    height: 300,
+                    height: 330, // room for the rating line of each card
                     child: ListView(
                       scrollDirection: Axis.horizontal,
                       children: [
@@ -464,6 +466,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       ..mode = chosen.mode
       ..customizable = chosen.customizable
       ..available = chosen.available
+      ..minRating = chosen.minRating
       ..attributes = chosen.attributes;
     unawaited(_reload());
   }
@@ -481,6 +484,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       ..customizable = false
       ..available = false
       ..sort = 'newest'
+      ..minRating = 0
       ..attributes.clear();
     unawaited(_reload());
   }
@@ -529,6 +533,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   ('newest', T.sortNewest),
                   ('price_asc', T.sortPriceAsc),
                   ('price_desc', T.sortPriceDesc),
+                  ('rating', T.sortRating),
                 ])
                   ChoiceChip(
                     label: Text(context.tr(label)),
@@ -642,6 +647,8 @@ class _AppliedChips extends StatelessWidget {
           chip(context.tr(filters.mode == 'ready_made' ? T.modeReady : T.modeOrder), () => filters.mode = null),
         if (filters.customizable) chip(context.tr(T.filterCustom), () => filters.customizable = false),
         if (filters.available) chip(context.tr(T.filterAvailable), () => filters.available = false),
+        if (filters.minRating > 0)
+          chip(context.tr(T.filterRatingUp, filters.minRating), () => filters.minRating = 0),
         if (filters.attributes.isNotEmpty)
           chip('${context.tr(T.filters)} (${filters.attributes.length})', () => filters.attributes.clear()),
       ],
@@ -700,6 +707,7 @@ class _FilterSheetState extends State<_FilterSheet> {
       ..mode = null
       ..customizable = false
       ..available = false
+      ..minRating = 0
       ..attributes.clear();
     Navigator.of(context).pop(f);
   }
@@ -852,6 +860,30 @@ class _FilterSheetState extends State<_FilterSheet> {
             title: Text(context.tr(T.filterAvailable)),
             value: f.available,
             onChanged: (v) => setState(() => f.available = v),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [
+              Text(context.tr(T.filterMinRating)),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: Text(context.tr(T.all)),
+                    selected: f.minRating == 0,
+                    onSelected: (_) => setState(() => f.minRating = 0),
+                  ),
+                  for (final n in [2, 3, 4, 5])
+                    ChoiceChip(
+                      avatar: const Icon(Icons.star, size: 16, color: Palette.saffron),
+                      label: Text(context.tr(T.filterRatingUp, n)),
+                      selected: f.minRating == n,
+                      onSelected: (_) => setState(() => f.minRating = n),
+                    ),
+                ],
+              ),
+            ],
           ),
           if (_defs != null)
             FutureBuilder<List<FilterDef>>(

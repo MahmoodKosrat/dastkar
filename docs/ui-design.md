@@ -153,6 +153,10 @@ The API returns field messages in English, so the app needs its own wording for 
 
 Built with the existing cards, notices, dialogs and order screen; no new component or dependency. A Driver's Deliveries section holds availability, the work phone and three lists (offers, active, history). The shop and the Super Admin act in one "Driver delivery" section of the order screen; the Customer sees a "Delivery" card there. Destructive steps are confirmed in red, and the Super Admin's exceptions list their consequences and need a reason. API and rules: [artisans.md](artisans.md#delivery-phase-11).
 
+### Reviews and ratings (Phase 12.3)
+
+Built with the existing cards, tags, notices, dialogs and tabs; no new package. A rating line sits under the price on every product card and on the product page; an unrated product says "No ratings yet". The product page adds the average with its five-star distribution (stacked, so it fits 360 px at 1.6x text), three public reviews and "See all". The star picker has five 48 px targets with tooltips and a spoken label. The review form shows the product, the stars, an optional text with its limit and, when editing, a note on the edits left, the date the window ends and that republishing uses one edit. My Reviews (profile) has two tabs, "To review" and "Written"; a written review shows its state (published, withdrawn, hidden), the moderator's reason when hidden, and only the buttons the server allows; withdrawing and publishing again ask for confirmation. Review text takes the direction of its first strong letter, so a Latin review stays left to right inside an Arabic page. Numbers use Western digits, isolated for bidirectional text.
+
 ## Responsive layout
 
 | Width | Layout |

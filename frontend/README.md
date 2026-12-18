@@ -30,6 +30,9 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `lib/screens/marketplace.dart`, `lib/favorites.dart` | Marketplace home section, product list with search, filters and sorting, product cards, hearts and the Favorites screen; the shared favorites store |
 | `lib/screens/artisan_apply.dart`, `artisan_studio.dart`, `artisan_admin.dart`, `specialties.dart` | Account type, application wizard and status; Artisan Studio specialties; review screens; the catalog specialty picker |
 | `lib/catalog_icons.dart`, `lib/picker.dart` | Icon keys the server accepts; choosing a picture (`image_picker`) |
+| `lib/review_models.dart`, `lib/reviews.dart` | Review and rating models; the account-scoped reviews store (a revision counter and reconciliation of unanswered creates, no review text kept) |
+| `lib/screens/ratings.dart`, `lib/screens/reviews.dart` | Rating line, stars, distribution and the public review tiles; the review form, My Reviews (to review, written), the product's reviews and the order-detail review buttons ([docs/artisans.md](../docs/artisans.md#review-screens-stage-123)) |
+| `integration_test/reviews_emulator_test.dart` | Stage 12.3 on a device: review, edit, stale version, withdraw, publish again, renewal after another delivery, rating sort and filter, another account refused, in the languages of `LANGS`. Needs `DEMO_PASSWORD` and a disposable server |
 | `integration_test/` | Phase 1 workflow on an emulator against a disposable server (see [docs/catalog.md](../docs/catalog.md)) |
 | `assets/fonts/` | Vazirmatn, Fraunces, Noto Naskh Arabic (SIL OFL) |
 
@@ -48,7 +51,7 @@ State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only add
 flutter test
 ```
 
-`test/live_api_test.dart` (client) and `test/live_ui_test.dart` (screens) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values:
+`test/live_api_test.dart` (client), `test/live_ui_test.dart` (screens) and `test/live_reviews_test.dart` (reviews, needs only `LIVE_PASSWORD` of the Super Admin `root@example.test` and `API_URL`) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values:
 
 ```powershell
 flutter test test/live_api_test.dart --dart-define=LIVE_EMAIL=<super admin email> --dart-define=LIVE_PASSWORD=<password> --dart-define=API_URL=http://127.0.0.1:8000/api

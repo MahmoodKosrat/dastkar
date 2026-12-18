@@ -17,6 +17,7 @@ import 'checkout.dart' show OrderTotals;
 import 'delivery_panel.dart';
 import 'driver.dart' show failureReasons;
 import 'product_public.dart' show iqd;
+import 'reviews.dart' show OrderReviewLines;
 
 Future<void> openOrders(BuildContext context, Session session) =>
     Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => OrdersScreen(session: session)));
@@ -599,6 +600,9 @@ class _OrderScreenState extends State<OrderScreen> {
       OrderTotals(order, simulated: order.simulated),
       for (final line in order.items)
         if (line.custom != null) agreedTerms(context, line.custom!, session.api),
+      // The Customer's own delivered order: the server says which lines may be reviewed now.
+      if (!widget.artisan && !widget.admin && order.status == 'delivered')
+        OrderReviewLines(session: session, lines: order.items, onChanged: _load),
       if (place.isNotEmpty || order.shopPhone != null || widget.admin)
         Section(
           children: [
