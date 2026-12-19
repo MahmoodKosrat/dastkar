@@ -273,6 +273,9 @@ class AuditLog(models.Model):
         DELIVERY_RETURNED = "delivery_returned"  # and these three, the exceptional ones
         DELIVERY_RECORDED = "delivery_recorded"
         DELIVERY_WRITTEN_OFF = "delivery_written_off"
+        REVIEW_HIDDEN = "review_hidden"  # Phase 12.4: by the Super Admin; object_type "review"
+        REVIEW_RESTORED = "review_restored"
+        REPORT_RESOLVED = "report_resolved"  # object_type "report"
 
     # PROTECT: an account with history is deactivated, not deleted.
     actor = models.ForeignKey(

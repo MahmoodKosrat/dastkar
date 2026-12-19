@@ -185,6 +185,7 @@ One call, every number a database aggregate; nothing is estimated, compared over
 | `products` | `total`, `by_status` (draft, published, hidden, archived, removed), `publicly_visible` (`public_products()`), `published_not_visible` (published minus visible) |
 | `categories`, `subcategories`, `attributes` | `total`, `active` (on, not archived), `inactive` (off, not archived), `archived` |
 | `favorites` | total saved `products` and `shops` rows |
+| `reports`, `reviews` (Stage 12.4) | `reports`: `open`, `oldest_open_at`, `closed` (dismissed or action taken), `withdrawn`; `reviews`: `total`, `hidden`, `withdrawn` (not hidden). Two aggregates. Not an `attention` entry yet: the shipping app labels an unknown attention key "approved shops not public" |
 | `attention` | only non-zero items: `pending_applications`, `pending_specialty_requests`, `restricted_artisans`, `suspended_accounts`, `published_not_visible`, `approved_shops_not_public` |
 | `recent` | the last 5 audit entries (same shape as the audit list) |
 

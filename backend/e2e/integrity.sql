@@ -113,6 +113,48 @@ SELECT check_name, found, expected, CASE WHEN found = expected THEN 'PASS' ELSE 
     (SELECT 1 FROM reviews_review GROUP BY customer_id, product_id HAVING count(*) > 1) d
   UNION ALL SELECT 'delivered orders without a delivered event', count(*), 0 FROM orders_order o
     WHERE o.status = 'delivered' AND NOT EXISTS (SELECT 1 FROM orders_orderevent e WHERE e.order_id = o.id AND e.to_status = 'delivered')
+  UNION ALL SELECT 'reports without exactly one target', count(*), 0 FROM moderation_report WHERE num_nonnulls(product_id, shop_id, review_id) <> 1
+  UNION ALL SELECT 'reports whose reason is not one of their target''s', count(*), 0 FROM moderation_report
+    WHERE NOT ((product_id IS NOT NULL AND reason IN ('misleading', 'not_handmade', 'unsafe', 'inappropriate', 'other'))
+            OR (shop_id IS NOT NULL AND reason IN ('fraud', 'impersonation', 'not_handmade', 'inappropriate', 'other'))
+            OR (review_id IS NOT NULL AND reason IN ('abusive', 'spam_or_fake', 'off_topic', 'personal_info', 'other')))
+  UNION ALL SELECT 'two open reports by one reporter on one target', count(*), 0 FROM
+    (SELECT 1 FROM moderation_report WHERE status = 'open' GROUP BY reporter_id, product_id, shop_id, review_id HAVING count(*) > 1) d
+  UNION ALL SELECT 'reports by staff, or by the owner or author of what they report', count(*), 0 FROM moderation_report r
+    JOIN accounts_user u ON u.id = r.reporter_id
+    LEFT JOIN artisans_product p ON p.id = r.product_id LEFT JOIN artisans_businessprofile ps ON ps.id = p.profile_id
+    LEFT JOIN artisans_businessprofile s ON s.id = r.shop_id LEFT JOIN reviews_review v ON v.id = r.review_id
+    WHERE u.is_staff OR ps.user_id = r.reporter_id OR s.user_id = r.reporter_id OR v.customer_id = r.reporter_id
+  UNION ALL SELECT 'reports whose lifecycle fields disagree with their status', count(*), 0 FROM moderation_report
+    WHERE (status = 'open' AND (closed_at IS NOT NULL OR resolver_id IS NOT NULL OR evidence_id IS NOT NULL OR resolution_note <> '' OR action <> ''))
+       OR (status = 'withdrawn' AND (closed_at IS NULL OR resolver_id IS NOT NULL OR evidence_id IS NOT NULL OR action <> ''))
+       OR (status IN ('dismissed', 'action_taken') AND (closed_at IS NULL OR resolver_id IS NULL OR resolution_note = '' OR resolution_fingerprint = ''))
+       OR (status = 'dismissed' AND (evidence_id IS NOT NULL OR action <> ''))
+       OR (status = 'action_taken' AND (evidence_id IS NULL OR action = ''))
+       OR status NOT IN ('open', 'dismissed', 'action_taken', 'withdrawn')
+  UNION ALL SELECT 'administrative closures not made by the Super Admin, or by the reporter', count(*), 0 FROM moderation_report r
+    LEFT JOIN accounts_user u ON u.id = r.resolver_id
+    WHERE r.status IN ('dismissed', 'action_taken') AND (u.id IS NULL OR NOT u.is_superuser OR r.resolver_id = r.reporter_id)
+  UNION ALL SELECT 'action taken without an audit entry of the matching action on the reported object', count(*), 0 FROM moderation_report r
+    LEFT JOIN accounts_auditlog a ON a.id = r.evidence_id
+    LEFT JOIN artisans_product p ON p.id = r.product_id LEFT JOIN artisans_businessprofile ps ON ps.id = p.profile_id
+    LEFT JOIN artisans_businessprofile s ON s.id = r.shop_id
+    WHERE r.status = 'action_taken' AND NOT (
+         (r.action = 'hide_review' AND r.review_id IS NOT NULL AND a.action = 'review_hidden' AND a.object_type = 'review' AND a.object_id = r.review_id)
+      OR (r.action = 'remove_product' AND r.product_id IS NOT NULL AND a.action = 'product_removed' AND a.object_type = 'product' AND a.object_id = r.product_id)
+      OR (r.action = 'restrict_shop' AND r.shop_id IS NOT NULL AND a.action = 'selling_restricted' AND a.object_type = 'business_profile' AND a.object_id = r.shop_id)
+      OR (r.action = 'sanction_owner' AND a.action IN ('account_updated', 'account_deleted') AND a.target_id = COALESCE(ps.user_id, s.user_id)))
+  UNION ALL SELECT 'reports on a review whose snapshot is newer than the review', count(*), 0 FROM moderation_report r
+    JOIN reviews_review v ON v.id = r.review_id WHERE r.snapshot_version > v.version
+  UNION ALL SELECT 'more than ten reports by one reporter in a rolling 24 hours', count(*), 0 FROM
+    (SELECT r.id FROM moderation_report r JOIN moderation_report s ON s.reporter_id = r.reporter_id
+       AND s.created_at <= r.created_at AND s.created_at > r.created_at - interval '24 hours' GROUP BY r.id HAVING count(*) > 10) q
+  UNION ALL SELECT 'a new report on a target inside the seven days after the same reporter''s closure', count(*), 0 FROM moderation_report r
+    JOIN moderation_report s ON s.reporter_id = r.reporter_id AND s.id <> r.id AND s.closed_at IS NOT NULL
+      AND s.product_id IS NOT DISTINCT FROM r.product_id AND s.shop_id IS NOT DISTINCT FROM r.shop_id AND s.review_id IS NOT DISTINCT FROM r.review_id
+    WHERE r.created_at >= s.closed_at AND r.created_at < s.closed_at + interval '7 days'
+  UNION ALL SELECT 'hidden reviews without the Super Admin, a reason or a raised version', count(*), 0 FROM reviews_review v
+    LEFT JOIN accounts_user u ON u.id = v.hidden_by_id WHERE v.hidden_at IS NOT NULL AND (u.id IS NULL OR NOT u.is_superuser OR v.hidden_reason = '' OR v.version < 2)
 ) checks;
 SELECT (SELECT count(*) FROM messaging_conversation) AS conversations, (SELECT count(*) FROM messaging_message) AS messages,
   (SELECT count(*) FROM artisans_notification) AS notices, (SELECT count(*) FROM orders_order) AS orders;

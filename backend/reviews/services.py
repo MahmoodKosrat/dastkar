@@ -18,6 +18,7 @@ update that spends the first edit of the new window; reads compute it without wr
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from django.apps import apps
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
@@ -134,6 +135,16 @@ def _spend(review, state):
 EPOCH = ["epoch_start", "epoch_source", "epoch_edits", "version"]
 
 
+def under_report(review_ids):
+    """The ids among `review_ids` that have an open report (Stage 12.4), in one query and without a lock. A report on
+    a review is filed only while it holds the review's `S` lock, and a republication holds its `X` lock, so a read made
+    under the republication's own lock cannot miss a report that has committed; the database trigger of `moderation` 0001
+    is the backstop. `moderation` is looked up by name: `reviews` never imports it, and its migrations never depend on it."""
+    return set(
+        apps.get_model("moderation", "Report").objects.filter(review_id__in=list(review_ids), status="open").values_list("review_id", flat=True)
+    )
+
+
 def _check_window(review, state):
     if not state.open:
         raise ReviewConflict("edit_window_closed", review)
@@ -224,6 +235,8 @@ def republish(user, ref, expected_version, now=None):
         _guard(review, expected_version)
         if review.withdrawn_at is None:
             raise ReviewConflict("invalid_transition", review)
+        if under_report([review.pk]):
+            raise ReviewConflict("review_under_report", review)
         state = edit_state(review, now)
         _check_window(review, state)
         review.withdrawn_at = None

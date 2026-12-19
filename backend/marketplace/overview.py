@@ -5,7 +5,7 @@ reported as subsets of `marketplace_accounts` and never summed. Nothing here is 
 revenue figure or an estimate.
 """
 
-from django.db.models import Count, Q
+from django.db.models import Count, Min, Q
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -16,6 +16,8 @@ from artisans.models import Application, BusinessProfile, Product, SpecialtyRequ
 from artisans.products import public_products
 from artisans.shop import public_profiles
 from catalog.models import AttributeDefinition, Category, Subcategory
+from moderation.models import Report
+from reviews.models import Review
 from customorders import admin_views as custom_admin
 from customorders import services as custom
 from orders import administration, checkout
@@ -64,6 +66,23 @@ def products():
     }
 
 
+def moderation():
+    """Reports and review moderation, from two aggregates. Deliberately not in `attention` in Stage 12.4: the shipping app
+    labels every key it does not know as "approved shops not public" and opens that list; Stage 12.5 teaches it."""
+    reports = Report.objects.aggregate(
+        open=Count("id", filter=Q(status="open")),
+        oldest_open_at=Min("created_at", filter=Q(status="open")),
+        closed=Count("id", filter=Q(status__in=["dismissed", "action_taken"])),
+        withdrawn=Count("id", filter=Q(status="withdrawn")),
+    )
+    reviews = Review.objects.aggregate(
+        total=Count("id"),
+        hidden=Count("id", filter=Q(hidden_at__isnull=False)),
+        withdrawn=Count("id", filter=Q(withdrawn_at__isnull=False, hidden_at__isnull=True)),
+    )
+    return {"reports": reports, "reviews": reviews}
+
+
 def overview():
     shops = BusinessProfile.objects.aggregate(approved=Count("id"), restricted=Count("id", filter=Q(restricted_at__isnull=False)))
     shops["public"] = public_profiles().count()
@@ -98,6 +117,7 @@ def overview():
         "orders": orders,  # custom orders included: their value is counted once, here
         "custom_requests": custom_admin.statistics(),
         "favorites": {"products": FavoriteProduct.objects.count(), "shops": FavoriteShop.objects.count()},
+        **moderation(),
         "attention": [a for a in attention if a["count"] > 0],
     }
 

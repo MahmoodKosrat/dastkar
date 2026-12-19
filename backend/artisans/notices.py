@@ -26,6 +26,19 @@ DRIVER_KINDS = (
 )  # fmt: skip
 
 
+# Review moderation and report notices (Phase 12.4). Customer-audience kinds: they are in no legacy scope, and the
+# legacy default scope (the Artisan's decisions) leaves them out. `target_id` is the internal id of the reader's own
+# review or report; the notification centre never sends it, only the opaque reference of a row the reader owns.
+REVIEW_HIDDEN, REVIEW_RESTORED, REPORT_CLOSED = "review_hidden", "review_restored", "report_closed"
+REVIEW_TARGET, REPORT_TARGET = "review", "report"  # `target_type` of those notices
+MODERATION_KINDS = (REVIEW_HIDDEN, REVIEW_RESTORED, REPORT_CLOSED)
+
+
+def moderation_q():
+    """The kinds that belong to the Customer audience for review moderation and report closure."""
+    return Q(kind__in=MODERATION_KINDS)
+
+
 def driver_q():
     """Every kind that belongs to the Driver audience."""
     return Q(kind__startswith="delivery_")

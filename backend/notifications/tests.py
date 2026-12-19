@@ -42,6 +42,7 @@ PRODUCED = {
         "order_delivery_failed", "order_delivery_returned", "order_delivery_interrupted",
         "custom_quoted", "custom_quote_revised", "custom_quote_withdrawn", "custom_quote_expired", "custom_declined",
         "custom_expired", "message_new",
+        "review_hidden", "review_restored", "report_closed",  # Stage 12.4: review moderation and report closure
     ],
     SHOP: [
         "shop_order_placed", "shop_order_paid", "shop_order_expired", "shop_order_cancelled", "shop_order_admin",
@@ -119,6 +120,7 @@ class ClassificationTests(CentreCase):
         self.assertEqual(sites, {
             "orders/checkout.py": 1, "customorders/services.py": 1, "messaging/services.py": 1, "deliveries/services.py": 1,
             "artisans/products.py": 2, "artisans/services.py": 5,  # the helper's create and its four callers
+            "moderation/reviewmod.py": 2, "moderation/resolution.py": 1,  # hide, restore; a report's closure
         })  # fmt: skip
         self.assertLessEqual(set(checkout.CUSTOMER_KIND.values()), set(PRODUCED[CUSTOMER]))
 

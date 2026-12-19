@@ -2,7 +2,8 @@
 
 Both are built from the legacy scopes and the message kinds, so they cannot drift apart:
 
-- `customer`: the Customer's orders and custom requests, and messages on the Customer's side;
+- `customer`: the Customer's orders and custom requests, messages on the Customer's side, and review moderation and
+  report notices (Stage 12.4);
 - `shop` (the Artisan and applicant side): what the shop received, messages to the shop, and every other kind,
   which is the legacy default scope (review, specialty, selling and product moderation decisions). An unknown
   kind therefore lands here, as it does in the legacy list;
@@ -16,7 +17,7 @@ deleted nor marked read: it comes back as it was when the access does."""
 from django.db.models import Count, Q
 
 from artisans.models import Notification
-from artisans.notices import CONVERSATION, CUSTOMER_MESSAGE, MESSAGE_KINDS, driver_q, message_q
+from artisans.notices import CONVERSATION, CUSTOMER_MESSAGE, MESSAGE_KINDS, driver_q, message_q, moderation_q
 from artisans.views import SCOPES
 from messaging import access
 
@@ -32,7 +33,7 @@ def is_driver(user):
 
 
 def audience_q(side):
-    customer = SCOPES["orders"] | SCOPES["custom"] | Q(kind=CUSTOMER_MESSAGE)
+    customer = SCOPES["orders"] | SCOPES["custom"] | Q(kind=CUSTOMER_MESSAGE) | moderation_q()
     if side == DRIVER:
         return driver_q()
     return customer if side == CUSTOMER else ~customer & ~driver_q()

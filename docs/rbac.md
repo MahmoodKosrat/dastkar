@@ -35,6 +35,8 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | Cart, addresses, orders, custom requests, favorites | no | own | own | own | no | no |
 | Read public reviews and ratings | yes | yes | yes | yes | yes | yes |
 | Write, edit, withdraw, republish own review of a delivered purchase (never of own shop; [reviews](artisans.md#reviews-phase-12)) | no | own | own | own | no | no |
+| File, list and withdraw own reports on public products, shops and reviews ([reports](artisans.md#reports-and-review-moderation-phase-12-stage-124)) | no | own | own | own | no | no |
+| Hide or restore a review; list, read and close reports | no | no | no | no | no (no delegated permission exists) | yes |
 | Shop, products, shop orders, quotations | no | no | own | no | no | no |
 | See who is delivering your own order | no | own | own | own | no | no |
 | Delivery work profile (availability, work phone) | no | no | no | own | no | no |

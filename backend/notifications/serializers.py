@@ -2,9 +2,11 @@
 beyond what is needed to name the event and open its screen. A message notice carries only the conversation's
 opaque reference; its internal id never leaves the server."""
 
-from artisans.notices import DELIVERY, DRIVER_KINDS, MESSAGE_KINDS
+from artisans.notices import DELIVERY, DRIVER_KINDS, MESSAGE_KINDS, MODERATION_KINDS, REPORT_CLOSED, REPORT_TARGET, REVIEW_TARGET
 from deliveries.driver import mine
 from messaging import access
+from moderation.models import Report
+from reviews.models import Review
 
 from .audience import is_driver
 
@@ -34,16 +36,34 @@ def items(rows, user, side):
     wanted = [n.target_id for n in rows if n.kind in MESSAGE_KINDS]
     refs = dict(access.conversations(user, side).filter(pk__in=wanted).values_list("pk", "ref")) if wanted else {}
     artisan = access.may_use(user, access.SHOP)
+    moderated = _moderated(rows, user)
     offered = [n.target_id for n in rows if n.kind in DELIVERIES]
     # A Driver's notice opens only the reader's own attempt, while they are a Driver and it is not revoked.
     own = set(mine(user).filter(pk__in=offered).values_list("pk", flat=True)) if offered and is_driver(user) else set()
-    return [_item(n, side, refs, artisan, own) for n in rows]
+    return [_item(n, side, refs, artisan, own, moderated) for n in rows]
 
 
-def _item(n, side, refs, artisan, own):
+def _moderated(rows, user):
+    """{(target type, internal id): opaque reference} for the review and report notices of the page, from at most two
+    queries limited to the reader's own reviews and reports. The internal id never leaves; a row that is not the
+    reader's own gets no target."""
+    reviews = [n.target_id for n in rows if n.kind in MODERATION_KINDS and n.kind != REPORT_CLOSED and n.target_id]
+    reports = [n.target_id for n in rows if n.kind == REPORT_CLOSED and n.target_id]
+    out = {}
+    if reviews:
+        out.update({(REVIEW_TARGET, pk): ref for pk, ref in Review.objects.filter(customer=user, pk__in=reviews).values_list("pk", "ref")})
+    if reports:
+        out.update({(REPORT_TARGET, pk): ref for pk, ref in Report.objects.filter(reporter=user, pk__in=reports).values_list("pk", "ref")})
+    return out
+
+
+def _item(n, side, refs, artisan, own, moderated):
     message = n.kind in MESSAGE_KINDS
     if message:
         target = {"type": "conversation", "ref": refs[n.target_id]} if n.target_id in refs else None
+    elif n.kind in MODERATION_KINDS:
+        ref = moderated.get((n.target_type, n.target_id))
+        target = {"type": n.target_type, "ref": ref} if ref else None  # no text and no id: the app opens the reader's own item
     elif (n.target_id and n.kind in TARGET_OF.get(n.target_type, ()) and (artisan or n.kind not in PRODUCTS)
           and (n.kind not in DELIVERIES or n.target_id in own)):
         # The product is the Artisan's own: without the role the notice stays, and names nothing.

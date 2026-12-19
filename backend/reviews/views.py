@@ -21,6 +21,7 @@ MESSAGES = {
     "review_changed": "This review changed. Reload it.",
     "review_hidden": "This review was hidden by moderators.",
     "review_withdrawn": "This review is withdrawn. Publish it again first.",
+    "review_under_report": "This review cannot be published again while a report on it is open.",
     "review_exists": "You already reviewed this product.",
     "invalid_transition": "That is not possible now.",
     "edit_window_closed": "The time to edit this review has passed.",

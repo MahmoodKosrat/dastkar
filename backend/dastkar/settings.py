@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "notifications",
     "deliveries",
     "reviews",
+    "moderation",
     "dastkar",
 ]
 
@@ -98,6 +99,8 @@ REST_FRAMEWORK = {
         "notifications": "120/min",  # the notification centre: lists, counts and marking read; per account
         "reviews_write": "60/hour",  # writing, editing, withdrawing and republishing a review; per account
         "reviews_read": "120/min",  # a Customer's own review lists; per account
+        "reports_write": "30/hour",  # filing and withdrawing reports, refused attempts included; per account (the quota of 10 a day is transactional)
+        "reports_read": "120/min",  # My reports; per account
     },
     # 0 ignores X-Forwarded-For, which clients can forge. Behind reverse proxies,
     # set this to how many there are.
