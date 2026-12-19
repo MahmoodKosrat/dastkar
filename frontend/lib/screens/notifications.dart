@@ -24,6 +24,8 @@ import 'driver.dart';
 import 'orders.dart' show OrderScreen, OrdersScreen, orderStatus;
 import 'product_studio.dart' show MyProductsScreen, ProductScreen;
 import 'profile.dart' show ProfileView;
+import 'reporting.dart' show MyReportsScreen;
+import 'reviews.dart' show MyReviewsScreen;
 import 'shop_custom.dart';
 
 void openNotifications(
@@ -214,6 +216,10 @@ class NotificationBell extends StatelessWidget {
       T.notifProduct,
       t(T.notifProductRestored),
     ),
+    // Review moderation and report closure (Stage 12.5): no text from the server, only the kind.
+    'review_hidden' => entry(Icons.visibility_off_outlined, T.notifReviewHidden, t(T.notifReviewHiddenText)),
+    'review_restored' => entry(Icons.visibility_outlined, T.notifReviewRestored, t(T.notifReviewRestoredText)),
+    'report_closed' => entry(Icons.flag_outlined, T.notifReportClosed, t(T.notifReportClosedText)),
     _ => null,
   };
 }
@@ -416,6 +422,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               () => api.customRequest(id),
               CustomRequestScreen(session: session, id: id),
             );
+    } else if (kind == 'review_hidden' || kind == 'review_restored') {
+      // Only the reader's own reviews are listed there, so a notice whose target is not theirs shows nothing of it.
+      await _show(MyReviewsScreen(session: session));
+    } else if (kind == 'report_closed') {
+      await _show(MyReportsScreen(session: session));
     } else if (kind.startsWith('application_')) {
       await _show(ApplicationStatusScreen(session: session));
     } else if (kind.startsWith('shop_') ||

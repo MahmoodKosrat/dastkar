@@ -208,9 +208,12 @@ class ReviewText extends StatelessWidget {
 
 /// One public review: the rating, "Verified buyer", the day, "Edited" and the words, if there are any.
 class ReviewTile extends StatelessWidget {
-  const ReviewTile(this.review, {super.key});
+  const ReviewTile(this.review, {super.key, this.onReport});
 
   final PublicReview review;
+
+  /// Shown for an account that may report; the server decides whether this one may (not its own review).
+  final VoidCallback? onReport;
 
   @override
   Widget build(BuildContext context) {
@@ -237,6 +240,15 @@ class ReviewTile extends StatelessWidget {
                 ],
               ),
               if (review.body.isNotEmpty) ReviewText(review.body),
+              if (onReport != null)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: onReport,
+                    icon: const Icon(Icons.flag_outlined, size: 18),
+                    label: Text(context.tr(T.rptAction)),
+                  ),
+                ),
             ],
           ),
         ),

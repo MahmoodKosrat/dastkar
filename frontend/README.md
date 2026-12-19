@@ -32,6 +32,9 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `lib/catalog_icons.dart`, `lib/picker.dart` | Icon keys the server accepts; choosing a picture (`image_picker`) |
 | `lib/review_models.dart`, `lib/reviews.dart` | Review and rating models; the account-scoped reviews store (a revision counter and reconciliation of unanswered creates, no review text kept) |
 | `lib/screens/ratings.dart`, `lib/screens/reviews.dart` | Rating line, stars, distribution and the public review tiles; the review form, My Reviews (to review, written), the product's reviews and the order-detail review buttons ([docs/artisans.md](../docs/artisans.md#review-screens-stage-123)) |
+| `lib/report_models.dart`, `lib/reports.dart` | Report and moderation models; the account-scoped reports store (one filing in flight, the retry key and request fingerprint kept per account with no report text, reconciliation of lost moderation answers) |
+| `lib/screens/reporting.dart`, `lib/screens/moderation.dart` | The report form, My reports and withdrawal; the Super Admin's report queue and detail, the resolution form, the review list and detail ([docs/artisans.md](../docs/artisans.md#reporting-and-moderation-screens-phase-12-stage-125)) |
+| `integration_test/reports_emulator_test.dart`, `integration_test/reports_setup.dart` | Stage 12.5 on a device: report a product and a review, the duplicate and cooldown refusals, My reports, withdrawal, the Super Admin hiding and restoring a review, the notices and their routes, account isolation, in the language of `LANGS` (one language per run). Needs `DEMO_PASSWORD` |
 | `integration_test/reviews_emulator_test.dart` | Stage 12.3 on a device: review, edit, stale version, withdraw, publish again, renewal after another delivery, rating sort and filter, another account refused, in the languages of `LANGS`. Needs `DEMO_PASSWORD` and a disposable server |
 | `integration_test/` | Phase 1 workflow on an emulator against a disposable server (see [docs/catalog.md](../docs/catalog.md)) |
 | `assets/fonts/` | Vazirmatn, Fraunces, Noto Naskh Arabic (SIL OFL) |
@@ -51,7 +54,7 @@ State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only add
 flutter test
 ```
 
-`test/live_api_test.dart` (client), `test/live_ui_test.dart` (screens) and `test/live_reviews_test.dart` (reviews, needs only `LIVE_PASSWORD` of the Super Admin `root@example.test` and `API_URL`) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values:
+`test/live_api_test.dart` (client), `test/live_ui_test.dart` (screens) `test/live_reviews_test.dart` and `test/live_reports_test.dart` (reviews, reports and moderation; they need only `LIVE_PASSWORD` of the Super Admin `root@example.test` and `API_URL`) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values:
 
 ```powershell
 flutter test test/live_api_test.dart --dart-define=LIVE_EMAIL=<super admin email> --dart-define=LIVE_PASSWORD=<password> --dart-define=API_URL=http://127.0.0.1:8000/api

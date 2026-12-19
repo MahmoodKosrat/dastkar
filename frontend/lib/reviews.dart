@@ -30,7 +30,14 @@ class ReviewResult {
   bool get ok => review != null;
 }
 
-class ReviewsStore extends ChangeNotifier {
+/// What a list needs to know about an account-scoped store: who it belongs to now (`epoch`, which changes with the
+/// account) and whether anything it showed has changed (`revision`). Reviews and reports both are one.
+abstract class RevisionStore extends ChangeNotifier {
+  int get epoch;
+  int get revision;
+}
+
+class ReviewsStore extends RevisionStore {
   ReviewsStore(this._api);
 
   final ApiClient _api;
@@ -38,9 +45,11 @@ class ReviewsStore extends ChangeNotifier {
   int _revision = 0;
 
   /// Changes with the account.
+  @override
   int get epoch => _epoch;
 
   /// Rises after every change the server confirmed (or refused with a newer state): read again when it moves.
+  @override
   int get revision => _revision;
 
   /// Sign-out and account switching: nothing of the previous account may be shown to the next.

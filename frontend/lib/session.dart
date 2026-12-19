@@ -8,6 +8,7 @@ import 'l10n.dart';
 import 'messaging.dart';
 import 'models.dart';
 import 'notices.dart';
+import 'reports.dart';
 import 'reviews.dart';
 import 'storage.dart';
 
@@ -31,6 +32,7 @@ class Session extends ChangeNotifier {
 
   late final notices = NotificationStore(api, messaging);
   late final reviews = ReviewsStore(api);
+  late final reports = ReportsStore(api, _store);
 
   SessionStatus status = SessionStatus.loading;
   Account? user;
@@ -103,6 +105,9 @@ class Session extends ChangeNotifier {
       final account = await api.me();
       if (wasArtisan && !account.isArtisan) messaging.dropShop();
       if (wasArtisan != account.isArtisan || wasDriver != account.isDriver) notices.rolesChanged();
+      if (account.isAdmin != user!.isAdmin || account.isSuperAdmin != user!.isSuperAdmin) {
+        reports.clear(); // what was read under the old authority must not stay reachable
+      }
       if (account.isAdmin != user!.isAdmin) {
         if (account.isAdmin) notices.reset();
         account.isAdmin
@@ -143,11 +148,13 @@ class Session extends ChangeNotifier {
     status = SessionStatus.signedIn;
     favorites.clear(); // never carry the previous account's hearts over
     reviews.clear();
+    reports.clear();
     cart.reset();
     notices.reset();
     messaging.reset();
     _forgetPictures();
     await cart.restore(account.id);
+    if (!account.isAdmin) await reports.restore(account.id); // an unanswered filing of this account only
     // Staff have no messaging.
     await messaging.restore(
       account.id,
@@ -166,6 +173,7 @@ class Session extends ChangeNotifier {
     user = null;
     favorites.clear();
     reviews.clear();
+    reports.clear();
     cart.reset();
     notices.reset();
     messaging.reset();

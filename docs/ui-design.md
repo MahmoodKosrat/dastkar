@@ -189,7 +189,7 @@ Text contrast of at least 4.5:1, status shown with a symbol and word as well as 
 | Forgot or change password | No endpoint |
 | Apply to become an artisan | No endpoint; an admin sets the role |
 | Shop and product content | Built in Phases 3 and 4 (shop profile, My Products, public storefront and product pages); delivery screens were built in Phase 11.5 (below) |
-| Reporting a product, shop or review; My reports; the Super Admin's queue and review moderation | API built in Stage 12.4 ([docs/artisans.md](artisans.md#reports-and-review-moderation-phase-12-stage-124)); the screens are Stage 12.5. Until then the app lists the new notice kinds (`review_hidden`, `review_restored`, `report_closed`) generically and opens nothing from them, and ignores the new `reports` and `reviews` overview groups |
+| Reporting a product, shop or review; My reports; the Super Admin's queue and review moderation | API in Stage 12.4 ([docs/artisans.md](artisans.md#reports-and-review-moderation-phase-12-stage-124)), screens in Stage 12.5 ([docs/artisans.md](artisans.md#reporting-and-moderation-screens-phase-12-stage-125)): complete and owner-approved (19 December 2026); visual inspection, a native-speaker review of the drafts and screen-reader checks are Stage 12.6 |
 
 ## Review checklist
 

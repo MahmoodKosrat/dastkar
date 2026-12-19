@@ -3,6 +3,7 @@ library;
 
 import 'review_models.dart';
 
+export 'report_models.dart';
 export 'review_models.dart';
 
 List<String> _strings(Object? value) =>
@@ -1126,6 +1127,34 @@ class AdminOverview {
       value = (value as Map<String, dynamic>)[part];
     }
     return value as int;
+  }
+
+  /// Whether the server sent this number (an older server has no `reports` or `reviews` group).
+  bool has(String path) {
+    Object? value = raw;
+    for (final part in path.split('.')) {
+      if (value is! Map<String, dynamic>) return false;
+      value = value[part];
+    }
+    return value is int;
+  }
+
+  /// A time the server sent, or null (no open report has no oldest one).
+  DateTime? when(String path) {
+    Object? value = raw;
+    for (final part in path.split('.')) {
+      if (value is! Map<String, dynamic>) return null;
+      value = value[part];
+    }
+    return value is String ? DateTime.tryParse(value) : null;
+  }
+
+  /// What needs attention: the server's list, plus the open reports from their own statistic. The backend keeps them
+  /// out of `attention` on purpose (an app that did not know the key would mislabel it), so the app adds them here, with
+  /// their own label and target, from the number the server really sent.
+  List<({String key, int count})> get attentionAll {
+    final open = has('reports.open') ? n('reports.open') : 0;
+    return [...attention, if (open > 0 && !attention.any((a) => a.key == 'open_reports')) (key: 'open_reports', count: open)];
   }
 }
 

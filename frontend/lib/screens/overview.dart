@@ -17,14 +17,18 @@ import 'product_studio.dart' show statusTag;
 /// `categories`, `attributes`, `audit`) and optional filters for it.
 typedef Nav = void Function(String section, [Map<String, String> args]);
 
-T _attention(String key) => switch (key) {
+/// The label of each item the overview may list. A key this version does not know is not listed at all: naming it after
+/// another item would send the person to the wrong screen.
+T? _attention(String key) => switch (key) {
   'pending_applications' => T.attnPendingApplications,
   'pending_specialty_requests' => T.attnPendingSpecialtyRequests,
   'restricted_artisans' => T.attnRestrictedArtisans,
   'suspended_accounts' => T.attnSuspendedAccounts,
   'published_not_visible' => T.attnPublishedNotVisible,
   'stuck_orders' => T.attnStuckOrders,
-  _ => T.attnApprovedShopsNotPublic,
+  'approved_shops_not_public' => T.attnApprovedShopsNotPublic,
+  'open_reports' => T.attnOpenReports,
+  _ => null,
 };
 
 (String, Map<String, String>) _attentionTarget(String key) => switch (key) {
@@ -33,6 +37,7 @@ T _attention(String key) => switch (key) {
   'suspended_accounts' => ('users', {'status': 'suspended'}),
   'published_not_visible' => ('products', {'status': 'published', 'visible': 'false'}),
   'stuck_orders' => ('orders', {'attention': '1'}),
+  'open_reports' => ('reports', {'status': 'open'}),
   _ => ('shops', {'filter': 'notpublic'}),
 };
 
@@ -106,6 +111,7 @@ class _OverviewViewState extends State<OverviewView> {
         }
 
         int byStatus(String code) => o.n('products.by_status.$code');
+        final attention = [for (final a in o.attentionAll) if (_attention(a.key) != null) a];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
@@ -113,7 +119,7 @@ class _OverviewViewState extends State<OverviewView> {
             Card(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: o.attention.isEmpty ? Palette.success : Palette.saffron, width: 1.5),
+                side: BorderSide(color: attention.isEmpty ? Palette.success : Palette.saffron, width: 1.5),
               ),
               child: Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 6, 8),
@@ -130,7 +136,7 @@ class _OverviewViewState extends State<OverviewView> {
                         ),
                       ],
                     ),
-                    if (o.attention.isEmpty)
+                    if (attention.isEmpty)
                       Row(
                         spacing: 8,
                         children: [
@@ -139,12 +145,12 @@ class _OverviewViewState extends State<OverviewView> {
                         ],
                       )
                     else
-                      for (final a in o.attention)
+                      for (final a in attention)
                         ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.flag_outlined, color: Palette.warning),
-                          title: Text(context.tr(_attention(a.key)), style: styles.bodyMedium),
+                          title: Text(context.tr(_attention(a.key)!), style: styles.bodyMedium),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -203,6 +209,17 @@ class _OverviewViewState extends State<OverviewView> {
               stat(context.tr(T.ovNeedsAttention), o.n('orders.needs_attention'), tone: Tone.saffron, onTap: () => widget.nav('orders', {'attention': '1'})),
               stat(context.tr(T.ovDeliveredValue), o.n('orders.delivered_value_iqd')),
             ], note: context.tr(T.ovOrdersNote)),
+            if (o.has('reports.open'))
+              group(context.tr(T.ovModerationTitle), [
+                stat(context.tr(T.ovReportsOpen), o.n('reports.open'), tone: Tone.saffron, onTap: () => widget.nav('reports', {'status': 'open'})),
+                stat(context.tr(T.ovReportsClosed), o.n('reports.closed'), onTap: () => widget.nav('reports')),
+                stat(context.tr(T.ovReportsWithdrawn), o.n('reports.withdrawn'), onTap: () => widget.nav('reports', {'status': 'withdrawn'})),
+                if (o.has('reviews.total')) ...[
+                  stat(context.tr(T.ovReviewsTotal), o.n('reviews.total'), onTap: () => widget.nav('reviews')),
+                  stat(context.tr(T.ovReviewsHidden), o.n('reviews.hidden'), tone: Tone.saffron, onTap: () => widget.nav('reviews', {'state': 'hidden'})),
+                  stat(context.tr(T.ovReviewsWithdrawn), o.n('reviews.withdrawn'), onTap: () => widget.nav('reviews', {'state': 'withdrawn'})),
+                ],
+              ], note: o.when('reports.oldest_open_at') == null ? null : context.tr(T.ovOldestOpen, formatDate(o.when('reports.oldest_open_at')!))),
             if (o.raw['custom_requests'] case final Map<String, dynamic> custom)
               CustomStatsSection(CustomStats.fromJson(custom), onStatus: (status) => widget.nav('custom', {'status': ?status})),
             Section(

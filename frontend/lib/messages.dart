@@ -43,6 +43,18 @@ const _reviewErrors = {
   'request_too_large': T.revErrTooLarge,
 };
 
+/// Report and moderation refusals (Stage 12.5), by the API's code. `report_closed` and `review_changed` are worded by the
+/// screen that meets them (the reporter and the Super Admin are told different things).
+const _reportErrors = {
+  'already_reported': T.rptErrAlready,
+  'report_cooldown': T.rptErrCooldown,
+  'report_limit': T.rptErrLimit,
+  'own_content': T.rptErrOwn,
+  'idempotency_conflict': T.rptErrKey,
+  'evidence_invalid': T.modErrEvidence,
+  'review_under_report': T.revErrUnderReport,
+};
+
 /// The same words for a refusal code the server only names (why nothing can be offered now).
 T deliveryCode(String code) => _deliveryErrors[code] ?? T.errNotAssignable;
 
@@ -50,6 +62,7 @@ String errorText(BuildContext context, ApiError error) {
   final general = error.fieldCodes['non_field_errors'] ?? const [];
   if (_deliveryErrors[error.code] case final key?) return context.tr(key);
   if (_reviewErrors[error.code] case final key?) return context.tr(key);
+  if (_reportErrors[error.code] case final key?) return context.tr(key);
   if (error.fieldCodes['work_phone']?.contains('required') == true) {
     return context.tr(T.errPhoneRequired);
   }

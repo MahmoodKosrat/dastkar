@@ -13,6 +13,7 @@ import 'chat.dart';
 import 'cart.dart';
 import 'marketplace.dart';
 import 'ratings.dart';
+import 'reporting.dart' show ReportLink;
 import 'reviews.dart';
 import 'shop.dart';
 
@@ -151,6 +152,7 @@ class PublicProductScreen extends StatelessWidget {
                   if (product.customizable && product.shopState == 'open')
                     RequestCustomButton(session: session, shopSlug: product.shopSlug, product: product),
                   ProductReviewsSection(session: session, productId: id, productTitle: product.title, rating: product.rating),
+                  ReportLink(session: session, type: 'product', target: id, label: product.title),
                 ],
               ),
             ),

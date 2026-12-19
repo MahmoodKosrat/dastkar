@@ -14,6 +14,7 @@ import '../widgets.dart';
 import 'chat.dart';
 import 'marketplace.dart';
 import 'product_public.dart';
+import 'reporting.dart' show ReportLink;
 import 'users.dart' show Pager;
 
 const dayKeys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -386,6 +387,7 @@ class ShopView extends StatelessWidget {
           title: context.tr(T.shopLink),
           children: [SelectableText('/shops/${shop.slug}', textDirection: TextDirection.ltr)],
         ),
+        ReportLink(session: session, type: 'shop', target: shop.slug, label: shop.name),
       ],
     );
   }

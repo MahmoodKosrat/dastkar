@@ -18,6 +18,7 @@ import 'custom_admin.dart';
 import 'driver.dart';
 import 'home.dart';
 import 'notifications.dart';
+import 'moderation.dart';
 import 'orders_admin.dart';
 import 'product_admin.dart';
 import 'shops_admin.dart';
@@ -37,6 +38,8 @@ enum AppSection {
   productsAdmin,
   ordersAdmin,
   customAdmin,
+  reportsAdmin,
+  reviewsAdmin,
   admins,
   audit,
   profile,
@@ -49,7 +52,7 @@ List<AppSection> sectionsFor(Account user) => [
     AppSection.users,
     if (user.can(Permission.categories)) AppSection.categories,
     if (user.can(Permission.artisans)) ...[AppSection.applications, AppSection.shops],
-    if (user.isSuperAdmin) ...[AppSection.attributes, AppSection.productsAdmin, AppSection.ordersAdmin, AppSection.customAdmin, AppSection.admins, AppSection.audit],
+    if (user.isSuperAdmin) ...[AppSection.attributes, AppSection.productsAdmin, AppSection.ordersAdmin, AppSection.customAdmin, AppSection.reportsAdmin, AppSection.reviewsAdmin, AppSection.admins, AppSection.audit],
   ] else ...[
     AppSection.home,
     if (user.isArtisan) AppSection.studio,
@@ -71,6 +74,8 @@ List<AppSection> sectionsFor(Account user) => [
   AppSection.productsAdmin => (Icons.inventory_2_outlined, T.adminProducts),
   AppSection.ordersAdmin => (Icons.receipt_long_outlined, T.adminOrders),
   AppSection.customAdmin => (Icons.brush_outlined, T.csTitle),
+  AppSection.reportsAdmin => (Icons.flag_outlined, T.modReports),
+  AppSection.reviewsAdmin => (Icons.rate_review_outlined, T.modReviews),
   AppSection.admins => (Icons.shield_outlined, T.admins),
   AppSection.audit => (Icons.list_alt, T.auditLog),
   AppSection.profile => (Icons.person_outline, T.profile),
@@ -83,6 +88,7 @@ const _staffGroups = <(T, List<AppSection>)>[
   (T.navArtisans, [AppSection.applications, AppSection.shops]),
   (T.navMarketplace, [AppSection.categories, AppSection.attributes, AppSection.productsAdmin]),
   (T.navTransactions, [AppSection.ordersAdmin, AppSection.customAdmin]),
+  (T.navModeration, [AppSection.reportsAdmin, AppSection.reviewsAdmin]),
   (T.navSecurity, [AppSection.audit]),
   (T.navAccount, [AppSection.profile]),
 ];
@@ -153,6 +159,8 @@ class _RoleShellState extends State<RoleShell> {
       'products' => AppSection.productsAdmin,
       'orders' => AppSection.ordersAdmin,
       'custom' => AppSection.customAdmin,
+      'reports' => AppSection.reportsAdmin,
+      'reviews' => AppSection.reviewsAdmin,
       'categories' => AppSection.categories,
       'attributes' => AppSection.attributes,
       _ => AppSection.audit,
@@ -222,6 +230,19 @@ class _RoleShellState extends State<RoleShell> {
       session: widget.session,
       initialStatus: _args['status'],
       initialShop: int.tryParse(_args['shop'] ?? ''),
+    ),
+    AppSection.reportsAdmin => ReportsAdminView(
+      key: ValueKey('reports $_visit'),
+      session: widget.session,
+      nav: _nav,
+      initialStatus: _args['status'],
+      initialType: _args['type'],
+    ),
+    AppSection.reviewsAdmin => ReviewsAdminView(
+      key: ValueKey('reviews $_visit'),
+      session: widget.session,
+      initialState: _args['state'],
+      initialProduct: int.tryParse(_args['product'] ?? ''),
     ),
     AppSection.admins => UsersView(
       key: ValueKey('admins $_visit'),

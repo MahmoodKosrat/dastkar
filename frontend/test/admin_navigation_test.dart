@@ -52,6 +52,8 @@ const _sections = [
   T.adminProducts,
   T.adminOrders,
   T.csTitle,
+  T.modReports,
+  T.modReviews,
   T.auditLog,
   T.profile,
 ];
@@ -62,6 +64,7 @@ const _headings = [
   T.navArtisans,
   T.navMarketplace,
   T.navTransactions,
+  T.navModeration,
   T.navSecurity,
   T.navAccount,
 ];

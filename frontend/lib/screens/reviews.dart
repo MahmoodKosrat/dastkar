@@ -16,6 +16,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'ratings.dart';
+import 'reporting.dart' show mayReport, openReportForm;
 
 void openMyReviews(BuildContext context, Session session) =>
     Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => MyReviewsScreen(session: session)));
@@ -103,7 +104,14 @@ class ProductReviewsSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 8,
               children: [
-                for (final review in data.results.take(_preview)) ReviewTile(review),
+                for (final review in data.results.take(_preview))
+                  ReviewTile(
+                    review,
+                    onReport: mayReport(session)
+                        ? () =>
+                              openReportForm(context, session, type: 'review', target: review.ref, label: productTitle)
+                        : null,
+                  ),
                 if (summary.count > _preview || data.hasNext)
                   OutlinedButton(
                     onPressed: () => Navigator.of(context).push<void>(
@@ -147,14 +155,19 @@ class ProductReviewsScreen extends StatelessWidget {
     appBar: AppBar(title: Text(context.tr(T.revTitle))),
     body: SafeArea(
       top: false,
-      child: _PagedList<PublicReview>(
+      child: PagedList<PublicReview>(
         session: session,
         load: (page) => session.api.productReviews(productId, page: page),
         header: (context) => [
           Text(productTitle, style: Theme.of(context).textTheme.titleLarge),
           if (rating.rated) Section(children: [RatingDistribution(rating)]),
         ],
-        item: (context, review) => ReviewTile(review),
+        item: (context, review) => ReviewTile(
+          review,
+          onReport: mayReport(session)
+              ? () => openReportForm(context, session, type: 'review', target: review.ref, label: productTitle)
+              : null,
+        ),
         empty: (context) => MessageState(
           icon: Icons.rate_review_outlined,
           title: context.tr(T.revNone),
@@ -373,7 +386,7 @@ class _PendingTab extends StatelessWidget {
   final Session session;
 
   @override
-  Widget build(BuildContext context) => _PagedList<PendingReview>(
+  Widget build(BuildContext context) => PagedList<PendingReview>(
     session: session,
     load: (page) => session.api.pendingReviews(page: page),
     item: (context, line) => Card(
@@ -457,7 +470,7 @@ class _MineTabState extends State<_MineTab> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    return _PagedList<OwnReview>(
+    return PagedList<OwnReview>(
       session: session,
       load: (page) => session.api.myReviews(page: page),
       header: (context) => [if (_message != null) Notice.error(_message!)],
@@ -652,21 +665,35 @@ class OrderReviewLines extends StatelessWidget {
 
 // --- A page at a time ----------------------------------------------------------------------------------------------
 
-/// A list loaded a page at a time. It reads again, from the server, when a review changes anywhere in the app.
-class _PagedList<R> extends StatefulWidget {
-  const _PagedList({required this.session, required this.load, required this.item, required this.empty, this.header});
+/// A list loaded a page at a time. It reads again, from the server, when its store (the reviews store, or another
+/// account-scoped one such as the reports store) says something changed, and drops an answer that arrives after the account did.
+class PagedList<R> extends StatefulWidget {
+  const PagedList({
+    super.key,
+    required this.session,
+    required this.load,
+    required this.item,
+    required this.empty,
+    this.header,
+    this.store,
+    this.maxWidth = 720,
+  });
 
   final Session session;
   final Future<Paged<R>> Function(int page) load;
   final Widget Function(BuildContext context, R item) item;
   final Widget Function(BuildContext context) empty;
   final List<Widget> Function(BuildContext context)? header;
+  final RevisionStore? store; // the reviews store when none is given
+  final double maxWidth;
 
   @override
-  State<_PagedList<R>> createState() => _PagedListState<R>();
+  State<PagedList<R>> createState() => PagedListState<R>();
 }
 
-class _PagedListState<R> extends State<_PagedList<R>> {
+class PagedListState<R> extends State<PagedList<R>> {
+  RevisionStore get _store => widget.store ?? widget.session.reviews;
+
   List<R> _items = [];
   int _page = 1;
   bool _more = false;
@@ -675,30 +702,42 @@ class _PagedListState<R> extends State<_PagedList<R>> {
   ApiError? _error;
   int _token = 0; // only the newest request may change the screen
   int _seen = 0; // the store's revision this list was last read at
+  late final int _mine = _store.epoch; // the account this list was opened for
 
   @override
   void initState() {
     super.initState();
-    _seen = widget.session.reviews.revision;
-    widget.session.reviews.addListener(_changed);
+    _seen = _store.revision;
+    _store.addListener(_changed);
     unawaited(_reload());
   }
 
   @override
   void dispose() {
-    widget.session.reviews.removeListener(_changed);
+    _store.removeListener(_changed);
     super.dispose();
   }
 
   void _changed() {
-    if (widget.session.reviews.revision == _seen) return;
-    _seen = widget.session.reviews.revision;
+    if (_store.revision == _seen) return;
+    _seen = _store.revision;
+    if (_store.epoch != _mine) {
+      // Another account, or other authority: nothing read before may stay on screen, and nothing is read again.
+      _token++;
+      setState(() {
+        _items = [];
+        _more = false;
+        _error = null;
+        _loading = false;
+      });
+      return;
+    }
     unawaited(_reload());
   }
 
   Future<void> _reload() async {
     final token = ++_token;
-    final epoch = widget.session.reviews.epoch;
+    final epoch = _store.epoch;
     setState(() {
       _loading = _items.isEmpty; // a list already on screen stays while it is read again
       _loadingMore = false;
@@ -706,7 +745,7 @@ class _PagedListState<R> extends State<_PagedList<R>> {
     });
     try {
       final data = await widget.load(1);
-      if (!mounted || token != _token || epoch != widget.session.reviews.epoch) return;
+      if (!mounted || token != _token || epoch != _store.epoch) return;
       setState(() {
         _items = data.results;
         _more = data.hasNext;
@@ -724,14 +763,14 @@ class _PagedListState<R> extends State<_PagedList<R>> {
 
   Future<void> _loadMore() async {
     final token = _token;
-    final epoch = widget.session.reviews.epoch;
+    final epoch = _store.epoch;
     setState(() {
       _loadingMore = true;
       _error = null;
     });
     try {
       final data = await widget.load(_page + 1);
-      if (!mounted || token != _token || epoch != widget.session.reviews.epoch) return;
+      if (!mounted || token != _token || epoch != _store.epoch) return;
       setState(() {
         _items = [..._items, ...data.results];
         _more = data.hasNext;
@@ -748,28 +787,33 @@ class _PagedListState<R> extends State<_PagedList<R>> {
   }
 
   @override
-  Widget build(BuildContext context) => RefreshIndicator(
-    onRefresh: _reload,
-    child: PageBody(
-      physics: const AlwaysScrollableScrollPhysics(),
-      maxWidth: 720,
-      children: [
-        ...?widget.header?.call(context),
-        if (_loading)
-          const Skeleton()
-        else if (_error != null && _items.isEmpty)
-          ErrorState(_error!, onRetry: _reload)
-        else if (_items.isEmpty)
-          widget.empty(context)
-        else ...[
-          for (final item in _items) widget.item(context, item),
-          if (_error != null) Notice.error(errorText(context, _error!)),
-          if (_more)
-            Center(
-              child: OutlinedButton(onPressed: _loadingMore ? null : _loadMore, child: Text(context.tr(T.loadMore))),
-            ),
-        ],
-      ],
-    ),
-  );
+  Widget build(BuildContext context) => _store.epoch != _mine
+      ? const SizedBox.shrink()
+      : RefreshIndicator(
+          onRefresh: _reload,
+          child: PageBody(
+            physics: const AlwaysScrollableScrollPhysics(),
+            maxWidth: widget.maxWidth,
+            children: [
+              ...?widget.header?.call(context),
+              if (_loading)
+                const Skeleton()
+              else if (_error != null && _items.isEmpty)
+                ErrorState(_error!, onRetry: _reload)
+              else if (_items.isEmpty)
+                widget.empty(context)
+              else ...[
+                for (final item in _items) widget.item(context, item),
+                if (_error != null) Notice.error(errorText(context, _error!)),
+                if (_more)
+                  Center(
+                    child: OutlinedButton(
+                      onPressed: _loadingMore ? null : _loadMore,
+                      child: Text(context.tr(T.loadMore)),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        );
 }

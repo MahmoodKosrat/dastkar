@@ -28,6 +28,7 @@ class ApiError implements Exception {
     this.fieldCodes = const {},
     this.retryAfter,
     this.review,
+    this.report,
   });
 
   /// The server could not be reached.
@@ -40,6 +41,10 @@ class ApiError implements Exception {
 
   /// A refused review change carries the author's current review (only they ever receive it).
   final Map<String, dynamic>? review;
+
+  /// A refusal that concerns a report carries it: the reporter's own report for `already_reported`, the Super Admin's
+  /// report for a refused resolution (only those accounts ever receive it).
+  final Map<String, dynamic>? report;
 
   @override
   String toString() => 'ApiError($status, $code, $fieldCodes)';
@@ -531,6 +536,92 @@ class ApiClient {
 
   Future<OwnReview> republishReview(String ref, int version) async =>
       _review(await _send('POST', 'reviews/$ref/republish/', body: {'expected_version': version}));
+
+
+  // --- Reports and review moderation (Stage 12.5) --------------------------------------------
+
+  MyReport _myReport(Map<String, dynamic> json) {
+    try {
+      return MyReport.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  /// Files a report. The same [key] with the same request is answered with the original report, so an unanswered
+  /// request may be sent again unchanged; the server never makes a second report from a repeat.
+  Future<MyReport> fileReport(String key, {required String type, required Object target, required String reason, required String details}) async =>
+      _myReport(
+        await _send(
+          'POST',
+          'reports/',
+          body: {'target_type': type, 'target': target, 'reason': reason, if (details.isNotEmpty) 'details': details},
+          headers: {'idempotency-key': key},
+        ),
+      );
+
+  /// The Customer's own reports, newest first; [status] may be `open`, `closed` or `withdrawn`.
+  Future<Paged<MyReport>> myReports({String? status, int page = 1}) async =>
+      _paged(await _send('GET', 'reports/mine/', query: {'status': ?status, if (page > 1) 'page': '$page'}), MyReport.fromJson);
+
+  Future<MyReport> withdrawReport(String ref) async => _myReport(await _send('POST', 'reports/$ref/withdraw/', body: const {}));
+
+  AdminReportDetail _adminReport(Map<String, dynamic> json) {
+    try {
+      return AdminReportDetail.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  AdminReview _adminReview(Map<String, dynamic> json) {
+    try {
+      return AdminReview.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  /// The Super Admin's queue: open reports oldest first, then closed ones by latest closure.
+  Future<Paged<AdminReportRow>> adminReports({String? status, String? type, int page = 1}) async => _paged(
+    await _send('GET', 'admin/reports/', query: {'status': ?status, 'target_type': ?type, if (page > 1) 'page': '$page'}),
+    AdminReportRow.fromJson,
+  );
+
+  Future<AdminReportDetail> adminReport(int id) async => _adminReport(await _send('GET', 'admin/reports/$id/'));
+
+  /// The audit entries that would show an action on the report's target now. Advisory: resolving checks again.
+  Future<List<EvidenceItem>> reportEvidence(int id) async {
+    final json = await _send('GET', 'admin/reports/$id/evidence/');
+    try {
+      return [for (final e in json['results'] as List<dynamic>) EvidenceItem.fromJson(e as Map<String, dynamic>)];
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
+  /// Closes a report. [body] is exactly what was decided (outcome, note, action, evidence or the review's version and a
+  /// hide reason); the same body again is a replay, any other against a closed report is refused.
+  Future<AdminReportDetail> resolveReport(int id, Map<String, Object?> body) async =>
+      _adminReport(await _send('POST', 'admin/reports/$id/resolve/', body: body));
+
+  Future<Paged<AdminReview>> adminReviews({String? state, int? product, String search = '', int page = 1}) async => _paged(
+    await _send(
+      'GET',
+      'admin/reviews/',
+      query: {'state': ?state, if (product != null) 'product': '$product', if (search.isNotEmpty) 'q': search, if (page > 1) 'page': '$page'},
+    ),
+    AdminReview.fromJson,
+  );
+
+  Future<AdminReview> adminReview(int id) async => _adminReview(await _send('GET', 'admin/reviews/$id/'));
+
+  /// Always sends the version the Super Admin was looking at: a stale one is refused, never sent again with a newer one.
+  Future<AdminReview> hideReview(int id, int version, String reason) async =>
+      _adminReview(await _send('POST', 'admin/reviews/$id/hide/', body: {'expected_version': version, 'reason': reason}));
+
+  Future<AdminReview> restoreReview(int id, int version) async =>
+      _adminReview(await _send('POST', 'admin/reviews/$id/restore/', body: {'expected_version': version}));
 
   // --- Marketplace --------------------------------------------------------------
 
@@ -1364,6 +1455,7 @@ class ApiClient {
       },
       retryAfter: int.tryParse(response.headers['retry-after'] ?? ''),
       review: error['review'] is Map<String, dynamic> ? error['review'] as Map<String, dynamic> : null,
+      report: error['report'] is Map<String, dynamic> ? error['report'] as Map<String, dynamic> : null,
     );
   }
 
