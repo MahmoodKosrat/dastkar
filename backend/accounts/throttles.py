@@ -1,10 +1,10 @@
 import hashlib
 from collections.abc import Mapping
 
-from rest_framework.throttling import SimpleRateThrottle
+from dastkar.throttling import DatabaseThrottle
 
 
-class LoginAccountThrottle(SimpleRateThrottle):
+class LoginAccountThrottle(DatabaseThrottle):
     """Limits password guessing against one email from many addresses."""
 
     scope = "login_account"

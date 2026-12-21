@@ -9,6 +9,7 @@ from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenBackendError
 from rest_framework_simplejwt.serializers import (
     PasswordField,
+    TokenBlacklistSerializer,
     TokenObtainPairSerializer,
     TokenRefreshSerializer,
 )
@@ -292,6 +293,10 @@ class LoginSerializer(TokenObtainPairSerializer):
                 "Invalid email or password.", "invalid_credentials"
             )
         return {"user": ProfileSerializer(self.user).data, **tokens}
+
+
+class LogoutSerializer(TokenBlacklistSerializer):
+    token_class = RefreshToken  # not the library's, which would store the token
 
 
 class RefreshSerializer(TokenRefreshSerializer):

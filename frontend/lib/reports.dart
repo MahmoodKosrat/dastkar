@@ -215,6 +215,14 @@ class ReportsStore extends RevisionStore {
     await _remember(user, null);
   }
 
+  /// The person chose to sign out: unlike a session the server ended, nothing about their filing stays on the device.
+  /// Sending the same report again later is still safe: the server keeps one open report per target, its cooldown and
+  /// the daily quota.
+  Future<void> signOut(int account) async {
+    _pending = null;
+    await _remember(account, null);
+  }
+
   /// Gives up an unanswered filing (the person chose not to send it again).
   Future<void> dropPending() async {
     final user = _user;

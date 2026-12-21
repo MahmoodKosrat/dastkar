@@ -4,7 +4,6 @@ from django.db.models import Count, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import ErrorDetail
-from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,6 +11,7 @@ from rest_framework.views import APIView
 from accounts.permissions import IsCustomer
 from accounts.serializers import StrictSerializer
 from accounts.views import Pagination
+from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import clean_image, reject
 from dastkar.params import whole
 from dastkar.search import search_q
@@ -57,7 +57,7 @@ class ShopPictureView(APIView):
     """Public logo or cover."""
 
     permission_classes = [IsCustomer]
-    parser_classes = [MultiPartParser]
+    parser_classes = [BoundedMultiPartParser]
     kind = "logo"
 
     def put(self, request):
@@ -73,7 +73,7 @@ class _CaptionForm(StrictSerializer):
 
 class ShopImagesView(APIView):
     permission_classes = [IsCustomer]
-    parser_classes = [MultiPartParser]
+    parser_classes = [BoundedMultiPartParser]
 
     def post(self, request):
         form = _CaptionForm(data={k: v for k, v in request.data.items() if k != "image"})

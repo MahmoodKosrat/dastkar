@@ -40,6 +40,10 @@ python -c "import secrets; print(secrets.token_urlsafe(50))"
 | `DJANGO_DEBUG` | `true` for development; defaults to `false`. Also enables localhost CORS |
 | `DJANGO_ALLOWED_HOSTS` | Comma-separated host names |
 | `DJANGO_NUM_PROXIES` | Reverse proxies in front of Django, for rate limiting; defaults to `0` |
+| `DJANGO_TRUSTED_PROXIES` | Those proxies' addresses or networks, comma-separated; `X-Forwarded-For` from anyone else is ignored |
+| `DJANGO_MEDIA_ROOT`, `DJANGO_PRIVATE_MEDIA_ROOT` | Picture folders; a server must set both, absolute and not inside each other |
+| `DJANGO_DB_USER`, `DJANGO_DB_PASSWORD` | Optional: run as a database role with fewer rights ([database security](docs/database-security.md)) |
+| `DJANGO_HSTS_SECONDS` | Server only; defaults to 30 days |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Required database credentials |
 | `POSTGRES_HOST`, `POSTGRES_PORT` | Default to `127.0.0.1` and `5432` |
 
@@ -78,6 +82,14 @@ python -m venv .venv
 ```powershell
 .venv\Scripts\python manage.py runserver
 ```
+
+`requirements.txt` gives the allowed versions; `requirements-lock.txt` pins the tested and audited set, which a server installs.
+
+### On a server (`DJANGO_DEBUG` not `true`)
+
+The WSGI application (`gunicorn dastkar.wsgi`) refuses to start with a weak secret or database password, open `ALLOWED_HOSTS`, unset proxy settings or unsafe media folders; `manage.py check --deploy` lists each. It redirects to HTTPS and sends HSTS. Three warnings remain on purpose: no CSRF middleware (no cookies; requests carry a bearer token), and HSTS without subdomains or preload (the parent of a free host name is not ours). Errors and the record of security actions (`dastkar.security`) go to stderr.
+
+Run every five minutes: `expire_orders`, `expire_custom_requests`, `prune_throttles`; daily: `flushexpiredtokens`. Nothing schedules them yet.
 
 Health check: <http://127.0.0.1:8000/api/health/>
 
@@ -138,7 +150,7 @@ flutter run --dart-define=API_URL=http://127.0.0.1:8000/api
 ```
 
 - **Physical Android phone over USB:** run `adb reverse tcp:8000 tcp:8000`, then use the command above.
-- **Release builds:** pass an HTTPS `API_URL`. Plain HTTP is allowed only in Android debug builds.
+- **Release builds:** they need `--dart-define=API_URL=https://...` (no default, no HTTP) and, on Android, `android/key.properties` (copy `key.properties.example`); they are never signed with the debug key. Plain HTTP is allowed only in Android debug builds.
 - **iOS:** building requires macOS and Xcode.
 
 Checks:

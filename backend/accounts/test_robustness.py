@@ -3,7 +3,7 @@
 import threading
 from unittest.mock import patch
 
-from django.core.cache import cache
+from dastkar.throttling import prune
 from django.db import OperationalError, connection, transaction
 from django.test import TransactionTestCase
 from rest_framework.test import APIClient
@@ -40,7 +40,7 @@ class SimultaneousRefreshTests(TransactionTestCase):
     def test_one_refresh_token_is_redeemed_once(self):
         user = make_user()
         for _ in range(8):
-            cache.clear()
+            prune(everything=True)
             token = str(RefreshToken.for_user(user))
             codes, start = [], threading.Barrier(4)
             threads = [self.refresh_in_thread(token, codes, start) for _ in range(4)]
@@ -50,7 +50,7 @@ class SimultaneousRefreshTests(TransactionTestCase):
 
     def test_refresh_waits_for_a_change_to_the_account(self):
         user = make_user()
-        cache.clear()
+        prune(everything=True)
         token = str(RefreshToken.for_user(user))
         codes, start = [], threading.Barrier(2)
         with transaction.atomic():
@@ -80,6 +80,6 @@ class DatabaseOutageTests(ApiTestCase):
 
 class HostileInputTests(ApiTestCase):
     def test_deeply_nested_json_is_a_bad_request(self):
-        body = b"[" * 200_000 + b"]" * 200_000
+        body = b"[" * 60_000 + b"]" * 60_000  # deeper than Python reads, within the size limit
         response = self.client.post(LOGIN, body, content_type="application/json")
         self.assertError(response, 400, "parse_error")

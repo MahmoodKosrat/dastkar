@@ -591,6 +591,16 @@ Approved by the owner after the Stage 12.1 architecture review, its correction r
 - **Stages (R-18).** 12.2 to 12.6 are separate; Flutter and backend stages are not merged; messaging is unchanged. **R-19** (the global `StrictSerializer` correction) is not authorized in Phase 12 and stays a documented follow-up.
 - **Database.** A `delivered` order may never leave `delivered` (an additive PostgreSQL trigger, reviews 0001).
 
+### Phase 13 decisions (21 December 2026)
+
+The owner conditionally approved the architecture and gave these decisions; where they differ from earlier sections, these apply.
+
+- **Release.** A closed pilot on Android and iOS, not a public store release. No fixed deadline.
+- **Money.** No purchases or paid subscriptions are authorized. Hosting: free; a university server first, Azure for Students second.
+- **Equipment.** A Windows laptop, an Android phone and an iPhone; no Mac. iOS builds need borrowed Mac access or free cloud CI, and nothing about iOS counts as verified before a successful device test. Without Apple's paid program there is no TestFlight and no iOS push.
+- **Order of work.** 13.2 local hardening, 13.3 local production rehearsal, 13.4 iOS compile check, 13.5 free server, 13.6 iOS device checkpoint, 13.1 push, 13.7 pilot readiness. Each stage waits for approval.
+- **Stage 13.2.** Complete and owner-approved (21 December 2026), with **R-19** done as read there: unsafe field names and characters answer `400` on every endpoint. Stage 13.3 is not authorized.
+
 ## 14. Source and decision provenance
 
 - Submitted proposal: `1449_Mahmood_Kosrat_Akram_DastKar_54744_1457204442.docx`, especially Objectives (p. 3), Scope (p. 4), Methodology (pp. 5–6), Requirements (pp. 6–7), and Gantt/references (pp. 7–9).

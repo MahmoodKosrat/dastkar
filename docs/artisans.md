@@ -524,7 +524,7 @@ Numbers in the query are refused by length before they are read, so an absurdly 
 
 **Recovery.** After a lost answer, `GET submissions/<key>/`, or repeat the `POST` with the same key and body (`200`, nothing written, no second notice). Replays need only read access, so they work on a closed or read-only conversation. There is no abandonment endpoint.
 
-**Throttles** (per account; counters are per process until Phase 13):
+**Throttles** (per account; counters are rows in PostgreSQL, shared by every process):
 
 | Scope | Rate | Counts |
 |---|---|---|
@@ -728,7 +728,7 @@ The recipient's name, street and phone are sent from collection (below).
 
 **With orders.** Every cancellation closes an open uncollected attempt (`order_cancelled`) in its transaction, before stock moves. While an attempt is open the shop's `dispatch` and `complete` are absent from `actions` and answer `409 driver_assigned`; once goods are collected nobody can cancel (`409 goods_with_driver`). If a database guard is ever reached, `dastkar/errors.py` answers its known refusals `409`; anything else stays a server error.
 
-Request limits count per server process; a shared store comes with deployment (Phase 13).
+Request limits are counted in PostgreSQL (`dastkar/throttling.py`), so every server process shares them (Stage 13.2).
 
 **Notices.** Drivers: `delivery_offered`, `delivery_withdrawn`, `delivery_cancelled`, in the notification centre's `driver` audience only, in none of the five older scopes. The audience (and its `summary` entry) exists only for a current Driver; a target opens only the reader's own unrevoked attempt. Shop: `shop_order_driver_accepted`, `_declined`, `_released`, ordinary shop order notices. All carry the order number only. A revocation tells the shop (below).
 
@@ -784,15 +784,15 @@ Every step repeats safely and authorization comes first. Refusals: `not_ready`, 
 
 - **Failed-try reports:** at most 20 per attempt, enforced under the attempt's lock with no migration (see the table above).
 - **Disclosure `v1` stays.** The original Sorani text named every item the approved English names (city and district for the offered Driver; name, phone and street after collection), so it did not hide what is shared. What it blurred was when: "after receiving" with nothing said to be received, and a missing particle in the first clause. The corrected text says after receiving the package, as the English and Arabic do. The policy is unchanged. No real order has a recorded disclosure (the real database holds one order and no delivery attempt), so no existing order is affected.
-- **Two database checks** (a delivered attempt's cash equals the order's cash total; a recorded failure reason and time cannot be rewritten while the count stands): deferred to Phase 13. Both guard only against raw SQL and each needs a migration.
+- **Two database checks** (a delivered attempt's cash equals the order's cash total; a recorded failure reason and time cannot be rewritten while the count stands): built in Stage 13.2 (`deliveries` 0002, not yet applied to the real database). Both guard only against raw SQL.
 - **The in-flight boundary is kept:** a shop's `ready`, `returned` and `withdraw` already past authorization may finish after the Artisan is suspended. The Driver's steps and new offers re-check after their locks.
 - **Accepted as cosmetic:** a prepaid delivery replayed with a cash amount answers `409` where the first call answered `400`.
 
-**Follow-up obligations** (not Phase 11; each needs its own instruction): a lone surrogate as an unknown field name answers `500` (`accounts/serializers.py`); the `city` and `district` product filters and the audit-log `search` and `object_type` may share the NUL fault (not verified); `OrdersScreen` retries the next page after a failed refresh; "Sold by" is translated with the word for seller.
+**Follow-up obligations** (not Phase 11; each needs its own instruction): (the surrogate field name and the NUL in `city`, `district`, `search` and `object_type`, all confirmed `500`s, were fixed in Stage 13.2); `OrdersScreen` retries the next page after a failed refresh; "Sold by" is translated with the word for seller.
 
-**Still required:** native-speaker review of the Kurdish and Arabic delivery wording, the corrected disclosure included; physical Android and iOS devices; and the Phase 13 list: production deployment, a shared store for request limits, stored refresh tokens in the database and backups, the recorded credential exposure.
+**Still required:** native-speaker review of the Kurdish and Arabic delivery wording, the corrected disclosure included; physical Android and iOS devices; and the Phase 13 list: production deployment and the recorded credential exposure (request limits and stored refresh tokens were dealt with in Stage 13.2).
 
-**Later.** A shared store for request limits: Phase 13.
+**Later.** Nothing further for request limits.
 
 ## Reviews (Phase 12)
 

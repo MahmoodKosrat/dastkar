@@ -488,6 +488,33 @@ void main() {
       expect(storage.values.keys, contains('report_1'));
     });
 
+    test('signing out by choice removes the retry data; a session the server ended keeps it', () async {
+      final storage = MemoryStore();
+      final server = Mod()..onFile = (r) => throw http.ClientException('offline');
+      var session = await customerOf(server, store: storage);
+      await session.reports.file(draft());
+      expect(storage.values.keys, contains('report_1'));
+      session.api.onSessionEnded!(); // expired or revoked: the same account may still need its key
+      expect(storage.values.keys, contains('report_1'));
+      session = await customerOf(server, store: storage);
+      expect(session.reports.pending, isNotNull);
+      await session.logout();
+      expect(storage.values.keys, isNot(contains('report_1')));
+      session = await customerOf(server, store: storage);
+      expect(session.reports.pending, isNull);
+    });
+
+    test('signing out while a filing is unanswered leaves nothing behind', () async {
+      final storage = MemoryStore();
+      final server = Mod()..gate = Completer<void>();
+      final session = await customerOf(server, store: storage);
+      final filing = session.reports.file(draft());
+      await session.logout();
+      server.gate!.complete();
+      await filing;
+      expect(storage.values.keys, isNot(contains('report_1')));
+    });
+
     test('two taps send one request, and an answer that arrives after the account changed is dropped', () async {
       final server = Mod()..gate = Completer<void>();
       final session = await customerOf(server);

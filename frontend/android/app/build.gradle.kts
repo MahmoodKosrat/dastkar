@@ -1,7 +1,31 @@
+import java.util.Base64
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// The release key: android/key.properties (never committed; see key.properties.example).
+val keyFile = rootProject.file("key.properties")
+val keys = Properties().apply { if (keyFile.exists()) keyFile.inputStream().use { load(it) } }
+
+// What Flutter passes as --dart-define, to check the API address before a release is built.
+val dartDefines = (project.findProperty("dart-defines") as String?).orEmpty()
+    .split(",").filter { it.isNotEmpty() }.map { String(Base64.getDecoder().decode(it)) }
+
+tasks.configureEach {
+    if (name == "preReleaseBuild") {
+        doFirst {
+            if (!keyFile.exists()) {
+                throw GradleException("A release build needs android/key.properties (see key.properties.example).")
+            }
+            if (dartDefines.none { it.startsWith("API_URL=https://") }) {
+                throw GradleException("A release build needs --dart-define=API_URL=https://...")
+            }
+        }
+    }
 }
 
 android {
@@ -29,11 +53,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (keyFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keys.getProperty("storeFile"))
+                storePassword = keys.getProperty("storePassword")
+                keyAlias = keys.getProperty("keyAlias")
+                keyPassword = keys.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Never the debug key: without key.properties the build stops (above).
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 }

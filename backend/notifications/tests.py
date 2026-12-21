@@ -28,6 +28,7 @@ from messaging import test_api as ma  # a module import, so its tests are not co
 from messaging.helpers import key
 from messaging.models import Conversation
 from orders import checkout, fulfillment
+from dastkar.testing import unthrottled
 
 from . import serializers
 from .audience import AUDIENCES, CUSTOMER, DRIVER, SHOP, audience_q
@@ -545,7 +546,7 @@ class CountTests(CentreCase):
         def queries(url):
             with CaptureQueriesContext(connection) as captured:
                 self.ok(self.api("get", url, self.owner))
-            return len(captured)
+            return len(unthrottled(captured))
 
         counts = {}
         for total in (1, 10, 50):

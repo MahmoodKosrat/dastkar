@@ -7,7 +7,6 @@ from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import NotFound, ValidationError
-from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,6 +16,7 @@ from accounts.serializers import StrictSerializer
 from accounts.views import Pagination
 from catalog import attributes as attrs
 from catalog.models import LANGUAGES
+from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import clean_image, reject
 from dastkar.params import whole
 from reviews import ratings
@@ -137,7 +137,7 @@ class ProductSchemaView(MineView):
 
 
 class ImagesView(MineView):
-    parser_classes = [MultiPartParser]
+    parser_classes = [BoundedMultiPartParser]
 
     def post(self, request, pk):
         content = _upload(request)
@@ -157,7 +157,7 @@ class ImageOrderView(MineView):
 
 
 class ImageView(MineView):
-    parser_classes = [MultiPartParser]
+    parser_classes = [BoundedMultiPartParser]
 
     def put(self, request, pk, image_id):
         content = _upload(request)

@@ -3,6 +3,7 @@
 #   scripts/demo-env.sh up <suffix>      create dastkar_demo_<suffix>, migrate, create root@example.test
 #   scripts/demo-env.sh server <suffix>  seed the catalog and run a server on port 8001 (foreground)
 #   scripts/demo-env.sh probe <suffix> [shops] [products per shop]  seed, build a temporary marketplace, print measurements
+#   scripts/demo-env.sh reset-throttles <suffix>  forget rate limits (they are in the database: a restart keeps them)
 #   scripts/demo-env.sh down <suffix>    drop dastkar_demo_<suffix>
 # Fail closed: every step names a dastkar_demo_* database, exports it, and runs
 # backend/e2e/require_disposable.py (which asks PostgreSQL which database is really connected)
@@ -45,6 +46,9 @@ case "$action" in
     "$py" manage.py seed_attributes | tail -1
     guard
     "$py" e2e/perf_probe.py "${3:-60}" "${4:-50}" ;;
+  reset-throttles)
+    guard
+    "$py" manage.py prune_throttles --all ;;
   down)
     docker exec dastkar-db-1 dropdb -U "$dbuser" "$name" ;;
   *) echo "unknown action" >&2; exit 1 ;;

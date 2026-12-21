@@ -2,7 +2,7 @@
 API and every non-administrative response leave out, hostile filter values, and that no new delegated permission
 exists."""
 
-from django.core.cache import cache
+from dastkar.throttling import prune
 from rest_framework.test import APITestCase
 
 from accounts import services as accounts
@@ -19,7 +19,7 @@ REPORTS, ADMIN = "/api/reports/", "/api/admin/"
 
 class Security(Moderated, APITestCase):
     def setUp(self):
-        cache.clear()
+        prune(everything=True)
         self.world()
 
     def call(self, method, url, user=None, data=None, **extra):

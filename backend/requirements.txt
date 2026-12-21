@@ -1,7 +1,9 @@
-Django>=5.2.8,<5.3
-djangorestframework>=3.16,<3.17
-djangorestframework-simplejwt>=5.5,<6
+# What the backend needs. requirements-lock.txt pins the exact versions that were tested and audited.
+Django>=5.2.20,<5.3
+djangorestframework>=3.18.2,<3.19
+djangorestframework-simplejwt==5.5.1  # exact: accounts/tokens.py replaces its methods
 django-cors-headers>=4.6,<5
 psycopg[binary]>=3.2,<4
 python-dotenv>=1.0,<2
-Pillow>=11,<13
+Pillow>=13,<14
+gunicorn>=27,<28; sys_platform != "win32"  # the production server; it does not run on Windows

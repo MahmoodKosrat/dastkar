@@ -6,7 +6,7 @@ import time
 from unittest.mock import patch
 
 from django.contrib.auth import authenticate
-from django.core.cache import cache
+from dastkar.throttling import prune
 from django.db import connection, transaction
 from django.test import TransactionTestCase
 from rest_framework.test import APIClient
@@ -22,7 +22,7 @@ PROFILE = "/api/auth/me/"
 
 class SignInAgainstSuspensionTests(TransactionTestCase):
     def setUp(self):
-        cache.clear()  # sign-in is rate limited per address and per email
+        prune(everything=True)  # sign-in is rate limited per address and per email
         self.boss = account("super_admin")
         self.user = account("customer")
 
@@ -80,7 +80,7 @@ class SignInAgainstSuspensionTests(TransactionTestCase):
         """Sign-in arrives first and is between checking the password and issuing the tokens."""
         for status in ("suspended", "inactive", "deleted"):
             with self.subTest(status):
-                cache.clear()
+                prune(everything=True)
                 self.user = account("customer")
                 checked, go = threading.Event(), threading.Event()
 

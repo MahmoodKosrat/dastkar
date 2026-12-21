@@ -8,13 +8,13 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied
-from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsAdmin, IsCustomer
 from accounts.views import Pagination
+from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import clean_image, reject
 from dastkar.params import whole
 
@@ -157,7 +157,7 @@ class SingleImageView(APIView):
     """The business logo or cover of the open application."""
 
     permission_classes = [IsCustomer]
-    parser_classes = [MultiPartParser]
+    parser_classes = [BoundedMultiPartParser]
     kind = LOGO
 
     @transaction.atomic
@@ -180,7 +180,7 @@ class SingleImageView(APIView):
 
 class PortfolioView(APIView):
     permission_classes = [IsCustomer]
-    parser_classes = [MultiPartParser]
+    parser_classes = [BoundedMultiPartParser]
 
     @transaction.atomic
     def post(self, request):

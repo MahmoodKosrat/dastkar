@@ -3,7 +3,6 @@ from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.filters import SearchFilter
-from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -11,6 +10,7 @@ from rest_framework.views import APIView
 from accounts.permissions import IsAdmin
 from accounts.views import Pagination
 
+from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import clean_image, reject
 
 from . import serializers as s, services
@@ -161,7 +161,7 @@ class ArchiveView(_Action):
 
 
 class ImageView(_Action):
-    parser_classes = [MultiPartParser]  # the rest of the API is JSON only
+    parser_classes = [BoundedMultiPartParser]  # the rest of the API is JSON only
 
     def put(self, request, pk):
         upload = request.FILES.get("image")

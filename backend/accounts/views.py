@@ -8,7 +8,6 @@ from rest_framework.exceptions import ErrorDetail, NotFound, PermissionDenied, V
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import (
     TokenBlacklistView,
@@ -17,6 +16,7 @@ from rest_framework_simplejwt.views import (
 )
 
 from dastkar.params import whole
+from dastkar.throttling import ScopedRateThrottle
 
 from . import services
 from .models import AuditLog, User
@@ -32,9 +32,11 @@ from .serializers import (
     LanguageSerializer,
     LoginSerializer,
     ProfileSerializer,
+    LogoutSerializer,
     RefreshSerializer,
     RegisterSerializer,
 )
+
 from .throttles import LoginAccountThrottle
 
 
@@ -71,6 +73,8 @@ class RefreshView(TokenRefreshView):
 
 class LogoutView(TokenBlacklistView):
     """Needs only the refresh token, so an expired access token can still log out."""
+
+    serializer_class = LogoutSerializer
 
     throttle_scope = "token"
 

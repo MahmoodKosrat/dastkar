@@ -6,17 +6,17 @@ Access: any active, non-staff account may call the endpoints (`IsCustomer`: staf
 403 and no private messaging at all); a conversation or submission the account is not a participant of, or can no
 longer use on that side, is a 404 that looks like a missing one.
 
-Throttles (per account, per process until Phase 13; `Retry-After` on 429): reads, polling, acknowledgements, close,
+Throttles (per account, shared by every process; `Retry-After` on 429): reads, polling, acknowledgements, close,
 reopen and submission recovery share `messages_read`; every send (also the first message of a new conversation)
 counts in `messages_send`; creating a conversation also counts in `messages_create`. Replays count too."""
 
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from accounts.permissions import IsCustomer
 from customorders.models import Quote
+from dastkar.throttling import ScopedRateThrottle
 from orders.models import Order
 from orders.services import fail
 

@@ -252,8 +252,8 @@ class OrderAgreementTests(Base):
             step(self.attempt, accepted_at=timezone.now(), ready_at=timezone.now())
             step(self.attempt, collected_at=timezone.now())
         collect(self.attempt)
-        with self.refused("not delivered"):
-            close(self.attempt, "delivered")
+        with self.refused("not delivered"):  # with the right cash, so only the order disagrees
+            close(self.attempt, "delivered", cash_confirmed_iqd=Order.objects.get(pk=self.attempt.order_id).total_iqd)
 
     def test_lost_stock_needs_a_written_off_attempt(self):
         collect(self.attempt)

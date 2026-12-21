@@ -257,13 +257,13 @@ class ThrottleTests(ApiCase):
     def test_uploads_past_the_rate_are_refused_and_store_nothing(self):
         from pathlib import Path
 
-        from django.core.cache import cache
+        from dastkar.throttling import prune
         from rest_framework.throttling import SimpleRateThrottle
 
         from .models import RequestImage
 
         made = self.create()
-        cache.clear()
+        prune(everything=True)
         with mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {"custom_images": "2/hour"}):
             self.assertEqual([self.picture(made["id"]).status_code for _ in range(2)], [201, 201])
             r = self.picture(made["id"])

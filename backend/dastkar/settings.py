@@ -10,6 +10,7 @@ load_dotenv(BASE_DIR / ".env")
 
 # Required values use os.environ[...] so a missing one fails at startup.
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
+# Without it the server is a production one: `dastkar/checks.py` says what it must then be given.
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
 ALLOWED_HOSTS = [
     host.strip()
@@ -51,8 +52,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.environ["POSTGRES_DB"],
-        "USER": os.environ["POSTGRES_USER"],
-        "PASSWORD": os.environ["POSTGRES_PASSWORD"],
+        # A server may run as a role with fewer rights than the one that owns the database (docs/database-security.md).
+        "USER": os.getenv("DJANGO_DB_USER") or os.environ["POSTGRES_USER"],
+        "PASSWORD": os.getenv("DJANGO_DB_PASSWORD") or os.environ["POSTGRES_PASSWORD"],
         "HOST": os.getenv("POSTGRES_HOST", "127.0.0.1"),
         "PORT": os.getenv("POSTGRES_PORT", "5432"),
         "OPTIONS": {"connect_timeout": 3},
@@ -72,9 +74,13 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": _VALIDATORS + "NumericPasswordValidator"},
 ]
 
+NUM_PROXIES = int(os.getenv("DJANGO_NUM_PROXIES") or "0")
+# Only these peers (addresses or networks, comma separated) are believed about a client's address.
+TRUSTED_PROXIES = [n.strip() for n in os.getenv("DJANGO_TRUSTED_PROXIES", "").split(",") if n.strip()]
+
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
-    "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+    "DEFAULT_PARSER_CLASSES": ["dastkar.parsers.BoundedJSONParser"],  # no body is read without a limit
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "accounts.authentication.VersionedJWTAuthentication"
     ],
@@ -82,9 +88,8 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "EXCEPTION_HANDLER": "dastkar.errors.exception_handler",
     # Only views with a throttle_scope are limited.
-    # shortcut: counters are per process (local memory cache); configure a shared
-    # cache such as Redis before running several server processes.
-    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
+    # Counters are rows in PostgreSQL, shared by every process (`dastkar/throttling.py`).
+    "DEFAULT_THROTTLE_CLASSES": ["dastkar.throttling.ScopedRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {
         "register": "10/hour",  # per client address
         "login": "10/min",  # per client address
@@ -103,8 +108,8 @@ REST_FRAMEWORK = {
         "reports_read": "120/min",  # My reports; per account
     },
     # 0 ignores X-Forwarded-For, which clients can forge. Behind reverse proxies,
-    # set this to how many there are.
-    "NUM_PROXIES": int(os.getenv("DJANGO_NUM_PROXIES", "0")),
+    # set this to how many there are, and DJANGO_TRUSTED_PROXIES to their addresses.
+    "NUM_PROXIES": NUM_PROXIES,
 }
 
 # Tokens are signed with DJANGO_SECRET_KEY; changing it logs everyone out.
@@ -129,6 +134,28 @@ CORS_ALLOW_HEADERS = [*default_headers, "idempotency-key"]  # sent by checkout
 if DEBUG:
     CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"]
 
+if not DEBUG:
+    SECURE_SSL_REDIRECT = True
+    SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]  # a check from inside the server has no TLS
+    SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS") or 30 * 24 * 3600)
+    if NUM_PROXIES:  # the proxy ends TLS and says so
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Django's default prints errors only with DEBUG. Here they go to stderr always, for the server's journal.
+# `dastkar.security` is the record of audited actions (`accounts/journal.py`).
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
+    "handlers": {"stderr": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "root": {"handlers": ["stderr"], "level": "WARNING"},
+    "loggers": {
+        "django": {"handlers": ["stderr"], "level": "WARNING", "propagate": False},
+        "django.request": {"handlers": ["stderr"], "level": "ERROR", "propagate": False},  # 5xx, with tracebacks
+        "dastkar.security": {"handlers": ["stderr"], "level": "INFO", "propagate": False},
+    },
+}
+
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Baghdad"
 USE_I18N = True
@@ -150,5 +177,9 @@ PRODUCT_MAX_IMAGES = int(os.getenv("PRODUCT_MAX_IMAGES", "10"))  # per product, 
 IMAGE_MAX_BYTES = int(os.getenv("IMAGE_MAX_BYTES", 2 * 1024 * 1024))
 IMAGE_MIN_SIDE = int(os.getenv("IMAGE_MIN_SIDE", "64"))
 IMAGE_MAX_SIDE = int(os.getenv("IMAGE_MAX_SIDE", "4096"))
+
+# The most a request body (not counting uploaded files) may be. Django refuses a longer declared length before
+# reading it, and the API's JSON parser enforces the same figure.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 128 * 1024
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

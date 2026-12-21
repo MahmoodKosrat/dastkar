@@ -5,7 +5,7 @@ that must write none."""
 
 import json
 
-from django.core.cache import cache
+from dastkar.throttling import prune
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase
@@ -25,7 +25,7 @@ CENTRE, LEGACY = "/api/notifications/", "/api/artisans/notifications/"
 
 class Notices(Moderated, APITestCase):
     def setUp(self):
-        cache.clear()
+        prune(everything=True)
         self.world()
 
     def api(self, method, url, user, data=None):

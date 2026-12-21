@@ -10,13 +10,23 @@ import 'storage.dart';
 /// Override with `--dart-define=API_URL=http://host:8000/api` (no trailing slash).
 const _apiUrlOverride = String.fromEnvironment('API_URL');
 
-/// The Android emulator reaches the development computer through 10.0.2.2;
-/// web, desktop and the iOS simulator use the loopback address.
-String get apiBaseUrl {
-  if (_apiUrlOverride.isNotEmpty) return _apiUrlOverride;
-  final isAndroidApp =
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-  return 'http://${isAndroidApp ? '10.0.2.2' : '127.0.0.1'}:8000/api';
+String get apiBaseUrl => resolveApiUrl(
+  _apiUrlOverride,
+  release: kReleaseMode,
+  android: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+);
+
+/// A release build has no default and accepts only HTTPS. In development the Android emulator reaches the computer
+/// through 10.0.2.2; web, desktop and the iOS simulator use the loopback address.
+String resolveApiUrl(String override, {required bool release, required bool android}) {
+  if (release) {
+    final uri = Uri.tryParse(override);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      throw StateError('A release build needs --dart-define=API_URL=https://...');
+    }
+  }
+  if (override.isNotEmpty) return override;
+  return 'http://${android ? '10.0.2.2' : '127.0.0.1'}:8000/api';
 }
 
 /// A failed request, described by the API's machine-readable codes. The

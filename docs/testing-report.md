@@ -1720,3 +1720,60 @@ Verification only, on the code at `acc5e7a` (clean tree, local and remote HEAD).
 **Cleanup.** Server and emulator stopped, `dastkar_demo_e126` dropped (the other two were dropped earlier; only `dastkar` remains), temporary folders and the Gradle setting removed (a second disposable database, `dastkar_demo_f126`, was used for the Admin and Super Admin session and dropped too); `pm clear` on the app ran in the second session only. The scripts and logs this verification wrote outside the repository were removed. `manage.py check` (no issues), `makemigrations --check --dry-run` (no changes) and `migrate --plan` (nothing to apply) on the real configuration were read-only.
 
 **Acceptance (21 December 2026).** The owner approved Stage 12.6 and accepted Phase 12 as technically complete. The limits above stand (partial visual inspection, the fingerprint limitation, R-19, the Phase 13 obligations); acceptance is not a claim of production readiness. No test was run for this closure.
+
+
+## Stage 13.2: local hardening (21 December 2026)
+
+Authorized: code and documentation on the development computer, new migrations rehearsed on disposable databases only. No real migration, deployment, commit or push. The real database has 61 migrations before and after; no real media folder was written.
+
+| Check | Result |
+|---|---|
+| `manage.py test --parallel 1` (whole backend, 1,472 tests, 2,883 s) | **2 failed**, both from the change in limits and checks, not in the product (below); after the test corrections the two modules were rerun, 5 of 5. The whole suite was not run a second time |
+| `flutter analyze` / `flutter test` | no issues / **578 passed, 4 skipped** (the live tests) |
+| `security_e2e.py`, fresh disposable database | **316 of 316**, no server traceback; afterwards 7 outstanding-token rows, none holding text |
+| `integrity.sql` (restored copy, and after the security run) | 54 PASS, 0 FAIL (one of the 54 duplicated an existing check and was removed afterwards: 53 now) |
+| Live: 30 simultaneous registrations over two server processes, limit 10 an hour | exactly **10 admitted**, 20 `429` with `Retry-After` |
+| Live: a 200 KB JSON body | declared: `413`; chunked without a length: read as empty (`400`) by the development server |
+| Release build (Android) | refused without `key.properties`; refused with an `http://` address; with a **throwaway** key and `https://` it built and `apksigner` showed that certificate. Key, APK and temporary Gradle setting removed |
+| `pip-audit` on the pinned set | before: advisories in Django 5.2.19 (7), DRF 3.16.1 (5) and Pillow 12.3.0 (42); after Django 5.2.20, DRF 3.18.3, Pillow 13.0.0: **none known** (as of this date) |
+
+**The two failures.** `test_deeply_nested_json_is_a_bad_request` sent 400 KB of brackets, which the new 128 KB limit refuses first (`413`); it now sends 120 KB, still deeper than Python reads. `IntegrityScriptTests` expects each planted fault to fail one named check, and the cash check added to `integrity.sql` duplicated an existing one; the addition was removed. Afterwards the upload-size test was tightened from "404 or 413" to `413` and `dastkar.test_hostile_input` rerun, 7 of 7.
+
+**Seen failing before the fix.** The previous limiter admitted 8 of 8 simultaneous requests against a limit of 3; the raw token reached the database on every path; a surrogate field name or value, and NUL in `city`, `district` and the audit-log `search` and `object_type`, answered `500`; the database accepted a wrong delivered cash amount and a reworded failure; signing out kept the report retry data.
+
+**Migrations.** On a copy of the real database restored from a fresh verified backup (`dastkar-20261221-185102.dump`): `accounts` 0015, `dastkar` 0001 and `deliveries` 0002, 61 to 64. Differences across all tables: the new empty `dastkar_throttlebucket`, four `auth_permission` rows, one `django_content_type` row, three `django_migrations` rows, and the outstanding-token column (22 stored tokens, all blank afterwards, rows kept); every other table identical. On an empty disposable database all three reversed (no trigger, function or table left) and applied again; `makemigrations --check`: no changes. Reversing 0015 does not bring the token text back.
+
+**Behaviour changes to know.** IPv6 clients are now limited per /64 network, stricter than before. A JSON body over 128 KB and a multipart upload declared over 10 MB are `413`. Restarting a server no longer resets rate limits (`scripts/demo-env.sh reset-throttles <suffix>` does, on disposable databases). DRF 3.18 reads a JSON body through Django, so Django's cap is now the API's limit.
+
+**Not tested or not claimed.** Gunicorn (it does not run on Windows), a real proxy and TLS, the limited database roles with the new tables, the other end-to-end scripts and the emulator journeys (not rerun after this stage), a phone, anything on iOS, picture scaling on a device, a release build signed with a real key. The rate-limit table grows until `prune_throttles` runs, which nothing schedules yet. A server error message from PostgreSQL can quote row values into the log. The backend tests need `DJANGO_DEBUG=true` (otherwise the HTTPS redirect answers `301`). Every rate-limited request now writes a row; its cost was not measured, and the query-count tests set those statements aside (`dastkar.testing.unthrottled`). The NUL and surrogate catch reads psycopg's message text. Deferred to 13.6: the iOS Keychain after a reinstall, and the Kurdish and Arabic iOS photo-permission text.
+
+**Cleanup.** The disposable databases and their media folders, the throwaway keystore and the audit environment were removed. The development virtualenv keeps the upgraded packages. The verified backup is kept in `DastkarBackups`.
+
+**Follow-up checks before migration authorization (21 December 2026).** Throwaway scripts on disposable test databases; no code changed.
+
+- Tokens issued and stored by the committed code, then `accounts` 0015 applied: valid ones (from sign-in and from rotation) still refresh; signed-out, rotated-away and suspended-then-reactivated ones stay `401`; rows and revocations unchanged. No token string in 279 captured log records (with an audit line and a forced `500` traceback) or in 268 SQL statements. Gunicorn, proxy and PostgreSQL server logs were not tested.
+- Stored text written at sign-in was never usable (it lacks the `ver` claim); text written at rotation is, and blanking it does not revoke a copy already taken.
+- Real database, read-only: 22 rows with text, none unexpired (latest expiry 20 December 2026, 21:49 UTC). Until the migration, every session refresh on the committed code stores a new usable token, and the backup taken before migrating would capture it: either do not use the app until then, or rerun the count just before that backup.
+- The query filter in the tests (`dastkar.testing.unthrottled`), recorded over `messaging.test_api` and `notifications.tests` (112 tests OK): it dropped only throttle-table statements and savepoint control.
+- No backend or Flutter production source changed after the full suite or the Flutter run that covers it.
+
+## Stage 13.2: migrations applied to the real database (21 December 2026)
+
+Authorized by the owner: `accounts` 0015, `dastkar` 0001 and `deliveries` 0002, including the permanent removal of stored token text. No commit, push or session revocation.
+
+| Step | Result |
+|---|---|
+| Starting point | HEAD and remote `main` `a8f8482`; 72 changed files (50 modified, 22 new), matched by name; exactly three migrations pending, 61 applied |
+| Writers | none found: no Django process, listener on 8000 or 8001, database session or scheduled task |
+| Backup | `dastkar-20261221-220027.dump` in `DastkarBackups\premigration-20261221-220004`, readable only by the owner and the system; verified by the backup script; private pictures copied beside it. `backend/media` does not exist and no row refers to a public picture |
+| Restore check | restored into a disposable database: every table's content hash equal to the original (the token table compared without its token text). 28 `CHECK` and index definitions were re-spelled by the restore and are identical once the string casts are removed |
+| Rehearsal on that copy | 61 to 64; tokens blank; `integrity.sql` 53 of 53, its three write probes refused |
+| Applied | 61 to 64 migrations, none pending |
+| Compared before and after | nothing removed; existing rows unchanged apart from the stored token text, which was blanked (the token table is compared without that column); added: the throttle table (empty), three triggers and their functions, 4 permissions, 1 content type, 3 migration rows. The same list as the rehearsal |
+| Tokens | 22 rows kept, none with text. All had expired before the backup (latest 20 December 2026, 21:49 UTC), so the new backup holds expired text only |
+| Private pictures | unchanged (1 file) |
+| Checks | `check --database default` no issues; `makemigrations --check` no changes; `integrity.sql` reads 53 of 53 (probes not run on the real database) |
+
+Not done: no sign-in or other request was made against the real database, so the new backend has not been exercised on it. No regression suite was rerun. Both disposable databases were dropped.
+
+**Approval.** On 21 December 2026 the owner approved the Stage 13.2 migration checkpoint and authorized its commit and push. No test was rerun and no production code changed to close the stage; the limits recorded above stand.

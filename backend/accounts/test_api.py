@@ -1,7 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.core.cache import cache
+from dastkar.throttling import prune
 from django.db import IntegrityError
 from rest_framework.test import APITestCase
 from rest_framework.throttling import SimpleRateThrottle
@@ -30,7 +30,7 @@ PROFILE_KEYS = {
 
 class ApiTestCase(APITestCase):
     def setUp(self):
-        cache.clear()  # throttle counters live in the cache
+        prune(everything=True)  # throttle counters live in the cache
 
     def post(self, url, data, **extra):
         return self.client.post(url, data, format="json", **extra)
@@ -126,7 +126,7 @@ class RegistrationTests(ApiTestCase):
             ("password", "x1!" * 50),
         ]:
             with self.subTest(field=field, value=value):
-                cache.clear()
+                prune(everything=True)
                 response = self.post(REGISTER, self.registration(**{field: value}))
                 self.assertError(response, 400, "validation_error", [field])
         self.assertEqual(User.objects.count(), 0)
@@ -140,7 +140,7 @@ class RegistrationTests(ApiTestCase):
             "+9647501234567",
         ]:
             with self.subTest(password=password):
-                cache.clear()
+                prune(everything=True)
                 response = self.post(REGISTER, self.registration(password=password))
                 self.assertError(response, 400, "validation_error", ["password"])
         self.assertEqual(User.objects.count(), 0)
@@ -303,7 +303,7 @@ class LanguagePreferenceTests(ApiTestCase):
                 self.assertEqual(response.status_code, 200, response.content)
                 self.assertEqual(set(response.json()), PROFILE_KEYS)
                 self.assertEqual(response.json()["preferred_language"], code)
-                cache.clear()
+                prune(everything=True)
                 login = self.log_in().json()
                 self.assertEqual(login["user"]["preferred_language"], code)
 
@@ -432,7 +432,7 @@ class RateLimitTests(ApiTestCase):
     def test_register_refresh_and_logout_are_limited(self):
         for url, scope in [(REGISTER, "register"), (REFRESH, "token"), (LOGOUT, "token")]:
             with self.subTest(url=url), rates(**{scope: "1/min"}):
-                cache.clear()
+                prune(everything=True)
                 self.assertEqual(self.post(url, {}).status_code, 400)
                 self.assertThrottled(self.post(url, {}))
 

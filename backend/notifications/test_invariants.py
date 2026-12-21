@@ -10,7 +10,7 @@ import random
 from collections import Counter
 from datetime import timedelta
 
-from django.core.cache import cache
+from dastkar.throttling import prune
 from django.db.models import Max
 from django.http import Http404
 from django.utils import timezone
@@ -203,7 +203,7 @@ class RandomWalkTests(ApiCase):
         who = self.now(rng.choice(self.customers + self.owners))
         if not who.is_active:
             return
-        cache.clear()
+        prune(everything=True)
         messages = lambda: list(Notification.objects.filter(kind__in=MESSAGE_KINDS).order_by("pk").values_list("pk", "read_at"))  # noqa: E731
         before = messages()
         side = rng.choice((audience.CUSTOMER, audience.SHOP))  # messaging has no Driver side

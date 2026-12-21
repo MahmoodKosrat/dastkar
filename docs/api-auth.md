@@ -28,6 +28,7 @@ Base URL in development: `http://127.0.0.1:8000/api` (Android emulator: `http://
 - **An access token keeps working after logout until it expires (up to 15 minutes).** The app must discard both tokens on logout.
 - Deactivating, suspending or deleting an account ends every session for good: access and refresh tokens are refused at once, and reactivating the account does not bring them back. Both carry the account's authentication version (claim `ver`), which the database raises when the account stops being active. A token without it (issued before `accounts` 0013) is refused: `401 token_not_valid`, then sign in again.
 - Changing a password rejects access tokens issued before the change.
+- No refresh token is stored: the outstanding list keeps only its id and expiry, written empty by the application and blanked again by a trigger (`accounts` 0015). Revocation is by id.
 - **Do not go back to unversioned tokens.** `accounts` 0013 refuses to reverse once any version has been raised. That does not protect against earlier code running on the newer database, or a restored older backup: neither checks a version, so a session ended by deactivation or suspension could work again after reactivation until it expires (access 15 minutes; a refresh token that was never blacklisted, 7 days), and a restore also forgets later logouts and revocations. If either is unavoidable, change `DJANGO_SECRET_KEY` first, which signs everyone out.
 
 ## Profile object
@@ -193,7 +194,7 @@ Rely on `code`, `codes` and the field names; messages are English and may change
 | Login | 20 per hour | Email address |
 | Refresh and logout (shared) | 30 per minute | Client address |
 
-All attempts count, including successful ones. Change the values in `DEFAULT_THROTTLE_RATES` in `backend/dastkar/settings.py`.
+All attempts count, including successful ones. Change the values in `DEFAULT_THROTTLE_RATES` in `backend/dastkar/settings.py`. Counters are kept in PostgreSQL, so server processes share them and simultaneous requests take turns. The client address is the connecting peer, or what a listed trusted proxy says; IPv6 clients are counted per /64 network.
 
 Limitations:
 

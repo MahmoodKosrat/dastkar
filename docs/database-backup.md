@@ -21,6 +21,7 @@ The [script](../scripts/backup-db.ps1):
 It only reads the original database. Trust a file only after the line `Verified backup:`. Check that the counts look right: the script proves the file restores, but does not compare every row with the original.
 
 - A backup contains emails, phone numbers, password hashes and login records, and **is not encrypted**. Do not share it, upload it to GitHub, or put it in a synced folder.
+- A backup made before `accounts` 0015 (applied 21 December 2026) also holds refresh-token text. Treat those as sensitive: their contents have not been checked. Restoring one brings the text back until `migrate` runs.
 - Keep a second copy on an encrypted drive. Delete old copies you no longer need.
 - Keep a private copy of `backend\.env` in a password manager. A new `DJANGO_SECRET_KEY` logs everyone out.
 - The script saves the database named when the container was created. It does not save database roles or their passwords.
@@ -61,6 +62,18 @@ If `dastkar_restore` already exists, use another name; do not delete it without 
 To use the restored database, set `POSTGRES_DB=dastkar_restore` in `backend\.env` and restart Django. Sign in and check the accounts. The next `docker compose up` recreates the container because the setting changed; the data volume is kept.
 
 If the volume itself was lost, start the database first (`docker compose --env-file backend/.env up -d --wait`), then follow the steps above. The database user comes from `.env`. If you have set up the [limited roles](database-security.md), create those roles before restoring.
+
+## Recovering a server: required steps
+
+A backup is older than the failure. Restoring it undoes every suspension, deletion, role change, password change, sign-out and moderation made since, and revives sessions that had ended. So a restored server stays closed to users until:
+
+1. `DJANGO_SECRET_KEY` is replaced, so every token ever issued is refused.
+2. The database and both picture folders from the **same** backup are restored (take them with the application stopped, so they match).
+3. Every security action made after the backup is done again, from the record below. Push registrations and unsent pushes, once they exist, are deleted.
+4. `backend/e2e/integrity.sql` passes, and rows without files and files without rows are listed and understood.
+5. Only then are the scheduled expiry commands and the application started.
+
+**The independent record.** Each audited action writes one line to the `dastkar.security` log (`audit {...}`: entry id, time, action, actor, target, object and changed states; no name, address, telephone or written reason). The server must copy these lines somewhere that survives the loss of the server and its database, and keep them at least as long as the oldest backup (to be built with deployment). Not covered by the lines: a Super Admin password recovery changes the password, which must be set again; sign-outs are covered by step 1. Anything after the last copied line is unknown and must be checked by hand.
 
 ## What has been tested
 

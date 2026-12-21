@@ -155,6 +155,7 @@ SELECT check_name, found, expected, CASE WHEN found = expected THEN 'PASS' ELSE 
     WHERE r.created_at >= s.closed_at AND r.created_at < s.closed_at + interval '7 days'
   UNION ALL SELECT 'hidden reviews without the Super Admin, a reason or a raised version', count(*), 0 FROM reviews_review v
     LEFT JOIN accounts_user u ON u.id = v.hidden_by_id WHERE v.hidden_at IS NOT NULL AND (u.id IS NULL OR NOT u.is_superuser OR v.hidden_reason = '' OR v.version < 2)
+  UNION ALL SELECT 'stored refresh tokens', count(*), 0 FROM token_blacklist_outstandingtoken WHERE token <> ''
 ) checks;
 SELECT (SELECT count(*) FROM messaging_conversation) AS conversations, (SELECT count(*) FROM messaging_message) AS messages,
   (SELECT count(*) FROM artisans_notification) AS notices, (SELECT count(*) FROM orders_order) AS orders;

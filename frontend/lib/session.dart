@@ -92,6 +92,7 @@ class Session extends ChangeNotifier {
 
   Future<void> logout() async {
     await messaging.signOut(); // unanswered messages do not stay on the phone
+    if (user case final account?) await reports.signOut(account.id);
     await api.logout();
     _signedOut(null);
   }

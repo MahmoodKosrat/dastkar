@@ -1,0 +1,50 @@
+"""What a server without `DEBUG` must be given. `wsgi.py` refuses to start over any of these, and
+`manage.py check --deploy` lists them. Messages name the variable and never its value."""
+
+import ipaddress
+import os
+from pathlib import Path
+
+from django.conf import settings
+from django.core.checks import Error, register
+
+
+def production_errors():
+    if settings.DEBUG:
+        return []
+    errors = []
+    key = settings.SECRET_KEY
+    if len(key) < 50 or len(set(key)) < 5 or "change-me" in key or key.startswith("django-insecure"):
+        errors.append("DJANGO_SECRET_KEY must be a random value of at least 50 characters.")
+    if settings.DATABASES["default"]["PASSWORD"] in ("", "change-me"):
+        errors.append("POSTGRES_PASSWORD (or DJANGO_DB_PASSWORD) must be a real password.")
+    if not settings.ALLOWED_HOSTS or "*" in settings.ALLOWED_HOSTS:
+        errors.append("DJANGO_ALLOWED_HOSTS must name the server's hosts, without `*`.")
+    if not os.getenv("DJANGO_NUM_PROXIES"):
+        errors.append("DJANGO_NUM_PROXIES must be set: how many reverse proxies stand in front (0 for none).")
+    if settings.NUM_PROXIES < 0:
+        errors.append("DJANGO_NUM_PROXIES cannot be negative.")
+    elif settings.NUM_PROXIES and not _networks(settings.TRUSTED_PROXIES):
+        errors.append("DJANGO_TRUSTED_PROXIES must list the proxies' addresses or networks, never everyone.")
+    roots = []
+    for variable, path in (("DJANGO_MEDIA_ROOT", settings.MEDIA_ROOT), ("DJANGO_PRIVATE_MEDIA_ROOT", settings.PRIVATE_MEDIA_ROOT)):
+        if not os.getenv(variable) or not Path(path).is_absolute():
+            errors.append(f"{variable} must be set to an absolute folder outside the program.")
+        roots.append(Path(path).resolve())
+    public, private = roots
+    if public.is_relative_to(private) or private.is_relative_to(public):
+        errors.append("The private media folder must not be inside the public one, or the public one inside it.")
+    return errors
+
+
+def _networks(entries):
+    try:
+        networks = [ipaddress.ip_network(entry) for entry in entries]
+    except ValueError:
+        return False
+    return bool(networks) and all(network.prefixlen for network in networks)
+
+
+@register(deploy=True)
+def check_production(app_configs, **kwargs):
+    return [Error(message, id=f"dastkar.E{number:03d}") for number, message in enumerate(production_errors(), 1)]

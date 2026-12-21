@@ -8,13 +8,13 @@ from django.db.models import Prefetch
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound
-from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsCustomer
 from accounts.views import Pagination
 from artisans.shop import public_profiles
+from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import reject
 from orders import checkout
 from orders.administration import EXPIRE_AT_MOST
@@ -185,7 +185,7 @@ class AcceptView(Mine):
 
 class ImageUploadView(Mine):
     throttle_scope = "custom_images"  # per account
-    parser_classes = [MultiPartParser]
+    parser_classes = [BoundedMultiPartParser]
 
     def post(self, http, pk):
         upload = http.FILES.get("image")

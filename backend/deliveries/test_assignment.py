@@ -3,7 +3,7 @@
 from datetime import timedelta
 from unittest import mock
 
-from django.core.cache import cache
+from dastkar.throttling import prune
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -23,7 +23,7 @@ PHONE = "+9647509998877"
 class AssignCase(Base):
     def setUp(self):
         super().setUp()
-        cache.clear()  # throttle counters outlive a test
+        prune(everything=True)  # throttle counters outlive a test
         self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 40})
         self.assertEqual(self.call("put", POINT, self.artisan, PICKUP).status_code, 200)
         # A recipient whose name appears nowhere else, so a leak cannot hide behind the shop's name.

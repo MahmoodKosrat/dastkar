@@ -9,7 +9,8 @@ import json
 from pathlib import Path
 
 from django.conf import settings
-from django.core.cache import cache
+from dastkar.testing import unthrottled
+from dastkar.throttling import prune
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -67,7 +68,7 @@ def walk(value, path=""):
 class ApiCase(ServiceCase):
     def setUp(self):
         super().setUp()
-        cache.clear()  # throttle counters live in the cache
+        prune(everything=True)  # throttle counters live in the cache
 
     def api(self, method, url, user=None, data=None, idem=None, **extra):
         headers = {"HTTP_AUTHORIZATION": f"Bearer {AccessToken.for_user(user)}"} if user else {}
@@ -122,7 +123,7 @@ class ApiCase(ServiceCase):
         """The data-changing statements `work` made."""
         with CaptureQueriesContext(connection) as queries:
             work()
-        return [q["sql"][:60] for q in queries if q["sql"].split()[0].upper() in ("INSERT", "UPDATE", "DELETE")]
+        return [q["sql"][:60] for q in unthrottled(queries) if q["sql"].split()[0].upper() in ("INSERT", "UPDATE", "DELETE")]
 
     def markers(self, ref):
         c = Conversation.objects.get(ref=ref)
@@ -321,12 +322,12 @@ class CreateTests(ApiCase):
         forged = {"sender": self.owner.pk, "side": "shop", "seq": 9, "customer": self.owner.pk, "customer_id": 1, "read_seq": 5, "shop_read_seq": 1,
                   "created_at": "2020-01-01T00:00:00Z", "conversation": 1, "ref": "AAAA", "is_staff": True, "closed": False, "fingerprint": "x", "id": 1}  # fmt: skip
         for name, value in forged.items():
-            cache.clear()  # each try is a request, and creating is limited to 10 an hour
+            prune(everything=True)  # each try is a request, and creating is limited to 10 an hour
             r = self.post_start(**{name: value})
             self.assertEqual((r.status_code, self.field(r, name)), (400, "unknown"), name)
         ref = self.talk()
         for name, value in forged.items():
-            cache.clear()
+            prune(everything=True)
             r = self.post_send(ref, **{name: value})
             self.assertEqual((r.status_code, self.field(r, name)), (400, "unknown"), name)
         self.assertEqual(Message.objects.count(), 1)
@@ -400,7 +401,7 @@ class HostileNumberTests(ApiCase):
         custom_ref = self.ok(self.api("post", CONVERSATIONS, self.me, {"kind": "custom", "request": request.pk, "body": "Hi"}, key()), 201)["conversation"]["ref"]
         stranger = self.customer()
         for n in self.HUGE:
-            cache.clear()
+            prune(everything=True)
             for target in (ref, custom_ref):
                 self.refused(self.post_send(target, order=n))
                 self.refused(self.post_send(target, product=n))
@@ -758,7 +759,7 @@ class HistoryTests(ApiCase):
             self.ok(self.post_send(ref, product=self.product.pk), 201)
             with CaptureQueriesContext(connection) as queries:
                 self.page(ref, "?limit=50")
-            counts[total] = len(queries)
+            counts[total] = len(unthrottled(queries))
         self.assertEqual(counts[4], counts[44], counts)
         self.assertLessEqual(counts[4], 8)
 
@@ -841,7 +842,7 @@ class InboxTests(ApiCase):
             self.make_many(total - Conversation.objects.count())
             with CaptureQueriesContext(connection) as queries:
                 page = self.inbox("?audience=shop&limit=50", self.owner)
-            counts[total] = len(queries)
+            counts[total] = len(unthrottled(queries))
             self.assertEqual(len(page["results"]), total)
         self.assertEqual(counts[2], counts[12], counts)
         self.assertLessEqual(counts[2], 8)
@@ -1061,7 +1062,7 @@ class ThrottleTests(ApiCase):
         ref = self.talk()
         k = key()
         self.ok(self.post_send(ref, idem=k), 201)
-        cache.clear()
+        prune(everything=True)
         urls = [("get", API + "summary/", None), ("get", CONVERSATIONS, None), ("get", f"{CONVERSATIONS}{ref}/messages/?after=0", None),
                 ("get", f"{API}submissions/{k}/", None), ("post", f"{CONVERSATIONS}{ref}/read/", {"through": 1}), ("post", f"{CONVERSATIONS}{ref}/reopen/", {})]  # fmt: skip
         for n in range(120):

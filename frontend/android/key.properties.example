@@ -1,0 +1,6 @@
+# Copy to key.properties (git-ignored) with the real values; keep the keystore outside the project and back it up.
+# Without it `flutter build apk --release` stops.
+storeFile=C:/path/outside/the/project/dastkar-release.jks
+storePassword=
+keyAlias=
+keyPassword=

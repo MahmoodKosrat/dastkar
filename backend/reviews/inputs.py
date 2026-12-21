@@ -10,12 +10,11 @@ never reads more than that from the stream, whatever the header says. A request 
 read by Django's WSGI input as empty (the server decodes a chunked body before Django sees it, or does not), so
 it is answered as a missing field. A deployment's own limits (headers, timeouts) are the web server's."""
 
-import json
 import re
 
-from rest_framework.exceptions import APIException, ErrorDetail, ParseError, ValidationError
-from rest_framework.parsers import JSONParser
+from rest_framework.exceptions import ErrorDetail, ValidationError
 
+from dastkar import parsers
 from dastkar.params import MAX_ID
 
 from . import text
@@ -26,42 +25,12 @@ IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}\Z")
 MAX_VERSION = 2**31 - 1
 
 
-class RequestTooLarge(APIException):
-    status_code = 413
-    default_detail = "The request is too large."
-    default_code = "request_too_large"
-
-
 def fail(field, code, message="Invalid."):
     return ValidationError({field: [ErrorDetail(message, code=code)]})
 
 
-class BoundedJSONParser(JSONParser):
-    """JSON with a hard limit on what is read, and no NaN or Infinity."""
-
-    def parse(self, stream, media_type=None, parser_context=None):
-        request = (parser_context or {}).get("request")
-        declared = request.META.get("CONTENT_LENGTH") if request is not None else None
-        if declared not in (None, ""):
-            try:
-                length = int(declared)
-            except ValueError:
-                raise ParseError("The request is not valid.") from None
-            if length < 0:
-                raise ParseError("The request is not valid.")
-            if length > MAX_BODY_BYTES:
-                raise RequestTooLarge()
-        raw = stream.read(MAX_BODY_BYTES + 1)
-        if len(raw) > MAX_BODY_BYTES:
-            raise RequestTooLarge()
-        try:
-            return json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
-        except (ValueError, RecursionError):  # includes invalid UTF-8
-            raise ParseError("The request is not valid JSON.") from None
-
-
-def _no_constant(name):
-    raise ValueError(name)
+class BoundedJSONParser(parsers.BoundedJSONParser):
+    max_bytes = MAX_BODY_BYTES
 
 
 def take(data, allowed, required=()):

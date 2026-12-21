@@ -2,7 +2,7 @@
 a `400`, never a server error, and ordinary values filter as before. The messaging ones are in
 `messaging/test_api.py`."""
 
-from django.core.cache import cache
+from dastkar.throttling import prune
 from rest_framework.test import APIClient
 from accounts.tokens import AccessToken
 
@@ -28,7 +28,7 @@ ADMIN = {
 
 class OversizedNumberTests(TestCase):
     def setUp(self):
-        cache.clear()
+        prune(everything=True)
         self.boss = account("super_admin")
         self.category = Category.objects.create(slug="c", name_en="C", name_ckb="c", name_ar="c", is_active=True)
         self.definition = AttributeDefinition.objects.create(

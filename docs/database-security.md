@@ -25,6 +25,8 @@ Docker Compose and the backup script need `POSTGRES_USER` to stay `dastkar`, so 
 
 Add `DJANGO_DB_USER=dastkar_app` and `DJANGO_DB_PASSWORD=` with a new random password to `backend\.env`, and both names without real values to `.env.example`. Do this after step 2.
 
+The settings now read `DJANGO_DB_USER` and `DJANGO_DB_PASSWORD` (Stage 13.2), so the code change above is done; only the two lines in `.env` remain. Migrations added since the roles were tested (`dastkar` 0001, `accounts` 0015, `deliveries` 0002) are **not** yet tested with them; that is Stage 13.3.
+
 ### 2. Create the roles
 
 [Back up](database-backup.md) first and stop Django. Open a database session:
