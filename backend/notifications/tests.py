@@ -129,7 +129,8 @@ class ClassificationTests(CentreCase):
         root = Path(settings.BASE_DIR)
         for path in root.rglob("*.py"):
             name = path.relative_to(root).as_posix()
-            if not name.startswith((".venv", "notifications/")):
+            # push (Stage 13.1) is the one other app that may: it sends only what `audience.visible` shows.
+            if not name.startswith((".venv", "notifications/", "push/")):
                 self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?m)^\s*(from notifications|import notifications)", name)
 
     def test_an_unknown_kind_falls_to_the_shop_side_as_in_the_legacy_default_scope(self):

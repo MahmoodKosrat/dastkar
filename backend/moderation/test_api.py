@@ -17,6 +17,7 @@ from artisans import products as product_services
 from artisans.models import BusinessProfile
 from messaging.helpers import key
 from reviews.models import Review
+from reviews.views import MESSAGES
 
 from .helpers import Moderated
 from .models import DAILY_LIMIT, Report
@@ -319,8 +320,10 @@ class AuthorsView(Api):
         self.assertEqual((shown["state"], shown["actions"]), ("withdrawn", []))  # no "republish" offered
         refused = self.call("post", f"/api/reviews/{self.review.ref}/republish/", self.author, {"expected_version": 2})
         self.assertEqual(self.code(refused, 409), "review_under_report")
-        self.assertEqual(refused.json()["error"]["review"]["state"], "withdrawn")
-        self.assertNotIn(str(self.me.pk), refused.content.decode())  # nothing about who reported
+        # Exactly the author's own view of their review: nothing about who reported.
+        self.assertEqual(refused.json(), {"error": {
+            "code": "review_under_report", "message": MESSAGES["review_under_report"], "review": shown,
+        }})  # fmt: skip
         self.dismiss(report)
         self.assertEqual(self.mine()["actions"], ["republish"])
         self.assertEqual(self.call("post", f"/api/reviews/{self.review.ref}/republish/", self.author, {"expected_version": 2}).status_code, 200)

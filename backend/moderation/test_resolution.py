@@ -105,7 +105,8 @@ class Closing(Moderated, TestCase):
         # the reporter's notice names nobody and says nothing; the author's names no reporter
         for notice in Notification.objects.filter(kind__in=(REVIEW_HIDDEN, REPORT_CLOSED)):
             self.assertEqual(notice.message, "")
-        self.assertNotIn(str(self.me.pk), str(hide.changes))
+        # Exactly these: the entry says nothing of the report or who filed it.
+        self.assertEqual(hide.changes, {"status": ["published", "hidden"], "reason": "Abusive language", "version": [1, 2]})
 
     def test_a_stale_inline_hide_changes_nothing(self):
         report = self.filed(self.me, "review")

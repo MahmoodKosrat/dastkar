@@ -1,6 +1,6 @@
 """What each database role of deploy/roles.sql can and cannot do, against the rehearsal's disposable database. Run inside the
 rehearsal's `cli` container (deploy/rehearse.sh test), which holds the server's own password; the other two come in as
-OWNER_PW and BACKUP_PW. Every attempt that could change something runs in a transaction that is always rolled back."""
+OWNER_PW, BACKUP_PW and PUSH_PW. Every attempt that could change something runs in a transaction that is always rolled back."""
 
 import os
 import sys
@@ -9,7 +9,7 @@ import psycopg
 
 HOST, DB = os.environ["POSTGRES_HOST"], os.environ["POSTGRES_DB"]
 assert DB.startswith("dastkar_demo_"), "REFUSED: not a disposable database"
-PASSWORDS = {"dastkar_app": os.environ["DJANGO_DB_PASSWORD"], "dastkar_owner": os.environ["OWNER_PW"], "dastkar_backup": os.environ["BACKUP_PW"]}
+PASSWORDS = {"dastkar_app": os.environ["DJANGO_DB_PASSWORD"], "dastkar_owner": os.environ["OWNER_PW"], "dastkar_backup": os.environ["BACKUP_PW"], "dastkar_push": os.environ["PUSH_PW"]}
 results = []
 
 
@@ -183,6 +183,26 @@ with connect(app) as conn:
                  "select id, id, '', null, 'account_updated', '{}', now() from accounts_user where is_superuser")  # the app may add to it
     check("the server may add an audit entry", True)
     conn.rollback()
+
+print("-- the push worker's role: reads what a push is decided from, writes the push tables only")
+push = "dastkar_push"
+check("push role flags", scalar(push, "select rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls from pg_roles where rolname = current_user"), False)
+for name, sql in [
+    ("read a password", "SELECT password FROM accounts_user"), ("read an email address", "SELECT email FROM accounts_user"),
+    ("read a telephone number", "SELECT phone_number FROM accounts_user"), ("read a name", "SELECT full_name FROM accounts_user"),
+    ("read the audit history", "SELECT 1 FROM accounts_auditlog"), ("read messages", "SELECT 1 FROM messaging_message"),
+    ("read a conversation's last message", "SELECT last_preview FROM messaging_conversation"),
+    ("read a shop's telephone number", "SELECT public_phone FROM artisans_businessprofile"),
+    ("read a notice's words", "SELECT message FROM artisans_notification"),
+    ("change an account", "UPDATE accounts_user SET is_active = is_active"), ("remove a notice", "DELETE FROM artisans_notification"),
+    ("change an order", "UPDATE orders_order SET status = status"), ("create a table", "CREATE TABLE public.rehearsal_p (x int)"),
+]:
+    check(f"push: {name}", attempt(push, sql), "42501")
+for name, sql in [
+    ("the account columns a push is decided from", "SELECT id, is_active, is_staff, is_superuser, is_artisan, is_driver, auth_version, preferred_language FROM accounts_user"),
+    ("claim and record its own work", "SELECT id FROM push_delivery FOR UPDATE SKIP LOCKED; DELETE FROM push_outbox"),
+]:
+    check(f"push: {name}", attempt(push, sql), None)
 
 print(f"\n{sum(results)} passed, {len(results) - sum(results)} failed")
 sys.exit(0 if all(results) else 1)

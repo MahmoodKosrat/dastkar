@@ -27,6 +27,7 @@ urlpatterns = [
     path("api/custom/", include("customorders.urls")),
     path("api/messages/", include("messaging.urls")),
     path("api/notifications/", include("notifications.urls")),
+    path("api/push/", include("push.urls")),
     re_path(r"^api/", errors.not_found),
 ]
 if settings.DEBUG:  # production: the web server serves MEDIA_URL

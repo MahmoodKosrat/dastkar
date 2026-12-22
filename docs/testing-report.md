@@ -1867,3 +1867,64 @@ On the disposable rehearsal only; no server, account, real database, picture or 
 Found and fixed: the containers' group was 999, not 10001, so a separate account on a Linux server could not have read any set (the Windows folders of the rehearsal hid this); the sets were readable by their owner only; `GUNICORN_WORKERS`, `KEEP_DAILY` and `KEEP_WEEKLY` never reached the containers; a quiet flag hid why a connection was refused. A review before the report found two more that the rehearsal could not show: after a recovery every pull would have raised alarms (the prepared copy left on the server, now removed; the new server's record, now a documented step), and on Linux the job account cannot run the commands that rewrite the environment file (`sed -i` in a root-owned folder fails, confirmed in a container; they are run with `sudo`). The drill had also run out of test accounts and now registers its own.
 
 **Not tested:** a real server, Ubuntu's own SSH server (the test used Debian's), the Windows scheduled task, typing a passphrase at a terminal, `sudo` on a real server, the README's owner setup commands as written, real data sizes, the timers under systemd, Let's Encrypt. The Django and Flutter suites were not run (no application code changed). A signature does not protect against a source server already compromised.
+
+## Stage 13.1: push backend (22 December 2026)
+
+Against a stand-in for Firebase (`push/stub.py`) and disposable databases only: nothing was sent to Google, no Firebase project exists, and the real database was not touched.
+
+| What | Result |
+|---|---|
+| `push` tests | **40 of 40**: queueing, registration, the worker and its error table, races on real connections, cleanup, server checks. With the trigger's fault handler removed, the "order still commits" test fails |
+| `accounts`, `dastkar`, `notifications`, `messaging`, `orders` | 640 run, 1 failure: the guard that nothing imports `notifications`. It now names `push`, the approved exception; `notifications.tests` passed with it |
+| `artisans`, `customorders`, `deliveries`, `moderation` | 611 run, 1 failure, not from this stage: a `moderation` notice test looks for internal ids as text, so a random reference or a timestamp can contain them. Run alone, that module fails the same way on the last commit, without push. Left unchanged then; fixed in the closure checks below |
+| Migration on a restored copy of a real backup | applied, reversed, reapplied. It adds 4 tables, one trigger and its function, 1 migration record, and Django's 4 content types and 16 permissions; accounts and notices unchanged. Reversing keeps the content types and permissions. (Corrected: this row first said only the migration record changed among existing tables) |
+| `rehearse.sh roles` | **78 of 78**, 16 of them for `dastkar_push` |
+| `rehearse.sh push` (HTTPS, Gunicorn, the worker as `dastkar_push`) | **16 of 16**; worker about 66 MiB; no installation ID in its log |
+| `drill.sh` | **74 checks ok**: no registration or unsent push survives the new signing key |
+| Key rotation with the stack running, then push switched off | site and worker stopped and registrations gone; the worker removed |
+
+Found by tests and review, and fixed: the trigger judged a registration by the transaction's start time; the worker's role could read message previews, a shop's telephone and notice texts; an answer about one registration (Apple's key missing, a bare `403` or `404`) paused all sending; a phone that was registering again could be deleted; two accounts registering one phone at once could leave it with the older sign-in; switching push off left the worker running.
+
+The 640-test run came before the last fixes, which changed only `push`, the role grants and the deployment scripts.
+
+**Not tested:** a real Firebase project or phone, so no delivery, background display or permission prompt; the accepted installation ID format is an assumption; a recovery with push switched on (since rehearsed, below); a real server; the Flutter, `catalog`, `marketplace` and `reviews` suites; the other end-to-end scripts; the off-site test.
+
+### Stage 13.1A closure checks (22 December 2026)
+
+Asked for by the owner before the migration decision. Stand-in Firebase and disposable databases only.
+
+| What | Result |
+|---|---|
+| `push`, `notifications` and seven `accounts` modules | 179 run, all passed; the `accounts` modules again with push switched on, 94 run, all passed |
+| `moderation` notice, API and resolution tests | 63 of 63. Four checks that searched a response for internal ids as text now compare the exact response or audit entry; each fails when a leak is planted |
+| New: two phones on one account; the Customer's side of one push per unread conversation | passed; the two-phone test fails if sign-out or refresh stops being limited to its session |
+| `rehearse.sh push` | **26 of 26**: now includes a real conversation both ways, so the worker judged message notices with only its own database rights; about 65 MiB; no installation ID in its log |
+| `rehearse.sh push drill` (new: the recovery drill with push on) | **89 checks ok**, 53 integrity checks: the worker stays stopped from the restore until the recovery is finished; the restored set holds a phone and an unsent push, both gone after `rotate-key`; nothing old is sent; a new sign-in registers and receives |
+| `drill.sh` with push off | **74 checks ok**, 53 integrity checks |
+| `rehearse.sh roles` | **78 of 78** |
+
+**Found in the drill itself.** Its damaged private archive was made by cutting it in half. With only a few pictures that removes nothing but padding, so the restore rightly accepted it and the drill stopped. It now cuts inside a picture. Also observed: `tar` accepts an archive cut between or inside its entry headers, so the check made before anything is written cannot notice every cut of a picture archive; the picture checksums compared after the restore are what would catch a lost file (read in `tools/restore-set.sh`, not exercised).
+
+The closure checks did not use a real Firebase project or phone, or start the real database. Not run: the Flutter, `catalog`, `marketplace` and `reviews` suites, and the off-site test (its scripts are unchanged).
+
+## Stage 13.1A: migration applied to the real database (22 December 2026)
+
+Authorized by the owner, who approved Stage 13.1A: `push` 0001 only. No commit, push, Firebase registration or Flutter work.
+
+| Step | Result |
+|---|---|
+| Starting point | HEAD and remote `main` `1f8b507`; 27 changed and 19 new files, matched by name; 64 migrations applied, exactly one pending |
+| Writers | none: no Django process, listener on 8000 or 8001 or scheduled task; the database container was stopped and, once started, had no other session |
+| Backup | `dastkar-20261222-200352.dump` in `DastkarBackups\premigration-20261222-200338`, readable only by the owner and the system; verified by the backup script; private pictures (1 file) copied beside it. `backend/media` does not exist |
+| Restore check | restored into a throwaway database held in memory: all 1527 baseline entries present and every table's content hash equal; 28 `CHECK` and index definitions re-spelled, identical once string casts are removed |
+| Rehearsal on that copy | 64 to 65; nothing removed; `integrity.sql` 53 of 53 |
+| Applied | 64 to 65, none pending; the same 91 changed or added entries as the rehearsal |
+| Before and after | nothing removed; every existing table's content unchanged, accounts, token records, notices and business data included. Changed: the ID counters of permissions, content types and migrations. Added: four empty `push_` tables with their columns, constraints, indexes and three unused ID counters; the `push_enqueue` function and trigger (enabled, `AFTER INSERT FOR EACH ROW` on `artisans_notification`); 16 permissions; 4 content types; 1 migration row. Private pictures identical |
+| Push | provider `off`, no push setting in `backend/.env`; every push table empty and its ID counter never used, so nothing was queued |
+| Checks | `check --database default` no issues; `makemigrations --check` no changes; `check_media` 1 named, 0 missing; integrity reads 53 of 53 (write probes not run on the real database) |
+
+Not done: no sign-in or other request was made against the real database, so the new code has not been exercised on it. No test suite was rerun and no test data was created. The throwaway database was removed and the database container stopped again.
+
+**Open for Stage 13.5, before live deployment:** the check made before a restore writes anything accepts some picture archives that were cut short **before** they were encrypted (damage to a finished set is still refused by its checksums and encryption; `tar` does not notice a cut between or inside entry headers). The checksum comparison after the restore should catch a lost file; that was read in `deploy/tools/restore-set.sh`, not exercised.
+
+**Approval.** On 22 December 2026 the owner approved the Stage 13.1A migration checkpoint, marking the stage complete, and authorized its commit and push. No test or migration was run to close it. The limits above stand: no real Firebase project or phone; offline sign-out; cleanup scheduled only by the server stack, which is deployed nowhere; and the open backup-archive validation item.

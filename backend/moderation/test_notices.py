@@ -43,25 +43,43 @@ class Notices(Moderated, APITestCase):
     def legacy(self, user, scope=""):
         return self.api("get", f"{LEGACY}?scope={scope}", user).json()
 
+    def item(self, user, kind, target):
+        """Everything the centre may show of the reader's one notice of `kind`: another key or another value fails."""
+        notice = Notification.objects.get(user=user, kind=kind)
+        moment = notice.created_at.isoformat().replace("+00:00", "Z")
+        return {
+            "id": notice.pk, "kind": kind, "audience": "customer", "created_at": moment, "activity_at": moment,
+            "read": False, "can_mark_read": True, "target": target, "number": None,
+        }  # fmt: skip
+
     def test_the_author_is_told_of_a_hide_and_a_restoration_with_a_reference_to_their_own_review(self):
         reviewmod.hide(self.boss_user, self.review.pk, 1, "Abusive language")
         self.assertEqual(self.kinds(self.author), [("review_hidden", {"type": "review", "ref": self.review.ref})])
         reviewmod.restore(self.boss_user, self.review.pk, 2)
         found = self.kinds(self.author)
         self.assertEqual([k for k, _ in found], ["review_restored", "review_hidden"])
-        row = self.api("get", f"{CENTRE}?audience=customer", self.author).json()["results"][0]
-        self.assertEqual((row["number"], row["can_mark_read"], row["audience"]), (None, True, "customer"))
-        text = json.dumps(row)
-        for private in ("Abusive", str(self.review.pk), str(self.boss_user.pk), self.me.full_name):
+        page = self.api("get", f"{CENTRE}?audience=customer", self.author).json()
+        self.assertEqual(set(page), {"results", "next"})
+        target = {"type": "review", "ref": self.review.ref}
+        # Exact items: no id of the review, the moderator or a reporter can be in them under any name.
+        self.assertEqual(
+            page["results"][:2], [self.item(self.author, kind, target) for kind in ("review_restored", "review_hidden")]
+        )
+        text = json.dumps(page)
+        for private in ("Abusive", self.me.full_name):
             self.assertNotIn(private, text)
-        self.assertEqual(set(row), {"id", "kind", "audience", "created_at", "activity_at", "read", "can_mark_read", "target", "number"})
 
     def test_the_reporter_is_told_a_report_closed_without_the_outcome_or_the_note(self):
         report = self.filed(self.me, "product")
+        before = self.api("get", f"{CENTRE}?audience=customer", self.me).json()["results"]
         self.dismiss(report, note="Private reasoning that must stay private")
         self.assertEqual(self.kinds(self.me), [("report_closed", {"type": "report", "ref": report.ref})])
-        text = self.api("get", f"{CENTRE}?audience=customer", self.me).content.decode()
-        for private in ("Private reasoning", "dismissed", "action_taken", str(report.pk), "evidence"):
+        response = self.api("get", f"{CENTRE}?audience=customer", self.me)
+        # The whole page: closing adds exactly this item and changes nothing else.
+        closed = self.item(self.me, "report_closed", {"type": "report", "ref": report.ref})
+        self.assertEqual(response.json(), {"results": [closed, *before], "next": None})
+        text = response.content.decode()
+        for private in ("Private reasoning", "dismissed", "action_taken", "evidence"):
             self.assertNotIn(private, text)
 
     def test_a_withdrawal_by_the_reporter_sends_no_closure_notice(self):

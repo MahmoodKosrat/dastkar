@@ -3,6 +3,8 @@
 # lost" disaster, a restore on an empty machine, the ending of every old session, and doing again what was done after the
 # backup. A set is restored only with the owner's signature and with a key made for that one restore (Stage 13.5); the
 # transfer itself is offsite-test.sh. Prints what happened; any step that does not turn out as it should stops the drill.
+# Run through `rehearse.sh push drill` it also follows push through the recovery: the worker must stay stopped, what
+# the set holds unsent must never be sent, and every phone must register again.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,6 +30,14 @@ login() { curl_ -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$1\
 set_env() { sed -i "/^$1=/d" "$ENV_FILE"; echo "$1=\"$2\"" >> "$ENV_FILE"; load; }
 fetch_ca() { compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$DIR/ca/root.crt" > /dev/null 2>&1; }
 wait_health() { for _ in $(seq 1 40); do [ "$(code "$BASE/api/health/" 2>/dev/null || true)" = 200 ] && return 0; sleep 1; done; return 1; }
+PUSH=0; [ "${DJANGO_PUSH_PROVIDER:-off}" = fcm ] && PUSH=1
+SECRET=drill-installation-secret-drill-installation
+register_phone() { code -X POST -H "Authorization: Bearer $1" -H 'Content-Type: application/json' -d "{\"installation_id\":\"$2\",\"secret\":\"$SECRET\",\"platform\":\"android\"}" "$BASE/api/push/devices/"; }
+notice() { compose run --rm -T cli python manage.py shell -c "from artisans.models import Notification as N; N.objects.create(user_id=$1, kind='order_confirmed', message='DK-DRILL')" > /dev/null 2>&1; }
+pushes() { docker exec rh-fcm python -c 'import json, sys, urllib.request; print(sum(m["fid"] == sys.argv[1] for m in json.load(urllib.request.urlopen("http://127.0.0.1:9099"))))' "$1" | tr -d '\r'; }
+arrives() { for _ in $(seq 1 30); do [ "$(pushes "$1")" != 0 ] && break; sleep 1; done; pushes "$1"; }
+worker() { [ -n "$(compose --profile push ps --status running --quiet push)" ] && echo running || echo stopped; }
+worker_stays_down() { [ $PUSH = 0 ] || need "the push worker is not running $1" "$(worker)" stopped; }
 
 dk manage prune_throttles --all | tail -1
 set_env RECOVERY_ALLOW_FROM ""   # from an earlier run
@@ -49,6 +59,21 @@ new_account() {  # prints "id email"; the drill makes its own, since each run su
 read -r WID WE <<<"$(new_account w)"; read -r XID XE <<<"$(new_account x)"; read -r YID YE <<<"$(new_account y)"
 echo "   three ordinary accounts: W stays as it is (id $WID), X will be suspended ($XID), Y will be deleted ($YID)"
 read -r WA WR <<<"$(login "$WE")"; read -r XA XR <<<"$(login "$XE")"
+FID="drill-installation-phone-$WID"
+if [ $PUSH = 1 ]; then need "W's phone registers for push" "$(register_phone "$WA" "$FID")" 200
+else sql "insert into push_device (user_id, installation_id, secret_hash, platform, session, auth_version, ref, expires_at, updated_at)
+     values ($WID, '$FID', repeat('0', 64), 'android', 'drill', 1, 'drill-$WID', now() + interval '7 days', now())" > /dev/null; fi
+need "a phone is registered for push before the backup" "$(sql "select count(*) from push_device where installation_id = '$FID'")" 1
+if [ $PUSH = 1 ]; then
+  notice "$WID"
+  need "the worker sends W a push" "$(arrives "$FID")" 1
+  compose stop web > /dev/null 2>&1
+  need "a restore is refused while only the worker is running" "$(dk restore nothing 2>&1 | grep -c 'stop the application first')" 1
+  compose up -d --wait web > /dev/null 2>&1; wait_health
+  compose --profile push stop push > /dev/null 2>&1; notice "$WID"
+  sql "update push_outbox set expires_at = now() + interval '1 day' where expanded_at is null" > /dev/null  # so only the recovery can stop it
+  need "and another push waits, unsent, when the backup is made" "$(sql "select count(*) from push_outbox where expanded_at is null")" 1
+fi
 need "W's access token works" "$(code -H "Authorization: Bearer $WA" "$BASE/api/auth/me/")" 200
 need "X's access token works" "$(code -H "Authorization: Bearer $XA" "$BASE/api/auth/me/")" 200
 ACCOUNTS=$(sql "select count(*) from accounts_user"); AUDIT=$(sql "select count(*) from accounts_auditlog")
@@ -132,6 +157,7 @@ cp "$DIR/pulled/security.log" "$O/record/security.log"; owner sign > /dev/null; 
 echo "   the pulled record holds $(grep -c ' audit {' "$DIR/pulled/security.log") audit lines; none names a person: $(grep -c -E 'example\.test|@' "$DIR/pulled/security.log") with an address"
 
 phase "6  the server is lost: containers, database, pictures, certificate authority and the log are gone"
+[ $PUSH = 0 ] || docker rm -f rh-fcm > /dev/null  # it holds the project's network and volumes
 dk down > /dev/null 2>&1
 for v in pgdata media private caddy_data caddy_config; do docker volume rm "${COMPOSE_PROJECT_NAME}_$v" > /dev/null; done
 rm -f "$DIR/seclog/security.log"
@@ -149,7 +175,8 @@ unreadable() { # what, shell that remakes one part of the copy in /t; its checks
 }
 unreadable "a database dump cut short before it was encrypted" 'age -d -i /id/identity.txt db.dump.age > /tmp/p; truncate -s -1000 /tmp/p; age -R /pub/recipients.txt -o db.dump.age /tmp/p'
 unreadable "a picture archive the key cannot open" 'age-keygen -o /tmp/k 2>/dev/null; echo x | age -r "$(age-keygen -y /tmp/k)" -o media.tar.age'
-unreadable "a private archive cut short before it was encrypted" 'age -d -i /id/identity.txt private.tar.age > /tmp/p; truncate -s $(( $(stat -c %s /tmp/p) / 2 )) /tmp/p; age -R /pub/recipients.txt -o private.tar.age /tmp/p'
+# Cut inside the last picture's data: a fixed share of the file can remove only tar's padding when there are few pictures.
+unreadable "a private archive cut short before it was encrypted" 'age -d -i /id/identity.txt private.tar.age > /tmp/p; python -c "import sys, tarfile; p = sys.argv[1]; m = [m for m in tarfile.open(p) if m.isfile() and m.size][-1]; open(p, sys.argv[2]).truncate(m.offset_data + m.size // 2)" /tmp/p r+b; age -R /pub/recipients.txt -o private.tar.age /tmp/p'
 load; need "a refused restore leaves the application closed" "$RECOVERY_PENDING" "restore rotate-key reconcile"
 
 phase "7b  a forged set, made as anyone holding the public key could, cannot gain the superuser's rights"
@@ -218,6 +245,7 @@ mkdir -p "$NEW_SERVER/backups" "$NEW_SERVER/restore-key" "$NEW_SERVER/signers"; 
 set_env BACKUP_DIR "$NEW_SERVER/backups"; set_env IDENTITY_DIR "$NEW_SERVER/restore-key"; set_env SIGNERS_DIR "$NEW_SERVER/signers"
 ONE=$(dk restore-key 2>/dev/null | tr -d '\r' | tail -1)
 owner prepare-restore "$SET" "$ONE" "$NEW_SERVER/backups" | tail -1
+[ $PUSH = 0 ] || "$here/rehearse.sh" push-stub  # listening before the restore: a push sent too early would be seen
 need "the owner's decryption key is not on the new machine" "$(grep -r -l -a -F "$(grep -a AGE-SECRET-KEY "$DIR/identity/identity.txt")" "$NEW_SERVER" 2>/dev/null | wc -l | tr -d ' ')" 0
 dk restore "$SET" 2>&1 | grep -E "ok |WRONG|VERIFIED|NOT VERIFIED|refused|REFUSED|already|removed|Still to do"
 load
@@ -226,17 +254,24 @@ need "and so is the copy prepared for it, so the next pull does not clash with i
 set_env BACKUP_DIR "$DIR/backups"; set_env IDENTITY_DIR "$DIR/identity"; set_env SIGNERS_DIR "$DIR/signers"
 rm -rf -- "${NEW_SERVER:?}"
 need "the recovery is recorded as unfinished" "$RECOVERY_PENDING" "rotate-key reconcile"
+if [ $PUSH = 1 ]; then
+  need "the restored database holds W's phone and the unsent push" "$(sql "select (select count(*) from push_device where installation_id = '$FID') || ' ' || (select count(*) from push_outbox where expanded_at is null and expires_at > now())")" "1 1"
+fi
+worker_stays_down "after the restore"
 
 phase "8  the application stays closed until the key is replaced and the record is done"
 need "the application cannot be started with the old key (reopen)" "$(dk reopen 2>&1 | grep -c 'REFUSED: a recovery is not finished')" 1
 need "nor by up" "$(dk up 2>&1 | grep -c 'REFUSED: a recovery is not finished')" 1
 need "nothing answers on the port" "$(code "$BASE/api/health/" 2>/dev/null || true)" 000
+worker_stays_down "after a refused reopen and up"
 OLDKEY_CHECK="from rest_framework.test import APIClient; import os; print(APIClient().get('/api/auth/me/', HTTP_AUTHORIZATION='Bearer ' + os.environ['TOKEN'], HTTP_HOST='localhost', secure=True).status_code)"
 echo "   (the old key is still in force; one request is made inside a container, with nothing listening)"
 echo "   X was suspended after the backup; its old token works again: HTTP $(compose run --rm -T -e TOKEN="$XA" cli python manage.py shell -c "$OLDKEY_CHECK" 2>/dev/null | tail -1)"
 dk rotate-key
 load
 need "the key is recorded as replaced" "$RECOVERY_PENDING" "reconcile"
+need "no push registration or unsent push survives the new key" "$(sql "select (select count(*) from push_device) + (select count(*) from push_outbox) + (select count(*) from push_delivery)")" 0
+worker_stays_down "after rotate-key"
 need "the same token is now refused" "$(compose run --rm -T -e TOKEN="$XA" cli python manage.py shell -c "$OLDKEY_CHECK" 2>/dev/null | tail -1)" 401
 set_env ALLOW_FROM "0.0.0.0/0 ::/0"   # as if someone edited the setting to open the site
 dk reopen > /dev/null 2>&1; fetch_ca; wait_health || true
@@ -245,6 +280,8 @@ echo "   $(curl_ -i "$BASE/api/health/" | grep -i -E 'retry-after|"code"' | tr -
 set_env RECOVERY_ALLOW_FROM "$NET_SUBNET"
 dk reopen > /dev/null 2>&1; sleep 2
 need "this computer, named for the recovery, is let in" "$(code "$BASE/api/health/")" 200
+worker_stays_down "while the record is still to be done again"
+[ $PUSH = 0 ] || need "an access token from before the recovery cannot register a phone" "$(register_phone "$WA" "$FID")" 401
 need "W's old access token is refused" "$(code -H "Authorization: Bearer $WA" "$BASE/api/auth/me/")" 401
 need "X's old access token is refused" "$(code -H "Authorization: Bearer $XA" "$BASE/api/auth/me/")" 401
 need "W's old refresh token is refused" "$(code -X POST -H 'Content-Type: application/json' -d "{\"refresh\":\"$WR\"}" "$BASE/api/auth/refresh/")" 401
@@ -272,6 +309,16 @@ dk finish-recovery --security-actions-redone > /dev/null 2>&1; load
 need "the recovery is no longer pending" "${RECOVERY_PENDING:-}" ""
 wait_health
 need "open to everyone" "$(code "$BASE/api/health/")" 200
+if [ $PUSH = 1 ]; then
+  need "the push worker is running again" "$(worker)" running
+  sleep 8  # longer than the worker takes to send
+  need "nothing the restored set held was sent" "$(pushes "$FID")" 0
+  read -r NA NR <<<"$(login "$WE")"
+  need "W signs in again and the same phone registers" "$(register_phone "$NA" "$FID")" 200
+  notice "$WID"
+  need "a new notice reaches it" "$(arrives "$FID")" 1
+  need "worker log lines naming an installation" "$(docker logs "${COMPOSE_PROJECT_NAME}-push-1" 2>&1 | grep -c "$FID")" 0
+fi
 dk job expire > "$DIR/job-after.txt" 2>&1
 need "the scheduled jobs run again" "$(grep -c 'job expire finished with status 0' "$DIR/job-after.txt")" 1
 echo "   integrity checks, as the server's role (write probes included): $(compose run --rm -T --no-deps -e PGUSER=dastkar_app -e PGPASSWORD="$DB_APP_PASSWORD" tools psql -X -q -At -F '|' < "$here/../backend/e2e/integrity.sql" 2>&1 | tr -d '\r' | awk '/PASS/{p++} /FAIL/{f++} END{print p+0 " passed, " f+0 " failed"}')"

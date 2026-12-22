@@ -106,13 +106,15 @@ deploy/rehearse.sh proxy
 deploy/rehearse.sh roles
 deploy/rehearse.sh jobs
 deploy/rehearse.sh offsite
+deploy/rehearse.sh push
+deploy/rehearse.sh push drill
 deploy/rehearse.sh logs
 deploy/rehearse.sh e2e security_e2e.py
 deploy/drill.sh
 deploy/rehearse.sh destroy
 ```
 
-`up` creates the Super Admin (password in `~/DastkarRehearsal/secrets/pw.txt`). `drill.sh` takes a backup, tries damaged copies and a failing backup, loses the server, restores it (the site stays closed until the key is replaced and the record is done) and does again what was done after the backup. What each step proves, and what has not been tried, is in the [testing report](docs/testing-report.md#stage-133-local-production-rehearsal-22-december-2026).
+`up` creates the Super Admin (password in `~/DastkarRehearsal/secrets/pw.txt`). `drill.sh` takes a backup, tries damaged copies and a failing backup, loses the server, restores it (the site stays closed until the key is replaced and the record is done) and does again what was done after the backup; `rehearse.sh push drill` runs it with push switched on against a stand-in for Firebase. What each step proves, and what has not been tried, is in the [testing report](docs/testing-report.md#stage-133-local-production-rehearsal-22-december-2026).
 
 Health check: <http://127.0.0.1:8000/api/health/>
 
@@ -238,7 +240,7 @@ The Android and iOS application ID is still the placeholder `com.example.dastkar
 
 ## Deploying the pilot server
 
-Stage 13.5 preparation, complete and owner-approved (22 December 2026); the stage itself is not complete. **Nothing is deployed and no account exists.**
+Stage 13.5 preparation, complete and owner-approved (22 December 2026); the stage itself is not complete. **Nothing is deployed.** Azure for Students is activated ($100, unused), and the owner has deferred hosting.
 
 ### Where to host
 
@@ -266,6 +268,7 @@ Disk (estimate): each backup set holds a full copy of the pictures. On 32 GB, pi
 6. Point the DNS name at the server and open 80 and 443 **before** the first start (failed certificate attempts are rate-limited). Then `sudo env ENV_FILE=/etc/dastkar/dastkar.env /opt/dastkar/deploy/dastkar.sh build` and `... up`. Run `build`, `up`, `restore-key`, `restore`, `rotate-key`, `reopen` and `finish-recovery` this way, with `sudo`: they rewrite the environment file, which the job account cannot do in `/etc/dastkar` (the timers' jobs need no `sudo`). Then create the Super Admin yourself; seed the catalog.
 7. Scheduled jobs: copy `deploy/systemd/*` to `/etc/systemd/system/`, `sudo systemctl enable --now dastkar-{expire,tokens,backup,media-check}.timer`, then run one backup by hand (`systemctl start dastkar-job@backup`) and read its log. Times are the server's time zone (on a UTC machine, the 02:30 backup runs at 05:30 in Erbil).
 8. Pull, sign and verify once from the owner's computer, and restore that set onto a second, empty machine or a rehearsal before real data arrives.
+9. **Still open, close before real data:** the check made before a restore writes anything accepts some picture archives that were cut short **before** they were encrypted (damage to a finished set is still refused by its checksums and encryption; `tar` does not notice a cut between or inside entry headers). The checksum comparison after the restore should catch a lost file; that was read in `deploy/tools/restore-set.sh`, not exercised.
 
 | Job | When | What |
 |---|---|---|
@@ -273,6 +276,8 @@ Disk (estimate): each backup set holds a full copy of the pictures. On 32 GB, pi
 | `tokens` | daily 03:10 | expired session records |
 | `backup` | daily 02:30 | one encrypted set; the site answers 503 meanwhile |
 | `media-check` | Monday 04:00 | every picture a row names exists |
+
+Push notifications ([how they work](docs/artisans.md#push-notifications-phase-13-stage-131)) stay off until a Firebase project exists (the free Spark plan; no card). Then: put its `service-account.json` in `PUSH_CREDENTIALS_DIR` (readable by 10001, never in the repository), set `DJANGO_PUSH_PROVIDER="fcm"` and `FCM_PROJECT_ID`, and run `... up`, which starts the worker (about 65 MiB). `DB_PUSH_PASSWORD` is needed in the environment file either way.
 
 ### The owner's computer
 

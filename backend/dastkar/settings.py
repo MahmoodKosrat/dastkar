@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "customorders",
     "messaging",
     "notifications",
+    "push",
     "deliveries",
     "reviews",
     "moderation",
@@ -103,6 +104,8 @@ REST_FRAMEWORK = {
         "driver_directory": "30/hour",  # searching for a Driver; per account
         "driver_offers": "20/hour",  # offering a delivery; per account
         "notifications": "120/min",  # the notification centre: lists, counts and marking read; per account
+        "push_device": "60/hour",  # registering a phone (every app start); per account
+        "push_release": "30/hour",  # ending a registration without signing in; per client address
         "reviews_write": "60/hour",  # writing, editing, withdrawing and republishing a review; per account
         "reviews_read": "120/min",  # a Customer's own review lists; per account
         "reports_write": "30/hour",  # filing and withdrawing reports, refused attempts included; per account (the quota of 10 a day is transactional)
@@ -112,6 +115,13 @@ REST_FRAMEWORK = {
     # set this to how many there are, and DJANGO_TRUSTED_PROXIES to their addresses.
     "NUM_PROXIES": NUM_PROXIES,
 }
+
+# Push notifications (push/). Off unless a server turns it on; only the worker holds the Firebase credential.
+PUSH_PROVIDER = os.getenv("DJANGO_PUSH_PROVIDER", "off")  # off or fcm
+FCM_PROJECT_ID = os.getenv("FCM_PROJECT_ID", "")
+FCM_CREDENTIALS_FILE = os.getenv("FCM_CREDENTIALS_FILE", "")
+FCM_GOOGLE = "https://fcm.googleapis.com"
+FCM_BASE_URL = os.getenv("FCM_BASE_URL") or FCM_GOOGLE  # another address only for a stand-in (push/stub.py)
 
 # Tokens are signed with DJANGO_SECRET_KEY; changing it logs everyone out.
 SIMPLE_JWT = {

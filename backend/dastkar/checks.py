@@ -36,6 +36,10 @@ def production_errors():
         errors.append("The private media folder must not be inside the public one, or the public one inside it.")
     if not os.getenv("DJANGO_SECURITY_LOG") or not Path(settings.SECURITY_LOG).is_absolute():
         errors.append("DJANGO_SECURITY_LOG must be an absolute file path: the record of security actions that recovery needs.")
+    if settings.PUSH_PROVIDER not in ("off", "fcm"):
+        errors.append("DJANGO_PUSH_PROVIDER must be off or fcm.")
+    if settings.FCM_BASE_URL != settings.FCM_GOOGLE and not str(settings.DATABASES["default"]["NAME"]).startswith("dastkar_demo_"):
+        errors.append("FCM_BASE_URL may name a stand-in only on a disposable database (dastkar_demo_*).")
     return errors
 
 

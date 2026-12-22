@@ -4,10 +4,11 @@
 # `dastkar` is refused.
 #   build | up | migrate | roles | reopen | down | logs <service> | manage <args> | owner-manage <args>
 #   job expire|tokens|media-check|backup      what the scheduler runs (deploy/systemd), one at a time
+# With DJANGO_PUSH_PROVIDER=fcm, up and reopen also start the push worker (never while a recovery is pending).
 #   keygen                                    a new key pair, on the owner's computer: the private half never goes to a server
 #   restore-key                               on a server being restored: a one-time key, removed after a verified restore
 #   restore <set>                             into an empty database and empty media folders; begins a recovery (see below)
-#   rotate-key                                a new DJANGO_SECRET_KEY: every session ends
+#   rotate-key                                a new DJANGO_SECRET_KEY: every session ends; the application is stopped
 #   finish-recovery --security-actions-redone  ends a recovery
 # A recovery is the state RECOVERY_PENDING in the environment file records: "restore rotate-key reconcile" from the start
 # of `restore`, each word removed when done. While anything is pending: the application cannot be started until the
@@ -24,6 +25,11 @@ set -a; . "$ENV_FILE"; set +a
 hereW=$(if command -v cygpath >/dev/null; then cygpath -m "$here"; else echo "$here"; fi)  # docker.exe wants C:/..., not /c/...
 compose() { docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$hereW/compose.yml" "$@"; }
 say() { echo "$(date -u +%FT%TZ) $*"; }
+if [ "${DJANGO_PUSH_PROVIDER:-off}" = fcm ]; then export COMPOSE_PROFILES=push; fi
+start_push() {
+  if [ "${DJANGO_PUSH_PROVIDER:-off}" != fcm ]; then compose --profile push rm -sf push > /dev/null 2>&1; return 0; fi  # switched off
+  [ -n "${RECOVERY_PENDING:-}" ] || compose up -d push
+}
 set_var() { sed -i "/^$1=/d" "$ENV_FILE"; echo "$1=\"$2\"" >> "$ENV_FILE"; }  # a value without quotes or backslashes
 pending() { [[ " ${RECOVERY_PENDING:-} " == *" $1 "* ]]; }
 if [ -n "${RECOVERY_PENDING:-}" ]; then export ALLOW_FROM="${RECOVERY_ALLOW_FROM:-192.0.2.1/32}"; fi  # 192.0.2.1 is nobody
@@ -34,7 +40,7 @@ need_recovered() {
   fi
 }
 
-roles() { compose exec -T -e DB_OWNER_PASSWORD -e DB_APP_PASSWORD -e DB_BACKUP_PASSWORD db \
+roles() { compose exec -T -e DB_OWNER_PASSWORD -e DB_APP_PASSWORD -e DB_BACKUP_PASSWORD -e DB_PUSH_PASSWORD db \
   sh -c 'psql -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < "$here/roles.sql"; }
 migrate() { compose up -d --wait db; roles; compose run --rm -T cli-owner python manage.py migrate --noinput; roles; }
 
@@ -60,11 +66,12 @@ case "${1:?command}" in
     need_recovered
     compose up -d --wait db
     migrate
-    compose up -d --wait web caddy ;;
+    compose up -d --wait web caddy
+    start_push ;;
   migrate) migrate ;;
   roles) roles ;;
-  reopen) need_recovered; migrate; compose up -d --wait web caddy ;;
-  down) compose down ;;
+  reopen) need_recovered; migrate; compose up -d --wait web caddy; start_push ;;
+  down) compose --profile push down ;;
   logs) shift; compose logs --no-color --timestamps "$@" ;;
   manage) shift; compose run --rm -T cli python manage.py "$@" ;;
   owner-manage) shift; compose run --rm -T cli-owner python manage.py "$@" ;;
@@ -85,7 +92,7 @@ case "${1:?command}" in
     say "job $name start"
     status=0
     case "$name" in
-      expire) for c in expire_orders expire_custom_requests prune_throttles; do compose run --rm -T cli python manage.py $c || status=1; done ;;
+      expire) for c in expire_orders expire_custom_requests prune_throttles prune_push; do compose run --rm -T cli python manage.py $c || status=1; done ;;
       tokens) compose run --rm -T cli python manage.py flushexpiredtokens || status=1 ;;
       media-check) compose run --rm -T cli python manage.py check_media || status=1 ;;
       backup) backup || status=1 ;;
@@ -107,7 +114,7 @@ case "${1:?command}" in
        age-keygen -o /id/identity.txt 2>/dev/null; touch /id/one-time; age-keygen -y /id/identity.txt' ;;
   restore)
     set_name=${2:?name of the set}
-    [ -z "$(compose ps --status running --quiet web)" ] || { echo "stop the application first: dastkar.sh down" >&2; exit 1; }
+    [ -z "$(compose --profile push ps --status running --quiet web push)" ] || { echo "stop the application first: dastkar.sh down" >&2; exit 1; }
     : "${IDENTITY_DIR:?}"
     set_var RECOVERY_PENDING "restore rotate-key reconcile"  # from here the application stays closed, whatever happens next
     compose up -d --wait db
@@ -122,9 +129,14 @@ case "${1:?command}" in
     say "restore verified. Still to do, in this order: rotate-key; reopen (set RECOVERY_ALLOW_FROM to your address first); list_security_actions and do each again; finish-recovery --security-actions-redone" ;;
   rotate-key)
     key=$(docker run --rm --entrypoint python "dastkar-tools:${IMAGE_TAG:-latest}" -c 'import secrets; print(secrets.token_urlsafe(64))')
+    compose --profile push stop web push  # while the old key is accepted a phone could register again after the purge
     sed -i "s|^DJANGO_SECRET_KEY=.*|DJANGO_SECRET_KEY=$key|" "$ENV_FILE"
+    # Every session ends with the key, so every push registration and unsent push goes too: as the server's role, never
+    # the superuser, since this may be a database restored from a set. A failure here leaves the recovery pending.
+    compose up -d --wait db
+    compose run --rm -T cli python manage.py purge_push
     if pending rotate-key && ! pending restore; then set_var RECOVERY_PENDING "reconcile"; fi
-    say "DJANGO_SECRET_KEY replaced in the environment file: every session ends when the application restarts" ;;
+    say "DJANGO_SECRET_KEY replaced in the environment file: every session has ended. The application is stopped: start it with up (reopen during a recovery)" ;;
   finish-recovery)
     [ "${2:-}" = --security-actions-redone ] || { echo "REFUSED: finish-recovery --security-actions-redone says every action in the record has been done again" >&2; exit 1; }
     [ "${RECOVERY_PENDING:-}" = reconcile ] || { echo "REFUSED: still to do: ${RECOVERY_PENDING:-nothing is pending}" >&2; exit 1; }

@@ -17,6 +17,8 @@ from rest_framework_simplejwt.serializers import (
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.state import token_backend
 
+from push import registration as push  # ends and extends a phone's registration with its session
+
 from . import services
 from .audit_safe import safe_changes
 from .models import ADMIN_PERMISSIONS, AuditLog, User
@@ -298,6 +300,12 @@ class LoginSerializer(TokenObtainPairSerializer):
 class LogoutSerializer(TokenBlacklistSerializer):
     token_class = RefreshToken  # not the library's, which would store the token
 
+    def validate(self, attrs):
+        payload = self.token_class(attrs["refresh"]).payload  # the library's refusals, before anything is ended
+        data = super().validate(attrs)
+        push.signed_out(payload)
+        return data
+
 
 class RefreshSerializer(TokenRefreshSerializer):
     token_class = RefreshToken
@@ -306,12 +314,14 @@ class RefreshSerializer(TokenRefreshSerializer):
         try:
             with transaction.atomic():
                 self._lock_account(attrs["refresh"])
-                return super().validate(attrs)
+                data = super().validate(attrs)
         except User.DoesNotExist:
             # The library would answer 500 for a deleted account.
             raise AuthenticationFailed(
                 self.error_messages["no_active_account"], "no_active_account"
             )
+        push.refreshed(data.get("refresh"))  # after the rotation has committed; it cannot undo it
+        return data
 
     @staticmethod
     def _lock_account(raw):

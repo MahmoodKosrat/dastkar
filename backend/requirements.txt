@@ -6,4 +6,5 @@ django-cors-headers>=4.6,<5
 psycopg[binary]>=3.2,<4
 python-dotenv>=1.0,<2
 Pillow>=13,<14
+google-auth>=2.40,<3  # signs the push worker in to Firebase (push/fcm.py)
 gunicorn>=27,<28; sys_platform != "win32"  # the production server; it does not run on Windows

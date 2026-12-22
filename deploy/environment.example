@@ -7,6 +7,7 @@ POSTGRES_DB="dastkar"
 DB_OWNER_PASSWORD="generate-a-long-random-value"
 DB_APP_PASSWORD="generate-a-long-random-value"
 DB_BACKUP_PASSWORD="generate-a-long-random-value"
+DB_PUSH_PASSWORD="generate-a-long-random-value"
 DJANGO_SECRET_KEY="generate-at-least-50-random-characters"
 DJANGO_ALLOWED_HOSTS="pilot.example.org"
 NET_SUBNET="172.30.0.0/24"
@@ -23,6 +24,11 @@ BACKUP_DIR="/srv/dastkar-export/backups"
 # Only while recovering: the owner's public signing key (allowed_signers) and a one-time key made by `restore-key`.
 SIGNERS_DIR="/etc/dastkar/signers"
 IDENTITY_DIR="/etc/dastkar/restore-key"
+# Push notifications: off until a Firebase project exists. PUSH_CREDENTIALS_DIR holds service-account.json (a secret:
+# on the server only, readable by 10001).
+# DJANGO_PUSH_PROVIDER="fcm"
+# FCM_PROJECT_ID="your-firebase-project-id"
+# PUSH_CREDENTIALS_DIR="/etc/dastkar/push"
 # On a small machine or disk (every set is a full copy of the pictures). Defaults: 3, 14 and 4.
 # GUNICORN_WORKERS="2"
 # KEEP_DAILY="7"

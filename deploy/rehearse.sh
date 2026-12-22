@@ -7,6 +7,8 @@
 #   rehearse.sh status | down | destroy     (destroy removes this project's containers, volumes and network, nothing else)
 #   rehearse.sh jobs     the scheduled jobs: effects, failures, one at a time
 #   rehearse.sh offsite  the owner's pull over SSH, signatures, and what a restore accepts (offsite-test.sh)
+#   rehearse.sh push     the push worker as its own role, against a stand-in for Firebase (e2e/push_e2e.py)
+#   rehearse.sh push drill   the recovery drill (drill.sh) with push switched on, against the same stand-in
 #   rehearse.sh logs     what reaches the logs: a 500, a database outage, and no secrets
 #   rehearse.sh roles    what each database role may and may not do (e2e/roles_e2e.py)
 #   rehearse.sh e2e <script>   an existing e2e script (security_e2e.py ...) through the proxy, as the restricted role
@@ -42,6 +44,7 @@ POSTGRES_DB="dastkar_demo_rehearsal"
 DB_OWNER_PASSWORD="$(rand)"
 DB_APP_PASSWORD="$(rand)"
 DB_BACKUP_PASSWORD="$(rand)"
+DB_PUSH_PASSWORD="$(rand)"
 DJANGO_SECRET_KEY="$(rand 40)"
 DJANGO_ALLOWED_HOSTS="localhost,caddy"
 NET_SUBNET="172.31.133.0/24"
@@ -87,7 +90,8 @@ ENV
     echo "removed the rehearsal's containers, network and volumes" ;;
   roles)
     load; guard
-    OWNER_PW=$DB_OWNER_PASSWORD BACKUP_PW=$DB_BACKUP_PASSWORD compose run --rm -T $(e2e) -e OWNER_PW -e BACKUP_PW cli python e2e/roles_e2e.py ;;
+    OWNER_PW=$DB_OWNER_PASSWORD BACKUP_PW=$DB_BACKUP_PASSWORD PUSH_PW=$DB_PUSH_PASSWORD \
+      compose run --rm -T $(e2e) -e OWNER_PW -e BACKUP_PW -e PUSH_PW cli python e2e/roles_e2e.py ;;
   jobs)
     # What the scheduler runs, one job at a time: effects, failures, and one task at a time.
     load; guard
@@ -146,6 +150,37 @@ ENV
     expect "and the lock is released" "$(ls "$LOCK_DIR" | wc -l | tr -d ' ')" 0
     echo; echo "$pass passed, $fail failed"; [ $fail = 0 ] ;;
   offsite) exec "$here/offsite-test.sh" ;;
+  push-stub)  # (re)starts the stand-in for Firebase; the drill needs it again on its new machine
+    load; guard
+    mkdir -p "$DIR/push"
+    docker rm -f rh-fcm >/dev/null 2>&1 || true
+    rm -f "$DIR/push/service-account.json"
+    compose run -d --no-deps -T --name rh-fcm -v "$DIR/push:/out" cli python -m push.stub 9099 /out http://rh-fcm:9099 >/dev/null
+    for _ in $(seq 1 30); do [ -s "$DIR/push/service-account.json" ] && break; sleep 1; done
+    [ -s "$DIR/push/service-account.json" ] ;;
+  push)
+    # A stand-in for Firebase on the private network and the worker as dastkar_push; the settings go again afterwards.
+    load; guard
+    mkdir -p "$DIR/push"
+    unset_push() {
+      sed -i -E '/^(DJANGO_PUSH_PROVIDER|FCM_PROJECT_ID|FCM_BASE_URL|PUSH_CREDENTIALS_DIR)=/d' "$ENV_FILE"
+      docker rm -f rh-fcm >/dev/null 2>&1; unset DJANGO_PUSH_PROVIDER FCM_PROJECT_ID FCM_BASE_URL PUSH_CREDENTIALS_DIR
+      compose --profile push rm -sf push >/dev/null 2>&1; dk up >/dev/null 2>&1; rm -rf -- "${DIR:?}/push"
+    }
+    trap unset_push EXIT
+    "$here/rehearse.sh" push-stub
+    printf 'DJANGO_PUSH_PROVIDER="fcm"\nFCM_PROJECT_ID="rehearsal"\nFCM_BASE_URL="http://rh-fcm:9099"\nPUSH_CREDENTIALS_DIR="%s"\n' "$DIR/push" >> "$ENV_FILE"
+    load
+    dk up >/dev/null
+    compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$DIR/ca/root.crt" >/dev/null 2>&1
+    dk manage prune_throttles --all | tail -1
+    if [ "${2:-}" = drill ]; then "$here/drill.sh"; exit; fi
+    status=0
+    compose run --rm -T $(e2e) -v "$DIR/ca:/ca:ro" -v "$DIR/secrets/pw.txt:/pw.txt:ro" -e SSL_CERT_FILE=/ca/root.crt \
+      -e "E2E_BASE=https://caddy:$HTTPS_PORT/api/" -e FCM_STUB=http://rh-fcm:9099 cli python e2e/push_e2e.py /pw.txt || status=1
+    echo "worker memory: $(docker stats --no-stream --format '{{.MemUsage}}' "${COMPOSE_PROJECT_NAME}-push-1")"
+    echo "worker log lines naming an installation: $(docker logs "${COMPOSE_PROJECT_NAME}-push-1" 2>&1 | grep -c rehearsal-phone)"
+    exit $status ;;
   logs)
     # What reaches the logs: a 500 and a database outage are recorded, and no secret that came with a request is.
     load; guard

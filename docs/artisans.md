@@ -784,7 +784,7 @@ Every step repeats safely and authorization comes first. Refusals: `not_ready`, 
 
 - **Failed-try reports:** at most 20 per attempt, enforced under the attempt's lock with no migration (see the table above).
 - **Disclosure `v1` stays.** The original Sorani text named every item the approved English names (city and district for the offered Driver; name, phone and street after collection), so it did not hide what is shared. What it blurred was when: "after receiving" with nothing said to be received, and a missing particle in the first clause. The corrected text says after receiving the package, as the English and Arabic do. The policy is unchanged. No real order has a recorded disclosure (the real database holds one order and no delivery attempt), so no existing order is affected.
-- **Two database checks** (a delivered attempt's cash equals the order's cash total; a recorded failure reason and time cannot be rewritten while the count stands): built in Stage 13.2 (`deliveries` 0002, not yet applied to the real database). Both guard only against raw SQL.
+- **Two database checks** (a delivered attempt's cash equals the order's cash total; a recorded failure reason and time cannot be rewritten while the count stands): built in Stage 13.2 (`deliveries` 0002, applied to the real database on 21 December 2026). Both guard only against raw SQL.
 - **The in-flight boundary is kept:** a shop's `ready`, `returned` and `withdraw` already past authorization may finish after the Artisan is suspended. The Driver's steps and new offers re-check after their locks.
 - **Accepted as cosmetic:** a prepaid delivery replayed with a cash amount answers `409` where the first call answered `400`.
 
@@ -903,3 +903,38 @@ Flutter only; the contracts are those of Stage 12.4 above. Complete and owner-ap
 **Account isolation.** Lists (`PagedList`) and the admin detail screens show nothing once the store's epoch changes (sign-out, account switch, a change of staff status), and a late answer is ignored.
 
 **Not built here:** screenshots and visual inspection, native-speaker review, physical device and screen readers (Stage 12.6), push (13.1).
+
+## Push notifications (Phase 13, Stage 13.1)
+
+**Stage 13.1A, the backend, is complete and owner-approved (22 December 2026); nothing is sent yet.** No Firebase project exists, the app does not register, and `DJANGO_PUSH_PROVIDER` is `off` unless a server sets `fcm`. A push only announces a notice of the [notification centre](#notification-centre-stage-105): what the notice says, who may read it and whether it was read stay there. Code: `backend/push/`, the one app allowed to import `notifications`.
+
+**Queueing.** A database trigger (`push` 0001) adds one `push_outbox` row for each new notice whose account has a live registration, in the notice's own transaction. A rollback removes it; a fault in the trigger is warned about and never fails that transaction (the table has no foreign key for the same reason). A grouped message notice is inserted once, so there is **one push per unread conversation**.
+
+**Registration** (`/api/push/`, marketplace accounts only; staff never):
+
+| Call | Signed in | What it does |
+|---|---|---|
+| `POST devices/` `{installation_id, secret, platform}` | yes | registers this phone to the account and the sign-in; answers `{registration}`. Call on every app start |
+| `POST release/` `{registration, secret}` | no | removes that one registration (a sign-out made offline); always `204` |
+| `GET open/<ref>/` | yes | the notice a push referred to, if this account may see it now; else `404` |
+
+- The account and the sign-in come from the token. Tokens carry `sid`, one UUIDv7 per sign-in, kept through every rotation (a session from before this change gets one at its next refresh).
+- A registration ends with its sign-in: signing out removes it and refuses a late registration (`session_ended`); a refresh moves its expiry with the refresh token, so it lasts as long as the seven-day session. A suspension, deletion or role change is judged at send time.
+- `installation_id` is the Firebase installation ID. `secret` is a random value the installation makes once and keeps: another account can take the phone over only with it and from a **later** sign-in (`device_mismatch`, `stale_session`). Takeover deletes the old row, and whatever waited to be sent with it. One phone per sign-in, five per account.
+
+**Worker** (`manage.py send_push`, its own container and database role, which reads only the columns a push is decided from). It claims with `SKIP LOCKED` and a lease, sends outside any transaction, and records only while the claim is still its own: delivery is **at least once**, and the push's reference is the Android `tag`, so a repeat replaces the first. Just before sending it checks: the phone still belongs to the notice's account; the account is active, not staff and at the same authentication version; the session is not over; the notice is unread and visible (`audience.visible`).
+
+**What a push says:** the title `Dastkar`, one sentence in the account's language ("You have a new notification."; Kurdish and Arabic are drafts), and a random reference. No kind, number, name or id. Time to live: an hour, never past the session.
+
+| FCM answers | The worker |
+|---|---|
+| `UNREGISTERED`, `SENDER_ID_MISMATCH` | deletes that registration, unless it registered again meanwhile |
+| `429`, `5xx`, no answer, a bare `403` or `404` | retries after `Retry-After` or an exponential delay, at most six attempts and only within the hour |
+| a refused access token, `401` | pauses all sending for five minutes; deletes nothing |
+| `THIRD_PARTY_AUTH_ERROR` (Apple's key), `400` and anything else | fails that push and logs its code |
+
+Only a refusal of the credential itself stops everyone: one installation, however it was registered, cannot.
+
+Logs name the delivery number and Firebase's code, never an installation ID. The five-minute job removes finished work (`prune_push`); a new signing key or a restore removes every registration and unsent push (`purge_push`). That job belongs to the server stack, which is deployed nowhere: on the development computer nothing schedules it, so ended-session marks stay until `prune_push` is run by hand.
+
+**Limits.** A push already on its way can arrive after a sign-out or an account switch (it is generic, and its reference opens nothing for another account). A phone that signed out offline and never reconnects gets generic pushes until the session expires, seven days at most. The pending app work (Stage 13.1, Flutter) and a live send to a real phone are not done. A future password change must also end registrations.
