@@ -291,7 +291,7 @@ void main() {
     );
 
     // --- One phone, one app --------------------------------------------------------------------
-    const store = SecureStore();
+    final store = SecureStore();
     final session = Session(ApiClient(store: store), store);
     await session.start();
     await tester.pumpWidget(DastkarApp(session: session));

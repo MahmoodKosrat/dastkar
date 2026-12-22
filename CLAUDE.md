@@ -65,8 +65,9 @@ Dastkar is a multilingual marketplace for handmade and homemade products (gradua
 **Flutter** (`frontend/lib/`, layout in [frontend/README.md](frontend/README.md))
 - Every user-visible string is an entry of the `T` enum in `l10n.dart` with English, Kurdish and Arabic text. A test fails if one is missing.
 - Kurdish and Arabic are right to left (own `ckb` delegate); use start/end, not left/right. Digits are Western (0-9).
-- State is `ChangeNotifier`, navigation is `Navigator`. Added packages so far: `http`, `material_ui`, `flutter_secure_storage`, `image_picker`, `firebase_core`, `firebase_messaging`. Add none without need.
+- State is `ChangeNotifier`, navigation is `Navigator`. Added packages so far: `http`, `material_ui`, `flutter_secure_storage`, `image_picker`, `path_provider`, `firebase_core`, `firebase_messaging`. Add none without need.
 - Translations are drafts for native-speaker review, except the role names above.
+- Everything secret goes through `SecureStore`, which on iOS removes what a deleted install left in the Keychain before the first read. Change it only with `test/reinstall_test.dart`.
 
 **Docs:** keep them short. Update the existing document instead of adding a new one. Dated test results go in `docs/testing-report.md`.
 

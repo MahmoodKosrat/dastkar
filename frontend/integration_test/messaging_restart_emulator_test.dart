@@ -50,7 +50,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('stage $_stage', (tester) async {
-    const store = SecureStore();
+    final store = SecureStore();
     const email = 'mb$_stamp@example.test';
     final token = await login(email);
     final rows =

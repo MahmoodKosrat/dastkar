@@ -40,12 +40,12 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `integration_test/` | Phase 1 workflow on an emulator against a disposable server (see [docs/catalog.md](../docs/catalog.md)) |
 | `assets/fonts/` | Vazirmatn, Fraunces, Noto Naskh Arabic (SIL OFL) |
 
-State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only added packages are `http`, `material_ui`, `flutter_secure_storage`, `image_picker`, `firebase_core` and `firebase_messaging`.
+State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only added packages are `http`, `material_ui`, `flutter_secure_storage`, `image_picker`, `path_provider`, `firebase_core` and `firebase_messaging`.
 
 ## Behaviour
 
 - **Guards:** the app is rebuilt when the person, their roles or permissions change, so earlier screens cannot stay open. Roles reload after a refusal and when the app is resumed. Hidden or disabled controls are a convenience; the server decides.
-- **Tokens:** kept in the Android Keystore or iOS Keychain. On the web they are encrypted in browser storage, which is weaker. Refresh happens one at a time; a rejected session returns to Welcome.
+- **Tokens:** kept in the Android Keystore or iOS Keychain. On the web they are encrypted in browser storage, which is weaker. The iOS Keychain outlives a deleted app, so a new install removes what the app had saved there before reading anything. Refresh happens one at a time; a rejected session returns to Welcome.
 - **Language:** a guest's choice stays on the device. After sign-in the account's language applies, and changing it in Profile saves it to the account.
 - **Kurdish:** Flutter has no Sorani strings, so its own widget labels (for example tooltips of built-in controls) appear in Arabic.
 

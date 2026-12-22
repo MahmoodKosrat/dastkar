@@ -46,6 +46,14 @@ jobs:
         working-directory: frontend
         run: flutter build ios --release --no-codesign --dart-define=API_URL=https://example.invalid/api
 
+      # A strings file that the Xcode project does not list is left out of the app without any error.
+      - name: Check the localized permission text is in the app
+        working-directory: frontend
+        run: |
+          for language in en ar ckb; do
+            test -f "build/ios/iphoneos/Runner.app/$language.lproj/InfoPlist.strings" || { echo "missing: $language"; exit 1; }
+          done
+
       - name: Show files the build changed
         if: always()
         run: |

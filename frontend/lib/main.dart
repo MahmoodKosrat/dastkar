@@ -13,7 +13,7 @@ import 'widgets.dart';
 
 void main() {
   apiBaseUrl; // a release build without an HTTPS address stops here, not at its first request
-  const store = SecureStore();
+  final store = SecureStore();
   final session = Session(ApiClient(store: store), store, push: FirebasePush());
   runApp(DastkarApp(session: session));
   session.start();

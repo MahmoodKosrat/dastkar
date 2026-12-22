@@ -1951,3 +1951,24 @@ A review then found three gaps the simulated service had hidden: a registration 
 **Approval.** The owner accepted Stage 13.1B on 22 December 2026 on these conditions and authorized its commit and push. Open: a live test with real Firebase, and a new iOS compile check.
 
 Not tested: a real Firebase project, registration or delivery; a tap on a real notification; the system permission question; the signed-in app with push on a device; iOS, including whether it still compiles with the new packages. The full Flutter and Django suites were not rerun; no backend file changed. The Kurdish and Arabic texts are drafts.
+
+## Stage 13.6: local iOS preparation (22 December 2026)
+
+On Windows only, before the commit: no CI run, no iPhone, no Firebase registration, no database.
+
+| What | Result |
+|---|---|
+| `test/reinstall_test.dart` (a stand-in Keychain behind the real `SecureStore`) | **7 passed**. Before the change the 5 iPhone cases then written failed and the Android case passed. The seventh pins the removal to the app's own Keychain service; it failed when the removal was deliberately widened |
+| `test/ios_permission_text_test.dart` (the three strings files and the Xcode project, read as text) | **2 passed**; both failed before the files existed |
+| `flutter analyze` | no issues |
+| The two files above with the push, app, API, flows, messaging, notification, cart, checkout, report and admin navigation tests | **307 passed** |
+| Before the commit (23 December): the whole Flutter suite | **623 passed**, 5 skipped |
+| `flutter build web` (the store now imports `dart:io`) and `flutter build apk --debug` | both succeeded |
+
+**Firebase on iOS, on inspection and not by compiling:** `firebase_core` 5.3.0 and `firebase_messaging` 17.2.0 ask for iOS 15.0, the project's own minimum and Flutter's. On a Mac with Xcode, Flutter uses Swift Package Manager by default (it reads as off on Windows only because Xcode is absent), and they take Firebase 13.3.0, which needs Xcode 26.2 or later; the Stage 13.4 runner had 26.6. That Stage 13.4 went the same way is inferred: there is no Podfile and the build left no changed file. Without a Firebase configuration the messaging plugin still hooks the app delegate at launch but does not register with Apple's push service; the app has no push entitlement or background mode and never starts Firebase on iPhone.
+
+**Found:** on iOS 15 and later the app's photo picker is the system one, which asks for no permission, so the photo permission text may never be shown. It stays because Apple expects it of an app that links the photo library. Whether an iPhone offers Kurdish Sorani as a language for it was not established.
+
+**Not tested:** an iOS compile (the Stage 13.4 result predates the Firebase packages and these files); anything on an iPhone, including the Keychain removal against the real Keychain. The Django suite (no backend file changed) and the emulator tests were not run (in the emulator tests only `const` became `final`).
+
+**For the physical iPhone test** (both installs signed by the same team with the same bundle identifier, or the welcome screen appears without proving anything): sign in; delete the app and install it again, expect the welcome screen; sign in, close and reopen, expect to stay signed in; install a newer build over it, expect to stay signed in.

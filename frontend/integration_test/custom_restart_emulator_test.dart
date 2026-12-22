@@ -50,7 +50,7 @@ void main() {
   }
 
   testWidgets('stage $_stage', (tester) async {
-    const store = SecureStore();
+    final store = SecureStore();
     if (_stage == 'a') {
       final (_, reg) = await call('POST', 'auth/register/', body: {
         'email': 'rm$_tag@example.test', 'full_name': 'Maker', 'phone_number': '07${_tag}1', 'password': _password,

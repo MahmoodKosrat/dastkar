@@ -44,7 +44,7 @@ void main() {
   String tr(T key) => key.text(AppLanguage.en);
 
   testWidgets('stage $_stage', (tester) async {
-    const store = SecureStore();
+    final store = SecureStore();
     if (_stage == 'a') {
       final token = await login(_buyer);
       await call('DELETE', 'cart/', token: token);

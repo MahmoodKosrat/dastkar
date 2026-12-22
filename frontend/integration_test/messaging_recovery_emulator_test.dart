@@ -62,7 +62,7 @@ void main() {
   testWidgets('a taken key and a refusal after the field changed', (
     tester,
   ) async {
-    const store = SecureStore();
+    final store = SecureStore();
     const email = 'mb$_stamp@example.test';
     final token = await login(email);
     final artisan = await login('ma$_stamp@example.test');

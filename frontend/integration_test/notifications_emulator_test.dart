@@ -277,7 +277,7 @@ void main() {
     expect(await counts(artisan), (0, 0, 4, 1));
 
     // --- The Customer -----------------------------------------------------------------------------
-    const store = SecureStore();
+    final store = SecureStore();
     final session = Session(ApiClient(store: store), store);
     await session.start();
     await tester.pumpWidget(DastkarApp(session: session));

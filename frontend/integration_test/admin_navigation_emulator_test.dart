@@ -76,7 +76,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('the staff interface', (tester) async {
-    const store = SecureStore();
+    final store = SecureStore();
     final session = Session(ApiClient(store: store), store);
     await session.start();
 
