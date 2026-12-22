@@ -173,7 +173,7 @@ flutter run --dart-define=API_URL=http://127.0.0.1:8000/api
 
 - **Physical Android phone over USB:** run `adb reverse tcp:8000 tcp:8000`, then use the command above.
 - **Release builds:** they need `--dart-define=API_URL=https://...` (no default, no HTTP) and, on Android, `android/key.properties` (copy `key.properties.example`); they are never signed with the debug key. Plain HTTP is allowed only in Android debug builds.
-- **iOS:** building requires macOS and Xcode.
+- **iOS:** building requires macOS and Xcode. Without a Mac, the [iOS unsigned build](.github/workflows/ios-build.yml) workflow compiles the app on GitHub: start it by hand from the Actions tab. It uses macOS minutes and shows compilation only.
 
 Checks:
 

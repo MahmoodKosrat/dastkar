@@ -1835,3 +1835,20 @@ Changed: the `restore` service signs in as `dastkar_owner` and holds no superuse
 | `rehearse.sh roles`, on a database restored the new way | **62 of 62** (11 new, signed in as the owner) |
 
 **Still true:** encryption and checksums do not establish authenticity. A forged set is accepted and decides the restored data and database code. Signing and authenticated off-site transfer are required in Stage 13.5, and signing will not protect against a source server already compromised. Not rerun: unit tests, end-to-end scripts, proxy and job checks (no application code changed).
+
+## Stage 13.4: iOS compile check (22 December 2026)
+
+One manual run of [`ios-build.yml`](../.github/workflows/ios-build.yml): [run 50993599106](https://github.com/MahmoodKosrat/dastkar/actions/runs/50993599106), commit `86d5de6`, first attempt, no retry.
+
+| What | Result |
+|---|---|
+| Runner | `macos-26`, Xcode 26.6, Flutter 3.50.1 (archive checksum verified) |
+| `flutter pub get --enforce-lockfile` | passed |
+| `flutter build ios --release --no-codesign` | **succeeded**: `Runner.app`, 22.9 MB, unsigned |
+| Files in the checkout changed by the build | none shown by `git status` and `git diff` |
+| Duration | job 2 min 17 s, whole run 2 min 24 s |
+| Build warnings | only that code signing is disabled |
+
+No app code needed changing. The server address built in was a placeholder that resolves nowhere, and the run kept no artifact, so there is no app to install. Before the run, on Windows: `flutter analyze` no issues; the Flutter tests were not rerun (no app code changed).
+
+**This shows compilation only.** The app was not launched on a simulator or an iPhone, and nothing was signed. **Still required in Stage 13.6:** a successful test on a physical iPhone, clearing the iOS Keychain after a reinstall, and the Kurdish and Arabic photo-permission text.
