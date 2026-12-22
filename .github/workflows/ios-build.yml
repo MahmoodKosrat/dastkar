@@ -1,0 +1,53 @@
+# Compiles the app for iPhone without signing it. A green run shows that the code builds for iOS,
+# not that the app works on a phone.
+name: iOS unsigned build
+
+# Manual only: a push never starts it, so it uses minutes only when asked.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-unsigned-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26 # a standard runner; never a -large or -xlarge label
+    timeout-minutes: 30 # caps what one run can cost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Flutter 3.50.1 (official archive, checksum checked)
+        env:
+          FLUTTER_ARCHIVE: https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_3.50.1-stable.zip
+          FLUTTER_SHA256: 872883d49965e0cc1d8e477d2d87f2f45930d13f94b34889e53783586f04c715
+        run: |
+          curl --fail --location --silent --show-error --output "$RUNNER_TEMP/flutter.zip" "$FLUTTER_ARCHIVE"
+          echo "$FLUTTER_SHA256  $RUNNER_TEMP/flutter.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/flutter.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Show tool versions
+        run: |
+          xcodebuild -version
+          flutter --version
+
+      - name: Get packages
+        working-directory: frontend
+        run: flutter pub get --enforce-lockfile
+
+      # A release build accepts only an HTTPS address. This one is a placeholder that resolves nowhere.
+      - name: Build for iPhone without signing
+        working-directory: frontend
+        run: flutter build ios --release --no-codesign --dart-define=API_URL=https://example.invalid/api
+
+      - name: Show files the build changed
+        if: always()
+        run: |
+          git status --short
+          git diff
