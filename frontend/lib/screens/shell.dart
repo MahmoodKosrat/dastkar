@@ -1,8 +1,11 @@
 /// The signed-in frame: navigation built from the account's roles.
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
 import '../l10n.dart';
 import '../models.dart';
 import '../session.dart';
@@ -126,6 +129,8 @@ class _RoleShellState extends State<RoleShell> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: widget.session.refreshUser);
+    widget.session.push.addListener(_push);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _push());
     _messaging = !widget.session.user!.isAdmin;
     if (_messaging) {
       widget.session.messaging.watch();
@@ -140,7 +145,48 @@ class _RoleShellState extends State<RoleShell> {
       widget.session.messaging.unwatch();
     }
     _lifecycle.dispose();
+    widget.session.push.removeListener(_push);
     super.dispose();
+  }
+
+  bool _asking = false;
+
+  /// The one question after sign-in, and a tapped push: both wait for this signed-in frame.
+  void _push() {
+    if (!mounted) return;
+    if (widget.session.push.tap != null) unawaited(_openTap());
+    if (widget.session.push.ask && !_asking) unawaited(_askPush());
+  }
+
+  Future<void> _askPush() async {
+    _asking = true;
+    final yes = await confirm(
+      context,
+      icon: Icons.notifications_active_outlined,
+      destructive: false,
+      title: context.tr(T.pushAskTitle),
+      text: context.tr(T.pushExplain),
+      action: context.tr(T.pushTurnOn),
+      keep: context.tr(T.pushNotNow),
+    );
+    if (!mounted) return;
+    unawaited(yes ? widget.session.push.turnOn() : widget.session.push.turnOff());
+    _asking = false;
+  }
+
+  Future<void> _openTap() async {
+    final session = widget.session;
+    final reference = session.push.takeTap();
+    if (reference == null) return;
+    final account = session.user?.id;
+    AppNotice? notice;
+    try {
+      notice = await session.api.openPush(reference);
+    } on ApiError {
+      // Another account's, gone, or out of reach: the centre shows what there is for this account.
+    }
+    if (!mounted || session.user?.id != account) return;
+    openNotifications(context, session, side: notice?.side ?? NoticeSide.customer, open: notice);
   }
 
   void _go(AppSection section, {String? userStatus, Map<String, String>? args}) => setState(() {

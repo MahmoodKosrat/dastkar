@@ -236,7 +236,7 @@ These are Django's built-in permission tables. Admin permissions are stored in t
 
 ## App ID
 
-The Android and iOS application ID is still the placeholder `com.example.dastkar`. Change it before distributing the app.
+The Android application ID and the iOS bundle identifier are `io.github.mahmoodkosrat.dastkar` (permanent, approved 22 December 2026).
 
 ## Deploying the pilot server
 
@@ -277,7 +277,7 @@ Disk (estimate): each backup set holds a full copy of the pictures. On 32 GB, pi
 | `backup` | daily 02:30 | one encrypted set; the site answers 503 meanwhile |
 | `media-check` | Monday 04:00 | every picture a row names exists |
 
-Push notifications ([how they work](docs/artisans.md#push-notifications-phase-13-stage-131)) stay off until a Firebase project exists (the free Spark plan; no card). Then: put its `service-account.json` in `PUSH_CREDENTIALS_DIR` (readable by 10001, never in the repository), set `DJANGO_PUSH_PROVIDER="fcm"` and `FCM_PROJECT_ID`, and run `... up`, which starts the worker (about 65 MiB). `DB_PUSH_PASSWORD` is needed in the environment file either way.
+Push notifications ([how they work](docs/artisans.md#push-notifications-phase-13-stage-131)) stay off until a Firebase project exists (the free Spark plan; no card). Then: put the project's `google-services.json` in `frontend/android/app/` (never committed) and build the app; put its `service-account.json` in `PUSH_CREDENTIALS_DIR` (readable by 10001, never in the repository), set `DJANGO_PUSH_PROVIDER="fcm"` and `FCM_PROJECT_ID`, and run `... up`, which starts the worker (about 65 MiB). `DB_PUSH_PASSWORD` is needed in the environment file either way.
 
 ### The owner's computer
 

@@ -499,7 +499,7 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 | Account and staff design | Shared customer/artisan account preferred; detailed staff groups and permission policy not finalized |
 | Authentication | JWT implemented (see section 13); password reset, email or phone verification and profile editing undecided |
 | Media | Images and short videos confirmed; provider, limits, processing and storage policy undecided |
-| Notifications | In-app built (Phase 10); push uses Firebase Cloud Messaging on the free plan (22 December 2026): backend built, not yet in the app |
+| Notifications | In-app built (Phase 10); push uses Firebase Cloud Messaging on the free plan (22 December 2026): built in the backend and the Android app, not yet tried with Firebase |
 | Messaging | In-app confirmed; WebSockets, polling, read receipts and retention details undecided |
 | Checkout | Standard and custom orders confirmed; final cart/multi-shop, inventory, delivery fee and COD settlement policy undecided |
 | Fulfillment exceptions | Cancellation, rejection after confirmation and dispute policy undecided; failed Driver delivery is decided (delivery decisions below) |
@@ -602,7 +602,7 @@ The owner conditionally approved the architecture and gave these decisions; wher
 - **Stage 13.2.** Complete and owner-approved (21 December 2026), with **R-19** done as read there: unsafe field names and characters answer `400` on every endpoint. Stage 13.3 is not authorized.
 - **Stage 13.3.** Complete and owner-approved (22 December 2026), then corrected the same day: a restore signs in as the migration owner, never as the superuser.
 - **Stage 13.4.** Complete and owner-approved (22 December 2026): an unsigned iOS release build succeeded on free cloud CI. This shows compilation only; the device test of Stage 13.6 is still required.
-- **Stage 13.1 push (22 December 2026).** Firebase Cloud Messaging on the free plan; one generic sentence in the account's language; one push per unread conversation; Customers, Artisans and Drivers, never staff; the seven-day session rule applies. External hosting is deferred (Azure for Students activated, unused). Stage 13.1A, the backend, is complete and owner-approved (22 December 2026), its migration applied; the application ID waits for the Flutter part.
+- **Stage 13.1 push (22 December 2026).** Firebase Cloud Messaging on the free plan; one generic sentence in the account's language; one push per unread conversation; Customers, Artisans and Drivers, never staff; the seven-day session rule applies. External hosting is deferred (Azure for Students activated, unused). Stage 13.1A, the backend, is complete and owner-approved (22 December 2026), its migration applied; permanent application and bundle identifier `io.github.mahmoodkosrat.dastkar` (approved 22 December 2026).
 - **Required in Stage 13.5 (22 December 2026).** Authenticated off-site transfer of backups and the security record to the owner's computer, and backup signing. Encryption and checksums do not establish that a backup is genuine. Signing is not protection against a source server that is already compromised. Both are built and rehearsed locally (22 December 2026); no server exists yet.
 - **Stage 13.5.** The deployment preparation is complete and owner-approved (22 December 2026). The stage is not complete: the hosting choice, a server and a pull and restore on it remain.
 

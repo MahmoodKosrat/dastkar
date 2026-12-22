@@ -1928,3 +1928,26 @@ Not done: no sign-in or other request was made against the real database, so the
 **Open for Stage 13.5, before live deployment:** the check made before a restore writes anything accepts some picture archives that were cut short **before** they were encrypted (damage to a finished set is still refused by its checksums and encryption; `tar` does not notice a cut between or inside entry headers). The checksum comparison after the restore should catch a lost file; that was read in `deploy/tools/restore-set.sh`, not exercised.
 
 **Approval.** On 22 December 2026 the owner approved the Stage 13.1A migration checkpoint, marking the stage complete, and authorized its commit and push. No test or migration was run to close it. The limits above stand: no real Firebase project or phone; offline sign-out; cleanup scheduled only by the server stack, which is deployed nowhere; and the open backup-archive validation item.
+
+## Stage 13.1B: push in the Android app (22 December 2026)
+
+Authorized: the Flutter side, with no Firebase account, live push, paid service, real migration, commit or push. The phone's push service is simulated (`test/fake_push.dart`).
+
+| What | Result |
+|---|---|
+| `flutter analyze` | no issues |
+| `test/push_test.dart` | 36 of 36. Four safeguards were each removed on purpose and caught: a void release, the reference's shape, a tap while signed out, finishing an offline sign-out |
+| The same with the app, notification, messaging, navigation, flow, API, report and cart tests | 286 passed |
+| `test/live_push_test.dart`: the app's client against a real server on a throwaway database | passed: register, open a real reference, `404` for an unknown one, off, on, sign-out; then a second account on the same phone after an offline sign-out, and the first one's release arriving late leaves the second's registration. The server's device table checked at each step |
+| Android debug build without `google-services.json` | built; merged manifest has the new ID, minimum SDK 24, both Firebase flags, and only the added permissions notifications, wake lock, network state and Firebase receive |
+| That build on the emulator (`Medium_Phone_API_37.0s`, Android 17) | starts at the welcome screen; no crash, one expected "no default options" warning |
+| `integration_test/push_adapter_emulator_test.dart` | with a temporary fake configuration file the Gradle plugin builds and the real adapter starts and reports no permission; without the file, no push. Nothing was registered |
+| Android release build (throwaway key, placeholder HTTPS address) | built, 61.6 MB |
+
+A review then found three gaps the simulated service had hidden: a registration whose answer was lost was never unregistered; a tap that started the app while signed out could open for the next person to sign in; and returning to the app at the welcome screen never retried a release. Each got a test that failed first, then a fix. The analyzer, both test rows and the debug build (from the owner's terminal, then launched on the emulator) were run after the fixes.
+
+**Closing checks (22 December 2026).** The owner asked whether a pending offline unregistration could remove the next account's registration. It could: the adapter stopped waiting for Firebase's `unregister` after 30 seconds, and the SDK (26.0.3, read in its bytecode) runs it apart from `register`, so a late one could take the next account's registration while its switch still said on. The app now keeps the running call and registers nothing until it has ended. The new test fails when that wait is removed. After this change the analyzer, both test rows, the live contract test and the debug build were run again; the release build and adapter test ran before it. The minimum Android version is unchanged: SDK 24 (7.0), Flutter's default; building now also needs SDK Platform 34.
+
+**Approval.** The owner accepted Stage 13.1B on 22 December 2026 on these conditions and authorized its commit and push. Open: a live test with real Firebase, and a new iOS compile check.
+
+Not tested: a real Firebase project, registration or delivery; a tap on a real notification; the system permission question; the signed-in app with push on a device; iOS, including whether it still compiles with the new packages. The full Flutter and Django suites were not rerun; no backend file changed. The Kurdish and Arabic texts are drafts.

@@ -1250,6 +1250,30 @@ class ApiClient {
   /// What became of a submission of this account; `not_found` when there is no record to show.
   Future<ChatSent> chatSubmission(String key) => _chat('GET', 'submissions/$key/', ChatSent.fromJson);
 
+  // --- Push notifications -----------------------------------------------------
+
+  /// Ties this installation to the signed-in account and this sign-in; the answer names the registration.
+  Future<String> registerDevice({required String installationId, required String secret, required String platform}) async {
+    final json = await _send('POST', 'push/devices/', body: {'installation_id': installationId, 'secret': secret, 'platform': platform});
+    final value = json['registration'];
+    if (value is! String) throw const ApiError('server_error');
+    return value;
+  }
+
+  /// Needs no sign-in: also used after signing out, by a phone that was offline then.
+  Future<void> releaseDevice(String registration, String secret) =>
+      _send('POST', 'push/release/', body: {'registration': registration, 'secret': secret}, auth: false);
+
+  /// The notice a tapped push was about, if this account may see it.
+  Future<AppNotice> openPush(String reference) async {
+    final json = await _send('GET', 'push/open/$reference/');
+    try {
+      return AppNotice.fromJson(json);
+    } on TypeError {
+      throw const ApiError('server_error');
+    }
+  }
+
   // --- Notification centre ----------------------------------------------------
 
   Future<V> _notices<V>(

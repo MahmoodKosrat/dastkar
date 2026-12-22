@@ -1404,6 +1404,28 @@ enum T {
   chatSignInTitle('Sign in to send messages', 'بۆ ناردنی نامە بچۆ ژوورەوە', 'سجّل الدخول للمراسلة'),
   chatSignInText('Messages with shops need an account.', 'نامەگۆڕینەوە لەگەڵ دوکانەکان پێویستی بە هەژمارە.', 'المراسلة مع المتاجر تتطلب حساباً.'),
 
+  // Phone notifications (Stage 13.1B)
+  pushTitle('Phone notifications', 'ئاگادارکردنەوەکانی مۆبایل', 'إشعارات الهاتف'),
+  pushExplain(
+    "Tells you when something happens, even while the app is closed. Google's service delivers it and is told only that you have something new.",
+    'کاتێک شتێک ڕوو دەدات ئاگادارت دەکاتەوە، تەنانەت کە بەرنامەکە داخراوە. خزمەتگوزاری گووگڵ دەیگەیەنێت و تەنها ئەوەی پێ دەوترێت کە شتێکی نوێت هەیە.',
+    'ينبهك عند حدوث شيء حتى لو كان التطبيق مغلقاً. توصله خدمة Google ولا يُقال لها سوى أن لديك جديداً.',
+  ),
+  pushAskTitle('Turn on phone notifications?', 'ئاگادارکردنەوەکانی مۆبایل چالاک بکرێن؟', 'هل تريد تفعيل إشعارات الهاتف؟'),
+  pushTurnOn('Turn on', 'چالاککردن', 'تفعيل'),
+  pushNotNow('Not now', 'ئێستا نا', 'ليس الآن'),
+  pushBlocked(
+    'Your phone is blocking notifications from Dastkar. Allow them in its settings, then turn this on again.',
+    'مۆبایلەکەت ڕێگری لە ئاگادارکردنەوەکانی دەستکار دەکات. لە ڕێکخستنەکانیدا ڕێگەیان پێ بدە، پاشان دووبارە ئەمە چالاک بکە.',
+    'هاتفك يحظر إشعارات دەستکار. اسمح بها في إعداداته ثم فعّلها من جديد.',
+  ),
+  pushFailed('Notifications could not be turned on. Try again.', 'نەتوانرا ئاگادارکردنەوەکان چالاک بکرێن. دووبارە هەوڵ بدەرەوە.', 'تعذّر تفعيل الإشعارات. حاول مرة أخرى.'),
+  pushServerOff(
+    'Phone notifications are not available yet. You still see everything in the app.',
+    'هێشتا ئاگادارکردنەوەکانی مۆبایل بەردەست نین. هێشتا هەموو شتێک لە بەرنامەکەدا دەبینیت.',
+    'إشعارات الهاتف غير متاحة بعد. ما زلت ترى كل شيء داخل التطبيق.',
+  ),
+
   // Notification centre
   notifTitle('Notifications', 'ئاگادارکردنەوەکان', 'الإشعارات'),
   notifOk('OK', 'باشە', 'حسناً'),

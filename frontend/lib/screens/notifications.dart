@@ -32,9 +32,10 @@ void openNotifications(
   BuildContext context,
   Session session, {
   NoticeSide side = NoticeSide.customer,
+  AppNotice? open,
 }) => Navigator.of(context).push<void>(
   MaterialPageRoute(
-    builder: (_) => NotificationsScreen(session: session, side: side),
+    builder: (_) => NotificationsScreen(session: session, side: side, open: open),
   ),
 );
 
@@ -229,12 +230,16 @@ class NotificationsScreen extends StatefulWidget {
     super.key,
     required this.session,
     this.side = NoticeSide.customer,
+    this.open,
   });
 
   final Session session;
 
   /// The list it opens on.
   final NoticeSide side;
+
+  /// The notice a tapped push was about: opened once, as a tap on its row would.
+  final AppNotice? open;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -270,6 +275,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     store.watch(); // the tabs and "mark all" need the counts
     _poller = messaging.poll(_tick, () => noticeListEvery);
     _tabs.addListener(_switched);
+    if (widget.open case final notice?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_open(notice));
+      });
+    }
   }
 
   @override

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'l10n.dart';
 import 'messages.dart';
+import 'push_firebase.dart';
 import 'screens/entry.dart';
 import 'screens/shell.dart';
 import 'session.dart';
@@ -13,15 +14,37 @@ import 'widgets.dart';
 void main() {
   apiBaseUrl; // a release build without an HTTPS address stops here, not at its first request
   const store = SecureStore();
-  final session = Session(ApiClient(store: store), store);
+  final session = Session(ApiClient(store: store), store, push: FirebasePush());
   runApp(DastkarApp(session: session));
   session.start();
 }
 
-class DastkarApp extends StatelessWidget {
+class DastkarApp extends StatefulWidget {
   const DastkarApp({super.key, required this.session});
 
   final Session session;
+
+  @override
+  State<DastkarApp> createState() => _DastkarAppState();
+}
+
+class _DastkarAppState extends State<DastkarApp> {
+  Session get session => widget.session;
+
+  // Here and not in the signed-in frame: a sign-out made offline is finished at the welcome screen too.
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => session.push.resumed());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(

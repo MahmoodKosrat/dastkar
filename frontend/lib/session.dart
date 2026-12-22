@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
@@ -8,6 +10,7 @@ import 'l10n.dart';
 import 'messaging.dart';
 import 'models.dart';
 import 'notices.dart';
+import 'push.dart';
 import 'reports.dart';
 import 'reviews.dart';
 import 'storage.dart';
@@ -16,12 +19,14 @@ enum SessionStatus { loading, signedOut, signedIn, offline }
 
 /// Who is using the app, and in which language.
 class Session extends ChangeNotifier {
-  Session(this.api, this._store) {
+  Session(this.api, this._store, {PushProvider push = const NoPush()}) : _phone = push {
     api.onSessionEnded = () => _signedOut(T.sessionEnded);
   }
 
   final ApiClient api;
   final KeyValueStore _store;
+  final PushProvider _phone;
+  late final push = PushStore(api, _store, _phone, onReceived: notices.summaryNow);
   late final favorites = FavoritesStore(api);
   late final cart = CartStore(api, _store);
   late final messaging = MessagingStore(
@@ -114,6 +119,7 @@ class Session extends ChangeNotifier {
         account.isAdmin
             ? messaging.reset()
             : await messaging.restore(account.id, artisan: account.isArtisan);
+        unawaited(push.signedIn(account));
       }
       user = account;
       notifyListeners();
@@ -162,6 +168,7 @@ class Session extends ChangeNotifier {
       artisan: account.isArtisan,
       staff: account.isAdmin,
     );
+    unawaited(push.signedIn(account)); // never waited for: push must not delay a sign-in
     notifyListeners();
   }
 
@@ -178,6 +185,7 @@ class Session extends ChangeNotifier {
     cart.reset();
     notices.reset();
     messaging.reset();
+    unawaited(push.signedOut());
     _forgetPictures();
     notice = reason;
     status = SessionStatus.signedOut;

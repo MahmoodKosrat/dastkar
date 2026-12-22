@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../l10n.dart';
+import '../push.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -50,6 +51,29 @@ class _ProfileViewState extends State<ProfileView> {
     } on ApiError {
       if (mounted) setState(() => _saving = _Saving.failed);
     }
+  }
+
+  /// Nothing on a build or phone without push, and for staff.
+  Widget _pushSwitch(BuildContext context) {
+    final push = widget.session.push;
+    if (!push.available) return const SizedBox.shrink();
+    return Section(
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(context.tr(T.pushTitle)),
+          subtitle: Text(
+            context.tr(switch (push.state) {
+              PushState.blocked => T.pushBlocked,
+              PushState.failed => push.error?.code == 'push_unavailable' ? T.pushServerOff : T.pushFailed,
+              _ => T.pushExplain,
+            }),
+          ),
+          value: push.on,
+          onChanged: push.busy ? null : (wanted) => wanted ? push.turnOn() : push.turnOff(),
+        ),
+      ],
+    );
   }
 
   @override
@@ -127,6 +151,7 @@ class _ProfileViewState extends State<ProfileView> {
                   ],
                 ),
               },
+              ListenableBuilder(listenable: widget.session.push, builder: (context, _) => _pushSwitch(context)),
               if (!(widget.session.user?.isAdmin ?? false))
                 OutlinedButton.icon(
                   onPressed: () => Navigator.of(context).push<void>(

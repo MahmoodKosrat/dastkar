@@ -22,6 +22,7 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `lib/screens/chat.dart`, `lib/messaging.dart` | Message inboxes, conversations and the buttons that lead there; the session's messaging store, polling and unanswered sends ([docs/artisans.md](../docs/artisans.md#messaging-screens-stage-104)) |
 | `integration_test/messaging_emulator_test.dart`, `messaging_restart_emulator_test.dart`, `messaging_recovery_emulator_test.dart` | Messaging on a device: Customer and Artisan in turn; recovery across two app launches (`--no-uninstall` for the first); a taken key and a refusal after the field changed (run after the first, same `STAMP`). All need `DEMO_PASSWORD` and `STAMP`; `LANG_CODE=en\|ckb\|ar` picks the language |
 | `lib/screens/notifications.dart`, `lib/notices.dart` | The notification bell and centre; its session store ([docs/artisans.md](../docs/artisans.md#notification-centre-stage-105)). `integration_test/notifications_emulator_test.dart` needs `DEMO_PASSWORD` and `STAMP` and takes `LANG_CODE` |
+| `lib/push.dart`, `lib/push_firebase.dart` | Phone notifications: the session's push store and the only file that imports Firebase ([docs/artisans.md](../docs/artisans.md#push-notifications-phase-13-stage-131)). `test/fake_push.dart` simulates the phone's push service; `integration_test/push_adapter_emulator_test.dart` starts the real adapter on a device without registering |
 | `lib/screens/driver.dart`, `delivery_panel.dart` | Driver delivery: the Driver's workspace and delivery screen; the delivery section of an order (shop, Super Admin), the Customer's delivery card and the shop's pickup point |
 | `integration_test/delivery_journeys_emulator_test.dart`, `delivery_setup.dart` | The remaining delivery journeys on a device (offers, give back, withdraw, return, prepaid, custom order, recorded delivery, an ended session, a removed role); `LANG_CODE` picks the language; the setup is shared with the smoke test |
 | `integration_test/delivery_emulator_test.dart` | Delivery smoke test on a device: checkout to cash, one write-off, Arabic screens. Needs `DEMO_PASSWORD` and `STAMP` |
@@ -39,7 +40,7 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `integration_test/` | Phase 1 workflow on an emulator against a disposable server (see [docs/catalog.md](../docs/catalog.md)) |
 | `assets/fonts/` | Vazirmatn, Fraunces, Noto Naskh Arabic (SIL OFL) |
 
-State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only added packages are `http`, `material_ui`, `flutter_secure_storage` and `image_picker`.
+State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only added packages are `http`, `material_ui`, `flutter_secure_storage`, `image_picker`, `firebase_core` and `firebase_messaging`.
 
 ## Behaviour
 
@@ -48,13 +49,18 @@ State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only add
 - **Language:** a guest's choice stays on the device. After sign-in the account's language applies, and changing it in Profile saves it to the account.
 - **Kurdish:** Flutter has no Sorani strings, so its own widget labels (for example tooltips of built-in controls) appear in Arabic.
 
+## Phone notifications
+
+Android only, and only in a build that has `android/app/google-services.json` from the Firebase project (ignored by Git; the Gradle plugin is applied only when the file is there). Without it the app builds and runs as before, with no push and no switch. Release the app with the same file in place. Building also needs Android SDK Platform 34 (Gradle installs it); the minimum Android version is unchanged (7.0, SDK 24).
+
 ## Tests
 
 ```powershell
 flutter test
 ```
 
-`test/live_api_test.dart` (client), `test/live_ui_test.dart` (screens) `test/live_reviews_test.dart` and `test/live_reports_test.dart` (reviews, reports and moderation; they need only `LIVE_PASSWORD` of the Super Admin `root@example.test` and `API_URL`) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values:
+`test/live_api_test.dart` (client), `test/live_ui_test.dart` (screens) `test/live_reviews_test.dart` and `test/live_reports_test.dart` (reviews, reports and moderation; they need only `LIVE_PASSWORD` of the Super Admin `root@example.test` and `API_URL`) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values. `test/live_push_test.dart` also needs the server to run with `DJANGO_PUSH_PROVIDER=fcm` and the shell to hold that server's environment (see its header).
+
 
 ```powershell
 flutter test test/live_api_test.dart --dart-define=LIVE_EMAIL=<super admin email> --dart-define=LIVE_PASSWORD=<password> --dart-define=API_URL=http://127.0.0.1:8000/api

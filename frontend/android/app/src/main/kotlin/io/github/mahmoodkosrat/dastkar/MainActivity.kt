@@ -1,4 +1,4 @@
-package com.example.dastkar
+package io.github.mahmoodkosrat.dastkar
 
 import io.flutter.embedding.android.FlutterActivity
 
