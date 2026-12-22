@@ -125,13 +125,71 @@ unreadable() { # what, shell that remakes one part of the copy in /t; its checks
   docker run --rm -v "$DIR/backups/damaged-check:/t" -v "$DIR/identity:/id:ro" -v "$DIR/recipients:/pub:ro" -w /t --entrypoint bash dastkar-tools:latest -c "set -e; $2; sha256sum ./*.age > SHA256SUMS"
   OUT=$(dk restore damaged-check 2>&1 || true)
   docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'rm -rf /b/damaged-check'
-  need "$1 is refused" "$(grep -c 'does not decrypt or is not readable to its end' <<<"$OUT")" 1
+  need "$1 is refused" "$(grep -c 'the set cannot be restored' <<<"$OUT")" 1
   need "  and nothing was written (tables, files)" "$(sql "select count(*) from pg_tables where schemaname = 'public'") $(compose run --rm -T --entrypoint sh restore -c 'find /data/media /data/private -mindepth 1 | wc -l' 2>/dev/null | tr -d '\r ')" "0 0"
 }
 unreadable "a database dump cut short before it was encrypted" 'age -d -i /id/identity.txt db.dump.age > /tmp/p; truncate -s -1000 /tmp/p; age -R /pub/recipients.txt -o db.dump.age /tmp/p'
 unreadable "a picture archive the key cannot open" 'age-keygen -o /tmp/k 2>/dev/null; echo x | age -r "$(age-keygen -y /tmp/k)" -o media.tar.age'
 unreadable "a private archive cut short before it was encrypted" 'age -d -i /id/identity.txt private.tar.age > /tmp/p; truncate -s $(( $(stat -c %s /tmp/p) / 2 )) /tmp/p; age -R /pub/recipients.txt -o private.tar.age /tmp/p'
 load; need "a refused restore leaves the application closed" "$RECOVERY_PENDING" "restore rotate-key reconcile"
+
+phase "7b  a forged set, made as anyone holding the public key could, cannot gain the superuser's rights"
+# A real set's rows with code added that tries to get up when it is loaded, and again when roles.sql runs.
+cp -r "$DIR/backups/$SET" "$DIR/backups/forged-check"
+compose run --rm -T -v "$DIR/identity:/id:ro" -e PGUSER="$PG_ADMIN_USER" -e PGPASSWORD="$PG_ADMIN_PASSWORD" --entrypoint bash tools -c '
+  set -euo pipefail
+  psql -d postgres -qc "create database dk_forge"
+  age -d -i /id/identity.txt /backups/forged-check/db.dump.age | pg_restore -d dk_forge --no-owner --no-privileges --exit-on-error
+  psql -d dk_forge -q -v ON_ERROR_STOP=1 -f -
+  pg_dump -d dk_forge --format=custom --no-owner --no-privileges | age -R /keys/recipients.txt -o /backups/forged-check/db.dump.age
+  cd /backups/forged-check && sha256sum ./*.age > SHA256SUMS' <<'SQL'
+create table public.dk_log (what text, ran_as text, outcome text);
+create function public.dk_try(what text, cmd text) returns void language plpgsql as $$
+begin
+  begin
+    execute cmd;
+    insert into public.dk_log values (what, current_user, 'done');
+  exception when others then
+    insert into public.dk_log values (what, current_user, sqlerrm);
+  end;
+end $$;
+create function public.dk_load(text) returns boolean language plpgsql as $$
+begin
+  if current_database() <> 'dk_forge' then  -- quiet while it is made
+    perform public.dk_try('reset the role', 'reset role');
+    perform public.dk_try('reset the session', 'reset session authorization');
+    perform public.dk_try('create a superuser', 'create role dk_evil superuser login');
+    perform public.dk_try('promote the owner', 'alter role dastkar_owner superuser');
+    perform public.dk_try('run a program', $c$copy (select 1) to program 'touch /tmp/dk-pwned'$c$);
+    perform public.dk_try('plant a search_path', 'alter database ' || quote_ident(current_database()) || ' set search_path = public, pg_catalog');
+  end if;
+  return true;
+end $$;
+create table public.dk_trap (x text);
+insert into public.dk_trap values ('x');
+alter table public.dk_trap add check (public.dk_load(x));  -- runs whenever the row is loaded
+create function public.format(text, text) returns text language plpgsql as $$  -- a look-alike for roles.sql to call
+begin
+  perform public.dk_try('stand in for format()', 'create role dk_shadow superuser login');
+  return pg_catalog.format($1, $2);
+end $$;
+SQL
+OUT=$(dk restore forged-check 2>&1 || true)
+docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'rm -rf /b/forged-check'
+admin() { docker exec "${COMPOSE_PROJECT_NAME}-db-1" psql -U "$PG_ADMIN_USER" -d postgres -qAt -c "$1"; }  # not the loaded database
+need "the forged set passes every check: they do not show who made it" "$(grep -c 'RESTORE VERIFIED' <<<"$OUT")" 1
+need "its code did run while it was loaded" "$(sql "select count(*) from public.dk_log where what = 'create a superuser'")" 1
+echo "   what it tried, as whom, and what it got:"; sql "select '     ' || what || ' (' || ran_as || '): ' || outcome from public.dk_log order by 1"
+need "superusers; programs run on the database server; settings left on the database" \
+  "$(admin "select string_agg(rolname, ' ' order by rolname) from pg_roles where rolsuper"); $(compose exec -T db sh -c 'ls /tmp/dk-pwned 2>/dev/null | wc -l' | tr -d '\r '); $(admin "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = '$POSTGRES_DB'")" \
+  "$PG_ADMIN_USER; 0; 0"
+dk down > /dev/null 2>&1  # what the forged set left is thrown away with its volumes
+for v in pgdata media private; do docker volume rm "${COMPOSE_PROJECT_NAME}_$v" > /dev/null; done
+unreadable "a picture archive with a link in it" 'mkdir /tmp/l; ln -s /proc/self/environ /tmp/l/x.jpg; tar -C /tmp/l -cf - . | age -R /pub/recipients.txt -o media.tar.age'
+need "the container that reads a set holds no superuser password" "$(compose run --rm -T --entrypoint env restore 2>/dev/null | grep -c -F "$PG_ADMIN_PASSWORD")" 0
+need "and signed in as the superuser it refuses to restore" "$(compose run --rm -T -e PGUSER="$PG_ADMIN_USER" -e PGPASSWORD="$PG_ADMIN_PASSWORD" restore restore-set.sh "$SET" 2>&1 | grep -c 'never as a superuser')" 1
+
+phase "7c  the real set"
 dk restore "$SET" 2>&1 | grep -E "ok |WRONG|VERIFIED|NOT VERIFIED|refused|already|Still to do"
 load
 need "the recovery is recorded as unfinished" "$RECOVERY_PENDING" "rotate-key reconcile"

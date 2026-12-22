@@ -600,6 +600,8 @@ The owner conditionally approved the architecture and gave these decisions; wher
 - **Equipment.** A Windows laptop, an Android phone and an iPhone; no Mac. iOS builds need borrowed Mac access or free cloud CI, and nothing about iOS counts as verified before a successful device test. Without Apple's paid program there is no TestFlight and no iOS push.
 - **Order of work.** 13.2 local hardening, 13.3 local production rehearsal, 13.4 iOS compile check, 13.5 free server, 13.6 iOS device checkpoint, 13.1 push, 13.7 pilot readiness. Each stage waits for approval.
 - **Stage 13.2.** Complete and owner-approved (21 December 2026), with **R-19** done as read there: unsafe field names and characters answer `400` on every endpoint. Stage 13.3 is not authorized.
+- **Stage 13.3.** Complete and owner-approved (22 December 2026), then corrected the same day: a restore signs in as the migration owner, never as the superuser.
+- **Required in Stage 13.5 (22 December 2026).** Authenticated off-site transfer of backups and the security record to the owner's computer, and backup signing. Encryption and checksums do not establish that a backup is genuine. Signing is not protection against a source server that is already compromised.
 
 ## 14. Source and decision provenance
 

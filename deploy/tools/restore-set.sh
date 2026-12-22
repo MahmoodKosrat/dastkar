@@ -1,15 +1,19 @@
 #!/bin/bash
 # Restores one backup set into an empty database and two empty media folders, then checks the result against the
-# set's own manifest. The private key is mounted for this run only (/identity/identity.txt). Needs: PGHOST PGUSER
-# (a superuser) PGPASSWORD, TARGET_DB, the roles of deploy/roles.sql, /data/media, /data/private, /backups.
+# set's own manifest. The private key is mounted for this run only (/identity/identity.txt). Needs: PGHOST, PGUSER and
+# PGPASSWORD of the migration owner (dastkar_owner of deploy/roles.sql, never a superuser), TARGET_DB, /data/media,
+# /data/private, /backups. Nothing here shows who made a set: restore only one whose origin you trust.
 set -euo pipefail
 umask 077
 set_dir=/backups/${1:?name of the set}
 [ -d "$set_dir" ] || { echo "no such set: $1" >&2; exit 1; }
 identity=/identity/identity.txt
 target=${TARGET_DB:?}
-psql_admin() { PGDATABASE=postgres psql -X -qAt "$@"; }
+psql_server() { PGDATABASE=postgres psql -X -qAt "$@"; }
 decrypt() { age --decrypt -i "$identity" "$1"; }
+
+# Anyone with the public key can make a set, and SQL in it runs with the rights of the session that loads it.
+[ "$(psql_server -c 'show is_superuser')" = off ] || { echo "REFUSED: sign in as the migration owner (deploy/roles.sql makes it), never as a superuser" >&2; exit 1; }
 
 for part in db.dump.age media.tar.age private.tar.age manifest.txt.age; do
   { [ -s "$set_dir/$part" ] && grep -q -F "  ./$part" "$set_dir/SHA256SUMS"; } || { echo "the set is incomplete: $part is missing, empty or not listed" >&2; exit 1; }
@@ -21,23 +25,26 @@ field() { grep -o "\b$1=[^ ]*" <<<"$manifest" | head -1 | cut -d= -f2; }
 
 # Every part is read to its end before anything is written: age authenticates a whole stream, pg_restore and tar read a
 # whole archive. Nothing is kept. `cat` takes what a reader leaves behind, so age never meets a closed pipe.
-check() { decrypt "$set_dir/$1" | { "${@:2}" >/dev/null && cat >/dev/null; } || { echo "the set cannot be restored: $1 does not decrypt or is not readable to its end" >&2; exit 1; }; }
+check() { decrypt "$set_dir/$1" | { "${@:2}" >/dev/null && cat >/dev/null; } || { echo "the set cannot be restored: $1 $failure" >&2; exit 1; }; }
+# The servers follow links, so none may come out of a set: files and folders only.
+only_files() { tar --list --verbose --file - | awk '!/^[-d]/ { bad = 1 } END { exit bad }'; }
+failure="does not decrypt or is not readable to its end"
 check db.dump.age pg_restore --file=/dev/null
-check media.tar.age tar --list --file -
-check private.tar.age tar --list --file -
+failure="$failure, or holds more than files and folders"
+check media.tar.age only_files
+check private.tar.age only_files
 
-[ -n "$(psql_admin -c "select 1 from pg_roles where rolname = 'dastkar_owner'")" ] || { echo "run deploy/roles.sql first" >&2; exit 1; }
-if [ -n "$(psql_admin -c "select 1 from pg_database where datname = '$target'")" ]; then
+if [ -n "$(psql_server -c "select 1 from pg_database where datname = '$target'")" ]; then
   tables=$(PGDATABASE=$target psql -X -qAt -c "select count(*) from pg_tables where schemaname = 'public'")
   [ "$tables" = 0 ] || { echo "$target already holds $tables tables: restore only into an empty database" >&2; exit 1; }
 else
-  psql_admin -c "create database \"$target\" owner dastkar_owner" >/dev/null
+  psql_server -c "create database \"$target\" owner dastkar_owner" >/dev/null
 fi
 for folder in /data/media /data/private; do
   [ -z "$(find "$folder" -mindepth 1 -print -quit)" ] || { echo "$folder is not empty" >&2; exit 1; }
 done
 
-decrypt "$set_dir/db.dump.age" | PGDATABASE=$target pg_restore --dbname="$target" --no-owner --no-privileges --role=dastkar_owner --exit-on-error
+decrypt "$set_dir/db.dump.age" | PGDATABASE=$target pg_restore --dbname="$target" --no-owner --no-privileges --exit-on-error
 decrypt "$set_dir/media.tar.age" | tar -C /data/media --extract --no-same-owner --no-overwrite-dir --file -
 decrypt "$set_dir/private.tar.age" | tar -C /data/private --extract --no-same-owner --no-overwrite-dir --file -
 

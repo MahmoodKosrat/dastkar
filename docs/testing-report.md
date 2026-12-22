@@ -1816,3 +1816,22 @@ Asked for by the owner before closing the stage ("conditionally technically acce
 6. **Every part is decrypted and read before a restore writes.** Asked for after items 1 to 5. *Not true as built:* only the manifest was decrypted first. Restored into an empty scratch database, a set with a cut-short dump, one with a picture archive for another key and one with a cut-short private archive (checksums matching each time) failed only after 49 tables had been written, the last also 19 pictures. `restore-set.sh` now decrypts all three parts and has `pg_restore --file=/dev/null` or `tar --list` read each to its end before it creates or writes anything: the same three are refused with **0 tables and 0 files**, and a good set restores and verifies. `deploy/drill.sh` (complete, exit 0) repeats the three refusals on the lost-server machine, then restores the good set. The drill's public picture folder was empty, so one made-up public picture was backed up and restored into the scratch database (28 files, `RESTORE VERIFIED`). The roles and their rights are still set up on the empty database before the check. Limit: a dump that reads to its end but that the server refuses to load still leaves a partial restore; the recovery stays pending and the application closed. A picture archive already cut exactly between two files before encryption also lists without error (tried): the manifest's hashes catch it only after writing. A failing `tar` aborts the backup, and a cut in the encrypted file fails to decrypt. Each part is now decrypted twice; the added time at real data size is untested. Other suites were not rerun.
 
 **Acceptance (22 December 2026).** The owner approved the recovery-gate fix and the added backup safeguards, and Stage 13.3 is complete. The limits and the not-tested list above stand, as do the later Phase 13 stages; nothing is deployed and this is not a claim of production readiness.
+
+### Stage 13.3 correction: a restore without superuser rights (22 December 2026)
+
+Found in a security review of the pushed commit, after closure; the fix was authorized by the owner. The new checks were first run against the old code, through the normal `dastkar.sh restore`:
+
+- a set made with the public key passed every check and read `RESTORE VERIFIED`;
+- the restore signed in as the superuser and only switched role (`--role=dastkar_owner`), so code in that set switched back: it **created a superuser, made `dastkar_owner` one and ran a program on the database server**;
+- `roles.sql`, run by the superuser on the restored database straight afterwards, called a look-alike `format()` planted in it, a second way up that the review did not name;
+- a picture archive holding a link (`x.jpg -> /proc/self/environ`) was written to the pictures folder as a link, which the servers would follow (found while checking; serving through it was not tried).
+
+Changed: the `restore` service signs in as `dastkar_owner` and holds no superuser password; `restore-set.sh` refuses a superuser login and any archive entry that is not a file or folder; `roles.sql` sets `search_path = pg_catalog` before anything else, names its tables with the schema and clears settings stored on the database.
+
+| What | Result |
+|---|---|
+| Drill step 7b on the old code | failed as above: superusers `dastkar_owner dk_evil dk_shadow rehearsal_admin`, a program run, a setting left on the database |
+| Drill, complete, fixed code | 62 steps ok, exit 0. The same forged set still loads and reads `RESTORE VERIFIED`; as `dastkar_owner`, creating a superuser, promoting itself and running a program are refused; resetting the role or session changes nothing; the planted `search_path` is cleared; the look-alike is never called. A link archive is refused with nothing written; the restore container holds no superuser password; a superuser login is refused |
+| `rehearse.sh roles`, on a database restored the new way | **62 of 62** (11 new, signed in as the owner) |
+
+**Still true:** encryption and checksums do not establish authenticity. A forged set is accepted and decides the restored data and database code. Signing and authenticated off-site transfer are required in Stage 13.5, and signing will not protect against a source server already compromised. Not rerun: unit tests, end-to-end scripts, proxy and job checks (no application code changed).

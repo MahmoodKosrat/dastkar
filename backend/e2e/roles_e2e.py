@@ -63,6 +63,29 @@ check("every object is the owner's", scalar(app, """select count(*) from (
     where o <> 'dastkar_owner'"""), 0)
 check("the database is the owner's", scalar(app, "select pg_get_userbyid(datdba) from pg_database where datname = current_database()"), "dastkar_owner")
 
+print("-- signed in as the migration owner, as a restore is: no way up")
+superuser = scalar(app, "select rolname from pg_roles where rolsuper order by oid limit 1")
+with connect("dastkar_owner") as conn:
+    conn.execute("RESET SESSION AUTHORIZATION")
+    conn.execute("RESET ROLE")
+    check("resetting the session and the role leaves the owner, not a superuser",
+          conn.execute("select session_user::text, current_user::text, current_setting('is_superuser')").fetchone(), ("dastkar_owner", "dastkar_owner", "off"))
+    conn.rollback()
+for name, sql in [
+    ("take the superuser's role", f'SET ROLE "{superuser}"'),
+    ("sign in again as the superuser", f'SET SESSION AUTHORIZATION "{superuser}"'),
+    ("promote itself", "ALTER ROLE dastkar_owner SUPERUSER"),
+    ("create a role", "CREATE ROLE rehearsal_r"),
+    ("run a program", "COPY (SELECT 1) TO PROGRAM 'id'"),
+    ("read a server file", "SELECT pg_read_file('/etc/passwd')"),
+    ("read the database roles' own password hashes", "SELECT rolpassword FROM pg_authid"),
+    ("load native code", "CREATE FUNCTION public.rehearsal_f() RETURNS void LANGUAGE c AS 'plpgsql', 'x'"),
+    ("create an extension that reaches outside", "CREATE EXTENSION dblink"),
+    ("make an event trigger", "CREATE FUNCTION public.rehearsal_e() RETURNS event_trigger LANGUAGE plpgsql AS 'begin end';"
+                              "CREATE EVENT TRIGGER rehearsal_t ON ddl_command_start EXECUTE FUNCTION public.rehearsal_e()"),
+]:
+    check(f"owner: {name}", attempt("dastkar_owner", sql), "42501")
+
 print("-- refused to the server's role")
 DENIED = [
     ("change the audit history", "UPDATE accounts_auditlog SET action = action"),

@@ -121,13 +121,14 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-  # A restore runs as the database's superuser, writes the folders and reads the private key (given only for that run).
+  # A restore signs in as the migration owner, never as the superuser: a set does not show who made it, and SQL in it runs
+  # with the rights of the session that loads it. It writes the folders and reads the private key (given only for that run).
   restore:
     <<: *tools
     environment:
       PGHOST: db
-      PGUSER: ${PG_ADMIN_USER:?}
-      PGPASSWORD: ${PG_ADMIN_PASSWORD:?}
+      PGUSER: dastkar_owner
+      PGPASSWORD: ${DB_OWNER_PASSWORD:?}
       TARGET_DB: ${POSTGRES_DB:?}
     volumes:
       - media:/data/media

@@ -9,6 +9,9 @@
 \set owner_pw `printenv DB_OWNER_PASSWORD`
 \set app_pw `printenv DB_APP_PASSWORD`
 \set backup_pw `printenv DB_BACKUP_PASSWORD`
+-- This runs as the superuser on a database that may have come from a backup set, so names are looked up in pg_catalog
+-- only: nothing kept in the database can stand in for a built-in function.
+SET search_path = pg_catalog;
 SELECT current_database() AS db, (:'owner_pw' = '' OR :'app_pw' = '' OR :'backup_pw' = '') AS missing,
        (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS super \gset
 \if :missing
@@ -37,6 +40,7 @@ GRANT pg_read_all_data TO dastkar_backup;
 -- Everything belongs to the owner, whoever created it (a database made by the image's bootstrap user, or a restore).
 ALTER DATABASE :"db" OWNER TO dastkar_owner;
 ALTER SCHEMA public OWNER TO dastkar_owner;
+ALTER DATABASE :"db" RESET ALL;  -- this project sets nothing on the database; a loaded set may have
 SELECT format('ALTER TABLE public.%I OWNER TO dastkar_owner', tablename) FROM pg_tables
   WHERE schemaname = 'public' AND tableowner <> 'dastkar_owner' \gexec
 SELECT format('ALTER SEQUENCE public.%I OWNER TO dastkar_owner', sequencename) FROM pg_sequences
@@ -57,9 +61,9 @@ GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO dastkar_app;
 -- ...but not the record of migrations, the content types and permissions (only `migrate` writes them), and the audit
 -- history can only grow.
 -- (On a new database these tables do not exist yet; this runs again after `migrate`.)
-SELECT format('REVOKE INSERT, UPDATE, DELETE ON %I FROM dastkar_app', t)
+SELECT format('REVOKE INSERT, UPDATE, DELETE ON public.%I FROM dastkar_app', t)
   FROM unnest(ARRAY['django_migrations', 'django_content_type', 'auth_permission']) t WHERE to_regclass('public.' || t) IS NOT NULL \gexec
-SELECT 'REVOKE UPDATE, DELETE ON accounts_auditlog FROM dastkar_app' WHERE to_regclass('public.accounts_auditlog') IS NOT NULL \gexec
+SELECT 'REVOKE UPDATE, DELETE ON public.accounts_auditlog FROM dastkar_app' WHERE to_regclass('public.accounts_auditlog') IS NOT NULL \gexec
 -- A table a later migration creates gives the server row access too; restrict any that should not (and add it above).
 ALTER DEFAULT PRIVILEGES FOR ROLE dastkar_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO dastkar_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE dastkar_owner IN SCHEMA public GRANT USAGE ON SEQUENCES TO dastkar_app;
