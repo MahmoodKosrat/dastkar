@@ -602,7 +602,8 @@ The owner conditionally approved the architecture and gave these decisions; wher
 - **Stage 13.2.** Complete and owner-approved (21 December 2026), with **R-19** done as read there: unsafe field names and characters answer `400` on every endpoint. Stage 13.3 is not authorized.
 - **Stage 13.3.** Complete and owner-approved (22 December 2026), then corrected the same day: a restore signs in as the migration owner, never as the superuser.
 - **Stage 13.4.** Complete and owner-approved (22 December 2026): an unsigned iOS release build succeeded on free cloud CI. This shows compilation only; the device test of Stage 13.6 is still required.
-- **Required in Stage 13.5 (22 December 2026).** Authenticated off-site transfer of backups and the security record to the owner's computer, and backup signing. Encryption and checksums do not establish that a backup is genuine. Signing is not protection against a source server that is already compromised.
+- **Required in Stage 13.5 (22 December 2026).** Authenticated off-site transfer of backups and the security record to the owner's computer, and backup signing. Encryption and checksums do not establish that a backup is genuine. Signing is not protection against a source server that is already compromised. Both are built and rehearsed locally (22 December 2026); no server exists yet.
+- **Stage 13.5.** The deployment preparation is complete and owner-approved (22 December 2026). The stage is not complete: the hosting choice, a server and a pull and restore on it remain.
 
 ## 14. Source and decision provenance
 

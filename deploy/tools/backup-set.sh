@@ -4,7 +4,7 @@
 # open them. The application must be stopped while this runs (deploy/dastkar.sh does that), so the pictures and the rows
 # are of one moment. Needs: PGHOST PGDATABASE PGUSER PGPASSWORD; /data/media and /data/private; /keys; /backups.
 set -euo pipefail
-umask 077
+umask 027  # the group (10001) may read: the server's read-only account copies the sets
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 partial=/backups/.partial-$stamp
 final=/backups/dastkar-set-$stamp

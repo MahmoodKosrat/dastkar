@@ -6,6 +6,7 @@
 #   rehearse.sh up       start the stack, create a Super Admin, the catalog, and fetch the certificate authority
 #   rehearse.sh status | down | destroy     (destroy removes this project's containers, volumes and network, nothing else)
 #   rehearse.sh jobs     the scheduled jobs: effects, failures, one at a time
+#   rehearse.sh offsite  the owner's pull over SSH, signatures, and what a restore accepts (offsite-test.sh)
 #   rehearse.sh logs     what reaches the logs: a 500, a database outage, and no secrets
 #   rehearse.sh roles    what each database role may and may not do (e2e/roles_e2e.py)
 #   rehearse.sh e2e <script>   an existing e2e script (security_e2e.py ...) through the proxy, as the restricted role
@@ -29,7 +30,7 @@ guard() { # nothing but the rehearsal's own project may be destroyed
 
 case "${1:?init|up|status|down|destroy|probe}" in
   init)
-    mkdir -p "$DIR"/{secrets,identity,recipients,backups,seclog,pulled,lock,ca}
+    mkdir -p "$DIR"/{secrets,identity,recipients,signers,backups,seclog,pulled,lock,ca}
     if [ ! -f "$ENV_FILE" ]; then
       umask 077
       cat > "$ENV_FILE" <<ENV
@@ -55,6 +56,7 @@ SECLOG_DIR="$DIR/seclog"
 BACKUP_DIR="$DIR/backups"
 RECIPIENTS_DIR="$DIR/recipients"
 IDENTITY_DIR="$DIR/identity"
+SIGNERS_DIR="$DIR/signers"
 LOCK_DIR="$DIR/lock"
 BACKUP_LOCK_WAIT="5"
 ENV
@@ -143,6 +145,7 @@ ENV
     expect "the backup finished" "$(grep -c 'job backup finished with status 0' "$DIR/overlap-backup.txt")" 1
     expect "and the lock is released" "$(ls "$LOCK_DIR" | wc -l | tr -d ' ')" 0
     echo; echo "$pass passed, $fail failed"; [ $fail = 0 ] ;;
+  offsite) exec "$here/offsite-test.sh" ;;
   logs)
     # What reaches the logs: a 500 and a database outage are recorded, and no secret that came with a request is.
     load; guard

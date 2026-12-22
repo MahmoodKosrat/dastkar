@@ -2,7 +2,8 @@
 # Restores one backup set into an empty database and two empty media folders, then checks the result against the
 # set's own manifest. The private key is mounted for this run only (/identity/identity.txt). Needs: PGHOST, PGUSER and
 # PGPASSWORD of the migration owner (dastkar_owner of deploy/roles.sql, never a superuser), TARGET_DB, /data/media,
-# /data/private, /backups. Nothing here shows who made a set: restore only one whose origin you trust.
+# /data/private, /backups, /signers. A set is restored only with the owner's signature (deploy/offsite.sh), which says
+# the owner pulled it, not that the server it came from was sound.
 set -euo pipefail
 umask 077
 set_dir=/backups/${1:?name of the set}
@@ -18,6 +19,13 @@ decrypt() { age --decrypt -i "$identity" "$1"; }
 for part in db.dump.age media.tar.age private.tar.age manifest.txt.age; do
   { [ -s "$set_dir/$part" ] && grep -q -F "  ./$part" "$set_dir/SHA256SUMS"; } || { echo "the set is incomplete: $part is missing, empty or not listed" >&2; exit 1; }
 done
+# Before anything is opened: the owner signed this name with these checksums. The public key is the restoring machine's
+# own (/signers), never one that came with the set. There is no way round it.
+signers=/signers/allowed_signers
+{ [ -s "$signers" ] && [ -r "$signers" ]; } || { echo "REFUSED: no allowed_signers: give this machine the owner's public signing key (SIGNERS_DIR, mode 0644)" >&2; exit 1; }
+[ -s "$set_dir/SIGNATURE" ] || { echo "REFUSED: the set is not signed: sign it on the owner's computer (deploy/offsite.sh)" >&2; exit 1; }
+{ printf 'dastkar-set %s\n' "$1"; cat "$set_dir/SHA256SUMS"; } | ssh-keygen -Y verify -f "$signers" -I owner -n dastkar-backup -s "$set_dir/SIGNATURE" >/dev/null 2>&1 \
+  || { echo "REFUSED: the signature does not match: this is not what the owner signed under this name" >&2; exit 1; }
 (cd "$set_dir" && sha256sum --check --quiet SHA256SUMS) || { echo "the set does not match its checksums" >&2; exit 1; }
 manifest=$(decrypt "$set_dir/manifest.txt.age")
 field() { grep -o "\b$1=[^ ]*" <<<"$manifest" | head -1 | cut -d= -f2; }

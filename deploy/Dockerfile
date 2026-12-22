@@ -3,7 +3,8 @@
 FROM python:3.14-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 # The folders the settings name (DJANGO_MEDIA_ROOT and the others) are volumes; a new volume copies this ownership.
-RUN useradd --system --uid 10001 --user-group --home-dir /nonexistent --shell /usr/sbin/nologin app \
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin app \
  && mkdir -p /srv/dastkar/media /srv/dastkar/private /var/log/dastkar \
  && chown app:app /srv/dastkar/media /srv/dastkar/private /var/log/dastkar
 WORKDIR /app

@@ -4,7 +4,8 @@
 # `dastkar` is refused.
 #   build | up | migrate | roles | reopen | down | logs <service> | manage <args> | owner-manage <args>
 #   job expire|tokens|media-check|backup      what the scheduler runs (deploy/systemd), one at a time
-#   keygen                                    a new key pair: the private half stays where IDENTITY_DIR says, never on a server
+#   keygen                                    a new key pair, on the owner's computer: the private half never goes to a server
+#   restore-key                               on a server being restored: a one-time key, removed after a verified restore
 #   restore <set>                             into an empty database and empty media folders; begins a recovery (see below)
 #   rotate-key                                a new DJANGO_SECRET_KEY: every session ends
 #   finish-recovery --security-actions-redone  ends a recovery
@@ -98,6 +99,12 @@ case "${1:?command}" in
     docker run --rm -v "$IDENTITY_DIR:/id" -v "$RECIPIENTS_DIR:/pub" --entrypoint bash "dastkar-tools:${IMAGE_TAG:-latest}" -c \
       'set -e; umask 077; [ ! -e /id/identity.txt ] || { echo "a key already exists: not replaced" >&2; exit 1; }
        age-keygen -o /id/identity.txt 2>/dev/null; age-keygen -y /id/identity.txt > /pub/recipients.txt' ;;
+  restore-key)
+    : "${IDENTITY_DIR:?}"
+    mkdir -p "$IDENTITY_DIR"
+    docker run --rm -v "$IDENTITY_DIR:/id" --entrypoint bash "dastkar-tools:${IMAGE_TAG:-latest}" -c \
+      'set -e; umask 077; [ ! -e /id/identity.txt ] || { echo "a key already exists: not replaced" >&2; exit 1; }
+       age-keygen -o /id/identity.txt 2>/dev/null; touch /id/one-time; age-keygen -y /id/identity.txt' ;;
   restore)
     set_name=${2:?name of the set}
     [ -z "$(compose ps --status running --quiet web)" ] || { echo "stop the application first: dastkar.sh down" >&2; exit 1; }
@@ -108,6 +115,10 @@ case "${1:?command}" in
     compose run --rm -T restore restore-set.sh "$set_name"
     roles
     set_var RECOVERY_PENDING "rotate-key reconcile"
+    # A set prepared for this restore is useless without its key, and would clash with the owner's copy at the next pull.
+    docker run --rm -e "SET=$set_name" -v "$IDENTITY_DIR:/id" -v "${BACKUP_DIR:?}:/backups" --entrypoint bash "dastkar-tools:${IMAGE_TAG:-latest}" -c \
+      'set -e; [ -e /id/one-time ] || exit 0; rm /id/identity.txt /id/one-time; echo "the one-time restore key was removed"
+       if [[ "$SET" =~ ^dastkar-set-[0-9]{8}T[0-9]{6}Z$ ]]; then rm -rf -- "/backups/$SET"; echo "the copy of $SET prepared for it was removed; yours is untouched"; fi'
     say "restore verified. Still to do, in this order: rotate-key; reopen (set RECOVERY_ALLOW_FROM to your address first); list_security_actions and do each again; finish-recovery --security-actions-redone" ;;
   rotate-key)
     key=$(docker run --rm --entrypoint python "dastkar-tools:${IMAGE_TAG:-latest}" -c 'import secrets; print(secrets.token_urlsafe(64))')

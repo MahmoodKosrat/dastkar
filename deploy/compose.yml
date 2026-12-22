@@ -28,6 +28,7 @@ services:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?}
       DJANGO_NUM_PROXIES: "1"
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-3}
       DJANGO_TRUSTED_PROXIES: ${CADDY_IP:?}/32
       FORWARDED_ALLOW_IPS: ${CADDY_IP:?}
       DJANGO_MEDIA_ROOT: /srv/dastkar/media
@@ -111,6 +112,8 @@ services:
       PGDATABASE: ${POSTGRES_DB:?}
       PGUSER: dastkar_backup
       PGPASSWORD: ${DB_BACKUP_PASSWORD:?}
+      KEEP_DAILY: ${KEEP_DAILY:-14}
+      KEEP_WEEKLY: ${KEEP_WEEKLY:-4}
     volumes:
       - media:/data/media:ro
       - private:/data/private:ro
@@ -122,7 +125,8 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
   # A restore signs in as the migration owner, never as the superuser: a set does not show who made it, and SQL in it runs
-  # with the rights of the session that loads it. It writes the folders and reads the private key (given only for that run).
+  # with the rights of the session that loads it. It writes the folders, checks the owner's signature (SIGNERS_DIR, public)
+  # and reads a private key made for this one restore (IDENTITY_DIR); the owner's own never comes to a server.
   restore:
     <<: *tools
     environment:
@@ -135,6 +139,7 @@ services:
       - private:/data/private
       - ${BACKUP_DIR:?}:/backups:ro
       - ${IDENTITY_DIR:-/nonexistent}:/identity:ro
+      - ${SIGNERS_DIR:-/nonexistent}:/signers:ro
 
 networks:
   app:

@@ -95,7 +95,7 @@ Run every five minutes: `expire_orders`, `expire_custom_requests`, `prune_thrott
 
 ### The production stack (Docker, Caddy, Gunicorn)
 
-[`deploy/`](deploy/) is what a server runs, and the rehearsal of it on this computer: `compose.yml` (PostgreSQL, Gunicorn and Caddy; only Caddy is published), `Caddyfile` (HTTPS, public pictures at `/media/`, size limits, closed mode after a restore), `roles.sql` (the three database roles), `dastkar.sh` (build, up, migrate, jobs, backup, restore, rotate-key), `tools/` (encrypted backup, restore and retention), `systemd/` and `environment.example`. Nothing in it reads `backend/.env`.
+[`deploy/`](deploy/) is what a server runs, and the rehearsal of it on this computer: `compose.yml` (PostgreSQL, Gunicorn and Caddy; only Caddy is published), `Caddyfile` (HTTPS, public pictures at `/media/`, size limits, closed mode after a restore), `roles.sql` (the three database roles), `dastkar.sh` (build, up, migrate, jobs, backup, restore, rotate-key), `tools/` (encrypted backup, restore and retention), `offsite.sh` (the owner's computer: pull, sign, verify), `sshd/` (the server's pull-only account), `systemd/` and `environment.example`. Nothing in it reads `backend/.env`. How to set up a server: [Deploying the pilot server](#deploying-the-pilot-server).
 
 The rehearsal needs Docker and uses its own database, secrets, pictures and certificate authority in `~/DastkarRehearsal`, reachable only on 127.0.0.1. From the project root, in Git Bash:
 
@@ -105,6 +105,7 @@ deploy/rehearse.sh up
 deploy/rehearse.sh proxy
 deploy/rehearse.sh roles
 deploy/rehearse.sh jobs
+deploy/rehearse.sh offsite
 deploy/rehearse.sh logs
 deploy/rehearse.sh e2e security_e2e.py
 deploy/drill.sh
@@ -234,3 +235,68 @@ These are Django's built-in permission tables. Admin permissions are stored in t
 ## App ID
 
 The Android and iOS application ID is still the placeholder `com.example.dastkar`. Change it before distributing the app.
+
+## Deploying the pilot server
+
+Stage 13.5 preparation, complete and owner-approved (22 December 2026); the stage itself is not complete. **Nothing is deployed and no account exists.**
+
+### Where to host
+
+1. **A university server**, if the university's IT office confirms all of this in writing: root access and Docker; at least 1 GiB of memory (2 is better) and 30 GB of disk; a public address with ports 80 and 443 open, and SSH; a DNS name; who else has administrator access (they can read the database and pictures); until when it is available.
+2. Otherwise **Azure for Students** ([terms](https://azure.microsoft.com/en-us/pricing/offers/ms-azr-0170p/), [free services](https://azure.microsoft.com/en-us/pricing/free-services)): for full-time students aged 18 or more, checked by university email; no credit card; $100 for 12 months, renewable while a student; the subscription is disabled when the credit is spent. **Never upgrade it to pay-as-you-go**, which is what would allow charges. Whether a spending limit applies to it, and whether Iraq is one of its countries, is not stated: check at sign-up, with the allowed regions and VM quota.
+   - Virtual machine `B2ats_v2` (2 vCPU, 1 GiB, x86; 750 free hours a month for 12 months; the yearly $100 renews, but the free hours are not said to), Ubuntu LTS.
+   - Disk: **Standard SSD, 32 GB** (about $2.40 a month; the portal's default premium disk costs more than double). Static public IPv4: about $3.65 a month. Together about $73 a year of the $100 (West Europe list prices); whether either is free for students is not confirmed. A 64 GB disk would exceed the credit.
+3. Not recommended: Oracle Always Free (more memory, but idle machines can be reclaimed and its sign-up terms could not be checked) and Google's free tier (needs a billing account and can charge).
+
+### What it needs
+
+Measured on the rehearsal with little data (a 14 MB database) and `GUNICORN_WORKERS="2"`: ordinary requests, a backup and the expiry job peak at about 142 MiB (application), 103 MiB (database), 23 MiB (Caddy) and 62 MiB (one command), and 600 requests under 564 MiB of hard limits all answered. Two 4096×4096 pictures uploaded at once are much heavier: the application reaches about 390 MiB (capped at 300 MiB, one upload failed with `503` and a process was killed for memory). The app scales pictures down before sending them, but the server must survive the large case. So a 1 GiB machine **should be enough for a small pilot with 2 GB of swap, and is tight**; 2 GiB is comfortable. Confirm on the real machine: the operating system's and Docker's own share, real data and real traffic were not measured.
+
+Disk (estimate): each backup set holds a full copy of the pictures. On 32 GB, pictures can reach about 1 GB with the default 18 sets, or about 2 GB with `KEEP_DAILY="7"` and `KEEP_WEEKLY="2"`.
+
+**Choose the host name before building the app**, which has the address compiled in. Use a university name or a free name on its own domain such as DuckDNS. An Azure `*.cloudapp.azure.com` name is not on the public suffix list, so it shares Let's Encrypt's certificate limits with every other Azure user.
+
+### Server checklist
+
+1. Ubuntu LTS; administrator SSH by key only; firewall open for 22, 80 and 443 only; automatic security updates; Docker Engine with the compose plugin; 2 GB swap.
+2. Accounts: `sudo groupadd --gid 10001 dastkar-files`; the job account `sudo useradd --system --user-group --groups docker dastkar` (the `docker` group equals root: nobody else belongs in it); the copy account `sudo useradd --system --no-create-home --gid 10001 --shell /usr/sbin/nologin dastkar-pull`, **not** in the `docker` group.
+3. Folders: `sudo install -d -m 0755 /srv/dastkar-export`; `sudo install -d -o 10001 -g 10001 -m 0750 /srv/dastkar-export/backups /srv/dastkar-export/record`; `sudo install -d -o 10001 -g 10001 -m 0700 /etc/dastkar/restore-key`; `sudo install -d -m 0755 /etc/dastkar/recipients /etc/dastkar/signers`.
+4. The repository at `/opt/dastkar`; `/etc/dastkar/dastkar.env` from [`deploy/environment.example`](deploy/environment.example), owned by `dastkar`, mode 0600, every secret generated on the server; the owner's `recipients.txt` in `/etc/dastkar/recipients/` (mode 0644, as `allowed_signers` must be at a restore). Bring the private repository over with a read-only deploy key or as a copied archive, never with a personal token.
+5. Copy [`deploy/sshd/dastkar-pull.conf`](deploy/sshd/dastkar-pull.conf) to `/etc/ssh/sshd_config.d/`; put the owner's `pull_key.pub` in `/etc/dastkar/pull_authorized_keys` (root's, 0644); `sudo sshd -t`, then restart SSH. Read the server's host key **from the provider's console** (`cat /etc/ssh/ssh_host_ed25519_key.pub`).
+6. Point the DNS name at the server and open 80 and 443 **before** the first start (failed certificate attempts are rate-limited). Then `sudo env ENV_FILE=/etc/dastkar/dastkar.env /opt/dastkar/deploy/dastkar.sh build` and `... up`. Run `build`, `up`, `restore-key`, `restore`, `rotate-key`, `reopen` and `finish-recovery` this way, with `sudo`: they rewrite the environment file, which the job account cannot do in `/etc/dastkar` (the timers' jobs need no `sudo`). Then create the Super Admin yourself; seed the catalog.
+7. Scheduled jobs: copy `deploy/systemd/*` to `/etc/systemd/system/`, `sudo systemctl enable --now dastkar-{expire,tokens,backup,media-check}.timer`, then run one backup by hand (`systemctl start dastkar-job@backup`) and read its log. Times are the server's time zone (on a UTC machine, the 02:30 backup runs at 05:30 in Erbil).
+8. Pull, sign and verify once from the owner's computer, and restore that set onto a second, empty machine or a rehearsal before real data arrives.
+
+| Job | When | What |
+|---|---|---|
+| `expire` | every 5 minutes | overdue orders and custom requests, old rate-limit counters |
+| `tokens` | daily 03:10 | expired session records |
+| `backup` | daily 02:30 | one encrypted set; the site answers 503 meanwhile |
+| `media-check` | Monday 04:00 | every picture a row names exists |
+
+### The owner's computer
+
+Once, in Git Bash, from the project folder. `~/DastkarOffsite` must never be a synced folder; keep a second copy of `identity.txt` and `signing_key` offline. Losing `identity.txt` loses every backup.
+
+```bash
+export MSYS_NO_PATHCONV=1
+mkdir ~/DastkarOffsite
+docker build -t dastkar-tools deploy/tools
+ssh-keygen -t ed25519 -N "" -C dastkar-pull -f ~/DastkarOffsite/pull_key
+ssh-keygen -t ed25519 -C dastkar-signing -f ~/DastkarOffsite/signing_key   # give this one a passphrase
+echo "owner namespaces=\"dastkar-backup\" $(cat ~/DastkarOffsite/signing_key.pub)" > ~/DastkarOffsite/allowed_signers
+docker run --rm -v "$(cygpath -m ~/DastkarOffsite):/k" --entrypoint bash dastkar-tools -c 'age-keygen -o /k/identity.txt && age-keygen -y /k/identity.txt > /k/recipients.txt'
+```
+
+Then write `~/DastkarOffsite/offsite.env` (`PULL_HOST=name`, `PULL_PORT=22`) and `~/DastkarOffsite/known_hosts` (`name` followed by the host key line read from the console).
+
+- `deploy/offsite.sh pull` fetches new sets and the security record. It raises `ALARM` and fails if a set here differs from the server's, the record was rewritten or shortened, or the newest set is older than 48 hours. It needs no Docker and no private key but the pull key.
+- `deploy/offsite.sh sign` and `verify`, by hand, at least weekly. `sign` asks for the passphrase once per new set and once for the record. **A set that was not pulled and signed cannot be restored.**
+
+A daily pull on Windows (not registered by anything here; put your project path in it):
+
+```powershell
+Register-ScheduledTask -TaskName 'Dastkar pull' -Trigger (New-ScheduledTaskTrigger -Daily -At 1pm) -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable) -Action (New-ScheduledTaskAction -Execute 'C:\Program Files\Git\bin\bash.exe' -Argument '-lc "/c/path/to/DastKar/deploy/offsite.sh pull >> ~/DastkarOffsite/pull.log 2>&1"')
+```
+
+Nobody is told when it fails: read `pull.log`, or the task's last result, regularly.

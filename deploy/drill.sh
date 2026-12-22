@@ -1,7 +1,8 @@
 #!/bin/bash
 # The recovery drill (Stage 13.3), on the running rehearsal (deploy/rehearse.sh up, with data in it): a backup, a "server
 # lost" disaster, a restore on an empty machine, the ending of every old session, and doing again what was done after the
-# backup. Prints what happened; any step that does not turn out as it should stops the drill.
+# backup. A set is restored only with the owner's signature and with a key made for that one restore (Stage 13.5); the
+# transfer itself is offsite-test.sh. Prints what happened; any step that does not turn out as it should stops the drill.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 here=$(cd "$(dirname "$0")" && pwd)
@@ -30,11 +31,22 @@ wait_health() { for _ in $(seq 1 40); do [ "$(code "$BASE/api/health/" 2>/dev/nu
 
 dk manage prune_throttles --all | tail -1
 set_env RECOVERY_ALLOW_FROM ""   # from an earlier run
+# The owner's folder (on the owner's computer, in real life) and what the server is given from it: a public key.
+O=$DIR/owner; mkdir -p "$O/sets" "$O/record" "$DIR/signers"
+[ -f "$O/signing_key" ] || ssh-keygen -q -t ed25519 -N "" -f "$O/signing_key" -C rehearsal
+echo "owner namespaces=\"dastkar-backup\" $(cat "$O/signing_key.pub")" > "$O/allowed_signers"; cp "$O/allowed_signers" "$DIR/signers/"
+printf 'OWNER_IDENTITY=%s\n' "$DIR/identity/identity.txt" > "$O/offsite.env"
+set_env SIGNERS_DIR "$DIR/signers"; set_env BACKUP_DIR "$DIR/backups"; set_env IDENTITY_DIR "$DIR/identity"
+owner() { OFFSITE_DIR="$O" "$here/offsite.sh" "$@"; }
+sign_as_owner() { { printf 'dastkar-set %s\n' "$(basename "$1")"; cat "$1/SHA256SUMS"; } | ssh-keygen -q -Y sign -f "$O/signing_key" -n dastkar-backup > "$1/SIGNATURE"; }
 
 phase "1  the state before the backup"
-read -r WID WE <<<"$(sql "select id, email from accounts_user where email ~ '^(buyer|stranger|author)[0-9]+@example.test$' and is_active and deleted_at is null order by id limit 1" | tr '|' ' ')"
-read -r XID XE <<<"$(sql "select id, email from accounts_user where email ~ '^(buyer|stranger|author)[0-9]+@example.test$' and is_active and deleted_at is null and id <> $WID order by id limit 1" | tr '|' ' ')"
-read -r YID YE <<<"$(sql "select id, email from accounts_user where email ~ '^(buyer|stranger|author)[0-9]+@example.test$' and is_active and deleted_at is null and id not in ($WID, $XID) order by id limit 1" | tr '|' ' ')"
+new_account() {  # prints "id email"; the drill makes its own, since each run suspends one and deletes one
+  local e="drill$1-$RANDOM$RANDOM@example.test"
+  need "an account for the drill registers" "$(code -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$e\",\"full_name\":\"Drill\",\"phone_number\":\"$(printf '+9647%09d' $(( (RANDOM * 32768 + RANDOM) % 1000000000 )))\",\"password\":\"$PW\"}" "$BASE/api/auth/register/")" 201 >&2
+  echo "$(sql "select id from accounts_user where email = '$e'") $e"
+}
+read -r WID WE <<<"$(new_account w)"; read -r XID XE <<<"$(new_account x)"; read -r YID YE <<<"$(new_account y)"
 echo "   three ordinary accounts: W stays as it is (id $WID), X will be suspended ($XID), Y will be deleted ($YID)"
 read -r WA WR <<<"$(login "$WE")"; read -r XA XR <<<"$(login "$XE")"
 need "W's access token works" "$(code -H "Authorization: Bearer $WA" "$BASE/api/auth/me/")" 200
@@ -63,6 +75,7 @@ WRONG=$(docker run --rm -v "$DIR/backups:/backups:ro" --entrypoint bash dastkar-
 need "another key cannot open it" "$WRONG" refused
 refuse_copy() { # what, python that damages the copy in /t, the words the restore must answer with
   cp -r "$DIR/backups/$SET" "$DIR/backups/damaged-check"
+  sign_as_owner "$DIR/backups/damaged-check"  # so that what is wrong with it, not its name, is what stops it
   docker run --rm -v "$DIR/backups/damaged-check:/t" --entrypoint python dastkar-tools:latest -c "$2"
   OUT=$(compose run --rm -T restore restore-set.sh damaged-check 2>&1 || true)
   docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'rm -rf /b/damaged-check'
@@ -93,6 +106,10 @@ need "and now the two older made-up sets of one week are pruned, the newest of t
 docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'rm -rf /b/dastkar-set-20260903T020000Z'  # the made-up set
 SET=$(basename "$(ls -1d "$DIR"/backups/dastkar-set-* | tail -1)")  # the newest, made after the failure
 
+phase "3c  the owner's copy of it (the pull is tried in offsite-test.sh), opened and signed there"
+cp -r "$DIR/backups/$SET" "$O/sets/$SET"
+need "the owner signs it" "$(owner sign 2>&1 | grep -c "^signed $SET")" 1
+
 phase "4  retention: 14 days of sets and 4 weeks of older ones, tested on made-up folders"
 mkdir -p "$DIR/prune-test"
 docker run --rm -v "$DIR/prune-test:/p" --entrypoint bash dastkar-tools:latest -c '
@@ -111,6 +128,7 @@ need "X is suspended" "$(code -X PATCH -H "Authorization: Bearer $RA" -H 'Conten
 need "Y is deleted" "$(code -X DELETE -H "Authorization: Bearer $RA" "$BASE/api/admin/users/$YID/")" 204
 need "X's old session is over" "$(code -H "Authorization: Bearer $XA" "$BASE/api/auth/me/")" 401
 cp "$DIR/seclog/security.log" "$DIR/pulled/security.log"   # the copy that leaves the server (the laptop's pull)
+cp "$DIR/pulled/security.log" "$O/record/security.log"; owner sign > /dev/null; need "the record is signed and verifies" "$(owner verify >/dev/null 2>&1 && echo yes || echo no)" yes
 echo "   the pulled record holds $(grep -c ' audit {' "$DIR/pulled/security.log") audit lines; none names a person: $(grep -c -E 'example\.test|@' "$DIR/pulled/security.log") with an address"
 
 phase "6  the server is lost: containers, database, pictures, certificate authority and the log are gone"
@@ -119,10 +137,11 @@ for v in pgdata media private caddy_data caddy_config; do docker volume rm "${CO
 rm -f "$DIR/seclog/security.log"
 need "no volume is left" "$(docker volume ls -q | grep -c "^${COMPOSE_PROJECT_NAME}_")" 0
 
-phase "7  a new machine: empty database, empty folders, the set and the private key"
+phase "7  a new machine: empty database, empty folders, the set and the owner's public signing key"
 unreadable() { # what, shell that remakes one part of the copy in /t; its checksum is then made to match
   cp -r "$DIR/backups/$SET" "$DIR/backups/damaged-check"
   docker run --rm -v "$DIR/backups/damaged-check:/t" -v "$DIR/identity:/id:ro" -v "$DIR/recipients:/pub:ro" -w /t --entrypoint bash dastkar-tools:latest -c "set -e; $2; sha256sum ./*.age > SHA256SUMS"
+  sign_as_owner "$DIR/backups/damaged-check"
   OUT=$(dk restore damaged-check 2>&1 || true)
   docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'rm -rf /b/damaged-check'
   need "$1 is refused" "$(grep -c 'the set cannot be restored' <<<"$OUT")" 1
@@ -174,10 +193,14 @@ begin
   return pg_catalog.format($1, $2);
 end $$;
 SQL
+need "a forged set that nobody signed is refused" "$(dk restore forged-check 2>&1 | grep -c 'REFUSED: the set is not signed')" 1
+need "  and nothing of it was loaded (tables)" "$(sql "select count(*) from pg_tables where schemaname = 'public'")" 0
+# A server already compromised hands the owner such a set to pull and sign: the signature does not help then.
+sign_as_owner "$DIR/backups/forged-check"
 OUT=$(dk restore forged-check 2>&1 || true)
 docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'rm -rf /b/forged-check'
 admin() { docker exec "${COMPOSE_PROJECT_NAME}-db-1" psql -U "$PG_ADMIN_USER" -d postgres -qAt -c "$1"; }  # not the loaded database
-need "the forged set passes every check: they do not show who made it" "$(grep -c 'RESTORE VERIFIED' <<<"$OUT")" 1
+need "signed, the forged set passes every check: a signature says who pulled it, not that the source was sound" "$(grep -c 'RESTORE VERIFIED' <<<"$OUT")" 1
 need "its code did run while it was loaded" "$(sql "select count(*) from public.dk_log where what = 'create a superuser'")" 1
 echo "   what it tried, as whom, and what it got:"; sql "select '     ' || what || ' (' || ran_as || '): ' || outcome from public.dk_log order by 1"
 need "superusers; programs run on the database server; settings left on the database" \
@@ -189,9 +212,19 @@ unreadable "a picture archive with a link in it" 'mkdir /tmp/l; ln -s /proc/self
 need "the container that reads a set holds no superuser password" "$(compose run --rm -T --entrypoint env restore 2>/dev/null | grep -c -F "$PG_ADMIN_PASSWORD")" 0
 need "and signed in as the superuser it refuses to restore" "$(compose run --rm -T -e PGUSER="$PG_ADMIN_USER" -e PGPASSWORD="$PG_ADMIN_PASSWORD" restore restore-set.sh "$SET" 2>&1 | grep -c 'never as a superuser')" 1
 
-phase "7c  the real set"
-dk restore "$SET" 2>&1 | grep -E "ok |WRONG|VERIFIED|NOT VERIFIED|refused|already|Still to do"
+phase "7c  the real set, re-encrypted on the owner's computer to a key the new machine makes for this once"
+NEW_SERVER=$(win "$(mktemp -d "$DIR/newserver.XXXXXX")")
+mkdir -p "$NEW_SERVER/backups" "$NEW_SERVER/restore-key" "$NEW_SERVER/signers"; cp "$O/allowed_signers" "$NEW_SERVER/signers/"
+set_env BACKUP_DIR "$NEW_SERVER/backups"; set_env IDENTITY_DIR "$NEW_SERVER/restore-key"; set_env SIGNERS_DIR "$NEW_SERVER/signers"
+ONE=$(dk restore-key 2>/dev/null | tr -d '\r' | tail -1)
+owner prepare-restore "$SET" "$ONE" "$NEW_SERVER/backups" | tail -1
+need "the owner's decryption key is not on the new machine" "$(grep -r -l -a -F "$(grep -a AGE-SECRET-KEY "$DIR/identity/identity.txt")" "$NEW_SERVER" 2>/dev/null | wc -l | tr -d ' ')" 0
+dk restore "$SET" 2>&1 | grep -E "ok |WRONG|VERIFIED|NOT VERIFIED|refused|REFUSED|already|removed|Still to do"
 load
+need "the one-time key is gone after the verified restore" "$(ls -A "$NEW_SERVER/restore-key" | wc -l | tr -d ' ')" 0
+need "and so is the copy prepared for it, so the next pull does not clash with it" "$(ls -A "$NEW_SERVER/backups" | wc -l | tr -d ' ')" 0
+set_env BACKUP_DIR "$DIR/backups"; set_env IDENTITY_DIR "$DIR/identity"; set_env SIGNERS_DIR "$DIR/signers"
+rm -rf -- "${NEW_SERVER:?}"
 need "the recovery is recorded as unfinished" "$RECOVERY_PENDING" "rotate-key reconcile"
 
 phase "8  the application stays closed until the key is replaced and the record is done"
