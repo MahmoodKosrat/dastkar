@@ -1,6 +1,6 @@
 # Database security
 
-Reviewed on 28 November 2026. **Recommendations only: nothing here has been applied to the development database.**
+Reviewed on 28 November 2026. **The development database still runs as the superuser: nothing here has been applied to it.** The roles were built into the production rehearsal in Stage 13.3 ([`deploy/roles.sql`](../deploy/roles.sql), tested over all 64 migrations and the end-to-end scripts; results in the [testing report](testing-report.md#stage-133-local-production-rehearsal-22-december-2026)).
 
 ## Current access
 
@@ -25,7 +25,9 @@ Docker Compose and the backup script need `POSTGRES_USER` to stay `dastkar`, so 
 
 Add `DJANGO_DB_USER=dastkar_app` and `DJANGO_DB_PASSWORD=` with a new random password to `backend\.env`, and both names without real values to `.env.example`. Do this after step 2.
 
-The settings now read `DJANGO_DB_USER` and `DJANGO_DB_PASSWORD` (Stage 13.2), so the code change above is done; only the two lines in `.env` remain. Migrations added since the roles were tested (`dastkar` 0001, `accounts` 0015, `deliveries` 0002) are **not** yet tested with them; that is Stage 13.3.
+The settings now read `DJANGO_DB_USER` and `DJANGO_DB_PASSWORD` (Stage 13.2), so the code change above is done; only the two lines in `.env` remain. The migrations added since the first test (`dastkar` 0001, `accounts` 0015, `deliveries` 0002) were tested with the roles in Stage 13.3.
+
+**The maintained version of the SQL below is [`deploy/roles.sql`](../deploy/roles.sql)**: it can be run again after every `migrate`, adds `dastkar_backup` (read only, for `pg_dump`), withdraws every right from `PUBLIC` (temporary tables included), and reads the passwords from the environment. Use it instead of pasting the block.
 
 ### 2. Create the roles
 
@@ -88,7 +90,14 @@ The SQL above was tried on an **empty** temporary PostgreSQL 17 database, migrat
 - The 61 HTTP security checks passed against a server running as `dastkar_app`, and `flushexpiredtokens` ran.
 - The 148 Django tests passed as `dastkar_owner`.
 
-Not tested: applying it to the development database, the settings change in step 1, `createsuperuser` and `recover_superadmin` as `dastkar_app`, and a later migration that adds tables.
+Stage 13.3, on a disposable server of the production shape (Docker, PostgreSQL 17, Gunicorn, Caddy), with `dastkar_owner` running all 64 migrations on an empty database and Gunicorn connecting as `dastkar_app`:
+
+- `dastkar_app` was refused 26 statements (SQLSTATE `42501`): changing, deleting or truncating the audit history; writing the migration record, permissions or content types; creating, dropping or altering tables, indexes and triggers; creating temporary tables; disabling or dropping any of the 38 triggers or dropping any of the 32 functions; switching triggers off for a session; becoming the owner or a superuser; reading or writing server files; running a program; reading the database roles' own password hashes (`pg_authid`: PostgreSQL logins); changing server settings; creating extensions or roles. Each right of each of the 49 tables is exactly as intended, for the application and the backup role alike.
+- **Two different kinds of password hash.** The refusal above is about PostgreSQL's own logins (`pg_authid`). The accounts' Django password hashes (`accounts_user.password`) are ordinary data: signing in and changing a password need them, so `dastkar_app` reads and updates them (checked: it can) and `dastkar_backup` reads them (the dump holds them) but cannot change them. Their protection is the hashing and, in backups, the encryption of the sets; database rights cannot hide them from the server that checks them.
+- Against the running data (72 accounts), deleting or deactivating the Super Admin and making a second one are refused by the database's own rules, and the authentication version cannot be lowered. `integrity.sql`, write probes included, passes (53 of 53) as `dastkar_app`.
+- All nine end-to-end scripts (1,006 checks) pass through the proxy as `dastkar_app`; `createsuperuser`, the seed commands, `flushexpiredtokens`, `prune_throttles`, `expire_orders`, `expire_custom_requests` and `check_media` ran as it.
+
+Not tested: applying it to the development database, `recover_superadmin` as `dastkar_app` (it needs a terminal; every statement it makes is a right the role has), the owner's passwords after a rotation, and a later migration that adds tables (default privileges are set for them; one that must not be writable needs a line in `roles.sql`). Anyone can still connect to the `postgres` database of the cluster (PostgreSQL's default), which holds nothing of ours; encryption between the application and the database is not used (they share a private Docker network).
 
 ## `.env` inside OneDrive
 

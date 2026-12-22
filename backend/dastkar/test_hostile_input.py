@@ -78,6 +78,25 @@ class BodySizeTests(ApiTestCase):
         self.assertEqual(response.status_code, 413, response.content[:200])
 
 
+class ChunkedBodyTests(ApiTestCase):
+    """A body with no declared length (sent chunked) is never read: the answer says so, whatever it holds."""
+
+    def test_a_chunked_json_body_is_refused_with_its_own_answer(self):
+        response = self.client.post(LOGIN, b'{"email": "a@b.example", "password": "x"}', content_type="application/json",
+                                    CONTENT_LENGTH="", HTTP_TRANSFER_ENCODING="chunked")  # fmt: skip
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (411, "length_required"))
+
+    def test_a_chunked_upload_is_refused_too(self):
+        self.client.force_authenticate(account("super_admin"))
+        response = self.client.put("/api/admin/catalog/categories/1/image/", b"--x--", content_type="multipart/form-data; boundary=x",
+                                   CONTENT_LENGTH="", HTTP_TRANSFER_ENCODING="chunked")  # fmt: skip
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (411, "length_required"))
+
+    def test_a_request_with_no_body_and_no_length_is_not_affected(self):
+        response = self.client.post(LOGIN, b"", content_type="application/json", CONTENT_LENGTH="")
+        self.assertEqual(response.status_code, 400)  # the empty body is not valid, but is not "chunked"
+
+
 class ParserCoverageTests(SimpleTestCase):
     def test_no_endpoint_reads_a_body_without_a_limit(self):
         def views(patterns):

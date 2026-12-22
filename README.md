@@ -89,7 +89,29 @@ python -m venv .venv
 
 The WSGI application (`gunicorn dastkar.wsgi`) refuses to start with a weak secret or database password, open `ALLOWED_HOSTS`, unset proxy settings or unsafe media folders; `manage.py check --deploy` lists each. It redirects to HTTPS and sends HSTS. Three warnings remain on purpose: no CSRF middleware (no cookies; requests carry a bearer token), and HSTS without subdomains or preload (the parent of a free host name is not ours). Errors and the record of security actions (`dastkar.security`) go to stderr.
 
-Run every five minutes: `expire_orders`, `expire_custom_requests`, `prune_throttles`; daily: `flushexpiredtokens`. Nothing schedules them yet.
+A server must also name `DJANGO_SECURITY_LOG`, a file that receives the record of audited actions (`dastkar.security`, also on stderr); the application will not start without it.
+
+Run every five minutes: `expire_orders`, `expire_custom_requests`, `prune_throttles`; daily: `flushexpiredtokens`; nightly, a backup; weekly, `check_media`. [`deploy/systemd/`](deploy/systemd/) has the timers (checked with `systemd-analyze verify`, never run under systemd yet).
+
+### The production stack (Docker, Caddy, Gunicorn)
+
+[`deploy/`](deploy/) is what a server runs, and the rehearsal of it on this computer: `compose.yml` (PostgreSQL, Gunicorn and Caddy; only Caddy is published), `Caddyfile` (HTTPS, public pictures at `/media/`, size limits, closed mode after a restore), `roles.sql` (the three database roles), `dastkar.sh` (build, up, migrate, jobs, backup, restore, rotate-key), `tools/` (encrypted backup, restore and retention), `systemd/` and `environment.example`. Nothing in it reads `backend/.env`.
+
+The rehearsal needs Docker and uses its own database, secrets, pictures and certificate authority in `~/DastkarRehearsal`, reachable only on 127.0.0.1. From the project root, in Git Bash:
+
+```bash
+deploy/rehearse.sh init
+deploy/rehearse.sh up
+deploy/rehearse.sh proxy
+deploy/rehearse.sh roles
+deploy/rehearse.sh jobs
+deploy/rehearse.sh logs
+deploy/rehearse.sh e2e security_e2e.py
+deploy/drill.sh
+deploy/rehearse.sh destroy
+```
+
+`up` creates the Super Admin (password in `~/DastkarRehearsal/secrets/pw.txt`). `drill.sh` takes a backup, tries damaged copies and a failing backup, loses the server, restores it (the site stays closed until the key is replaced and the record is done) and does again what was done after the backup. What each step proves, and what has not been tried, is in the [testing report](docs/testing-report.md#stage-133-local-production-rehearsal-22-december-2026).
 
 Health check: <http://127.0.0.1:8000/api/health/>
 

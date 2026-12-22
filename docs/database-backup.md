@@ -26,6 +26,22 @@ It only reads the original database. Trust a file only after the line `Verified 
 - Keep a private copy of `backend\.env` in a password manager. A new `DJANGO_SECRET_KEY` logs everyone out.
 - The script saves the database named when the container was created. It does not save database roles or their passwords.
 
+## Encrypted backup sets (a server, and its rehearsal)
+
+The steps above are for the development database. A server uses [`deploy/dastkar.sh`](../deploy/dastkar.sh) (`job backup`, run nightly by the timer): it stops the application for the few seconds it takes (Caddy answers `503` with `Retry-After`), so the rows and the pictures are of one moment, and writes one folder, `dastkar-set-<UTC time>`, to `BACKUP_DIR`:
+
+| File | Holds |
+|---|---|
+| `db.dump.age` | the database (`pg_dump`, as a role that can only read) |
+| `media.tar.age`, `private.tar.age` | both picture folders |
+| `manifest.txt.age` | the migration count and last migration, account and audit counts, file counts and a hash of each picture folder |
+| `SHA256SUMS` | the checksum of each encrypted file, for copying |
+
+- Each part is encrypted to a **public key** ([age](https://age-encryption.org)) while it is read: no plaintext is ever written. The **private key** is made on the owner's computer (`dastkar.sh keygen`), kept in a password manager and on an offline copy, and is never on the server or beside the backups. A server holding the backups cannot open them, and **losing the private key loses every backup**. The set does not hold `.env`, the signing key or any password.
+- Retention (`prune-sets.sh`, after each backup that succeeded): the newest set of each of the last 14 days, and of the 4 most recent weeks before that which have one. It removes only folders named `dastkar-set-…` in its own folder, and only after a backup that succeeded: a backup that fails (the database cannot be read, a part cannot be written) keeps nothing, leaves no half-written folder, prunes nothing and starts the application again. The server cannot open a set to check it (it has no private key): restore one on the owner's computer from time to time.
+- The sets, and `DJANGO_SECURITY_LOG`, are to be copied to the owner's computer outside OneDrive (for example `rsync -a --ignore-existing`), not to a third party. **That copy is not built or tried yet** (Stage 13.5); until it is, a lost server takes its backups with it.
+- age does not say who made a set: whoever holds the public key (the server) can add a set that opens. A copy is as trustworthy as the server was when it was made.
+
 ## Uploaded pictures are not in the dump
 
 The dump holds only database rows. Pictures are files, in two folders that must be copied **together with** each dump (the rows point at the files, and a file without its row is orphaned):
@@ -65,16 +81,22 @@ If the volume itself was lost, start the database first (`docker compose --env-f
 
 ## Recovering a server: required steps
 
-A backup is older than the failure. Restoring it undoes every suspension, deletion, role change, password change, sign-out and moderation made since, and revives sessions that had ended. So a restored server stays closed to users until:
+A backup is older than the failure. Restoring it undoes every suspension, deletion, role change, password change, sign-out and moderation made since, and revives sessions that had ended (in the drill, a user suspended after the backup got a working session back). So `dastkar.sh` keeps a restored server closed until all of this is done, in this order, with the private key present only for step 2:
 
-1. `DJANGO_SECRET_KEY` is replaced, so every token ever issued is refused.
-2. The database and both picture folders from the **same** backup are restored (take them with the application stopped, so they match).
-3. Every security action made after the backup is done again, from the record below. Push registrations and unsent pushes, once they exist, are deleted.
-4. `backend/e2e/integrity.sql` passes, and rows without files and files without rows are listed and understood.
-5. Only then are the scheduled expiry commands and the application started.
+1. `dastkar.sh down` on a new or emptied machine (empty database, empty picture folders).
+2. `dastkar.sh restore <set>` begins the recovery (`RECOVERY_PENDING="restore rotate-key reconcile"` in the environment file) and refuses a set that is damaged or incomplete (a missing, empty or unlisted part, a missing checksum file, a changed byte). It then decrypts every part and lets `pg_restore` or `tar` read it to its end, and refuses the set before writing a row or a picture if one fails (only the roles and their rights are set up on the empty database before this). It restores the database and both folders from the **same** set, and compares them with the set's manifest (`RESTORE VERIFIED`, or it says what differs). If it fails, the application stays unstartable: discard the volumes and start again.
+3. `dastkar.sh rotate-key`: a new `DJANGO_SECRET_KEY`, so every token ever issued is refused. Until it is done `up` and `reopen` refuse to start the application. Push registrations and unsent pushes, once they exist, are deleted here too.
+4. Set `RECOVERY_ALLOW_FROM` in the environment file to the owner's address (`203.0.113.5/32`) and run `dastkar.sh reopen`. While anything is pending Caddy answers every other address `503` ("closed for maintenance"), whatever `ALLOW_FROM` says, and no scheduled job runs, backups included (`75`).
+5. `docker compose run --rm cli python manage.py list_security_actions <the copied record>`: every audited action newer than the restored database's newest audit entry, oldest first. Do each again as the Super Admin.
+6. `backend/e2e/integrity.sql` passes, and `manage.py check_media` has no missing file (rows without files fail it; files without rows are listed).
+7. `dastkar.sh finish-recovery --security-actions-redone`: refused unless the key was replaced; it opens the site to everyone and the timers run again.
 
-**The independent record.** Each audited action writes one line to the `dastkar.security` log (`audit {...}`: entry id, time, action, actor, target, object and changed states; no name, address, telephone or written reason). The server must copy these lines somewhere that survives the loss of the server and its database, and keep them at least as long as the oldest backup (to be built with deployment). Not covered by the lines: a Super Admin password recovery changes the password, which must be set again; sign-outs are covered by step 1. Anything after the last copied line is unknown and must be checked by hand.
+The tool cannot know that step 5 is complete: step 7 is the owner's statement. Editing the environment file by hand, or running `docker compose` directly, goes around all of it.
+
+**The independent record.** Each audited action writes one line to the `dastkar.security` log (`audit {...}`: entry id, time, action, actor, target, object and changed states; no name, address, telephone or written reason), to stderr and to the file `DJANGO_SECURITY_LOG` that a server must name. Copy that file off the server often: lines after the last copy are lost with the server, and everything after them is unknown and must be checked by hand. Not covered by the lines: a Super Admin password recovery changes the password, which must be set again; sign-outs are covered by step 3.
 
 ## What has been tested
 
-On 28 November 2026 the script created and verified a backup of the development database. That file was also restored separately and compared with the original: row counts, row contents and ID counters matched for all 11 tables. The `createdb` and `pg_restore` commands were run in a temporary container. Switching Django to a restored database, recovering after a lost volume and restoring with the limited roles have **not** been tested.
+On 28 November 2026 the script created and verified a backup of the development database. That file was also restored separately and compared with the original: row counts, row contents and ID counters matched for all 11 tables. The `createdb` and `pg_restore` commands were run in a temporary container.
+
+On 22 December 2026 the encrypted sets were tried on a disposable server of the production shape (`deploy/drill.sh`; [testing report](testing-report.md#stage-133-local-production-rehearsal-22-december-2026)): backup, loss of the server with its volumes, restore into empty ones, a new key, the closed mode, and the actions done again from the copied record. Not tried: a second machine, a database or picture folders of real size, the copy to the owner's computer, the timers under systemd, and restoring to the development database. Switching the development Django to a restored database has not been tested.

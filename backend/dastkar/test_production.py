@@ -5,6 +5,7 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,6 +20,8 @@ from dastkar.checks import production_errors
 ROOT = Path(__file__).resolve().parent.parent
 MEDIA, PRIVATE = str(Path.cwd().anchor + "srv/media"), str(Path.cwd().anchor + "srv/private")
 
+SECURITY_LOG = str(Path.cwd().anchor + "var/log/dastkar-security.log")
+
 GOOD = {
     "DEBUG": False,
     "SECRET_KEY": "k" * 30 + "0123456789abcdefghij",
@@ -30,10 +33,12 @@ GOOD = {
 
 class EnvironmentTests(SimpleTestCase):
     def errors(self, env=None, **changes):
-        env = {"DJANGO_NUM_PROXIES": "1", "DJANGO_MEDIA_ROOT": MEDIA, "DJANGO_PRIVATE_MEDIA_ROOT": PRIVATE, **(env or {})}
+        env = {"DJANGO_NUM_PROXIES": "1", "DJANGO_MEDIA_ROOT": MEDIA, "DJANGO_PRIVATE_MEDIA_ROOT": PRIVATE,
+               "DJANGO_SECURITY_LOG": SECURITY_LOG, **(env or {})}  # fmt: skip
         database = {"default": {**settings.DATABASES["default"], "PASSWORD": changes.pop("password", "a-long-password")}}
         values = {**GOOD, "DATABASES": database, "MEDIA_ROOT": Path(env["DJANGO_MEDIA_ROOT"] or "."),
-                  "PRIVATE_MEDIA_ROOT": Path(env["DJANGO_PRIVATE_MEDIA_ROOT"] or "."), **changes}  # fmt: skip
+                  "PRIVATE_MEDIA_ROOT": Path(env["DJANGO_PRIVATE_MEDIA_ROOT"] or "."), "SECURITY_LOG": env["DJANGO_SECURITY_LOG"],
+                  **changes}  # fmt: skip
         with override_settings(**values), patch.dict(os.environ, env):
             return " | ".join(production_errors())
 
@@ -55,6 +60,8 @@ class EnvironmentTests(SimpleTestCase):
             ("DJANGO_MEDIA_ROOT", {"env": {"DJANGO_MEDIA_ROOT": ""}}),
             ("DJANGO_PRIVATE_MEDIA_ROOT", {"env": {"DJANGO_PRIVATE_MEDIA_ROOT": "private"}}),
             ("inside", {"env": {"DJANGO_PRIVATE_MEDIA_ROOT": str(Path(MEDIA) / "private")}}),
+            ("DJANGO_SECURITY_LOG", {"env": {"DJANGO_SECURITY_LOG": ""}}),
+            ("DJANGO_SECURITY_LOG", {"env": {"DJANGO_SECURITY_LOG": "security.log"}}),
         ]:
             with self.subTest(name, **{k: str(v)[:30] for k, v in kwargs.items()}):
                 self.assertIn(name, self.errors(**kwargs))
@@ -65,6 +72,7 @@ class EnvironmentTests(SimpleTestCase):
             "DJANGO_DEBUG": "false", "DJANGO_SECRET_KEY": GOOD["SECRET_KEY"], "DJANGO_ALLOWED_HOSTS": "pilot.example.org",
             "DJANGO_NUM_PROXIES": "1", "DJANGO_TRUSTED_PROXIES": "10.0.0.0/24", "DJANGO_MEDIA_ROOT": MEDIA,
             "DJANGO_PRIVATE_MEDIA_ROOT": PRIVATE, "POSTGRES_PASSWORD": "a-long-password",
+            "DJANGO_SECURITY_LOG": str(Path(tempfile.gettempdir()) / "dastkar-start-test-security.log"),
         }  # fmt: skip
         code = (
             "import dastkar.wsgi; from django.conf import settings as s;"
@@ -82,6 +90,19 @@ class EnvironmentTests(SimpleTestCase):
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("DJANGO_ALLOWED_HOSTS", bad.stderr)
         self.assertNotIn(GOOD["SECRET_KEY"], bad.stderr)
+
+
+class SecurityLogFileTests(SimpleTestCase):
+    def test_the_record_also_goes_to_the_named_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "security.log")
+            code = "import django, logging; django.setup(); logging.getLogger('dastkar.security').info('audit {\"id\": 1}')"
+            run = subprocess.run(
+                [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120,
+                env={**os.environ, "DJANGO_SETTINGS_MODULE": "dastkar.settings", "DJANGO_SECURITY_LOG": str(path)},
+            )  # fmt: skip
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn('INFO dastkar.security audit {"id": 1}', path.read_text(encoding="utf-8"))
 
 
 class LoggingTests(SimpleTestCase):

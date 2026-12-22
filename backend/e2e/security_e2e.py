@@ -21,7 +21,7 @@ with connection.cursor() as cursor:
     cursor.execute("SELECT current_database()")
     assert cursor.fetchone()[0].startswith("dastkar_demo_"), "REFUSED: not a disposable database"
 
-BASE = "http://127.0.0.1:8001/api/"  # the disposable server (scripts/demo-env.sh server), never the real one on 8000
+BASE = os.environ.get("E2E_BASE", "http://127.0.0.1:8001/api/")  # the disposable server (scripts/demo-env.sh server), never the real one on 8000
 PASSWORD = Path(sys.argv[1]).read_text()
 stamp = str(int(time.time()))[-8:]
 results = []

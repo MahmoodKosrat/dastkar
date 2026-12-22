@@ -1,0 +1,26 @@
+# One maintenance job (expire, tokens, media-check, backup); the timers below name which. Install on the server as
+# /etc/systemd/system/dastkar-job@.service, with the repository at /opt/dastkar and the environment file at
+# /etc/dastkar/dastkar.env (mode 0600, owner dastkar). `dastkar` is a user in the `docker` group: that group is as
+# powerful as root, so nobody else belongs in it and nobody logs in as this user.
+[Unit]
+Description=Dastkar job %i
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=dastkar
+Group=dastkar
+SupplementaryGroups=docker
+Environment=ENV_FILE=/etc/dastkar/dastkar.env
+ExecStart=/opt/dastkar/deploy/dastkar.sh job %i
+# A backup that is still running after two hours is stuck.
+TimeoutStartSec=2h
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+# LOCK_DIR=/run/dastkar: the lock folder outlives one job, so two never overlap.
+RuntimeDirectory=dastkar
+RuntimeDirectoryPreserve=yes

@@ -33,7 +33,7 @@ from artisans.models import Notification  # noqa: E402
 from artisans.notices import MESSAGE_KINDS  # noqa: E402
 from messaging.models import Conversation, Message  # noqa: E402
 
-BASE = "http://127.0.0.1:8001/api/"
+BASE = os.environ.get("E2E_BASE", "http://127.0.0.1:8001/api/")
 PW = Path(sys.argv[1]).read_text()
 STAMP = str(int(time.time()))[-8:]
 REAL = [settings.BASE_DIR / "media", settings.BASE_DIR / "private_media"]

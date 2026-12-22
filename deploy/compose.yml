@@ -1,0 +1,148 @@
+# The production-shaped stack: PostgreSQL (not published), Gunicorn (not published) and Caddy, the only published
+# service. Operated with deploy/dastkar.sh, which names the project and the environment file; nothing here reads
+# backend/.env. The rehearsal (deploy/rehearse.sh) and a server use this same file.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${PG_ADMIN_USER:?}
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    # Statements are never logged, not even the one that failed: they hold the values that were written.
+    command: ["postgres", "-c", "log_statement=none", "-c", "log_min_duration_statement=-1", "-c", "log_min_error_statement=panic",
+              "-c", "log_connections=on"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [app]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  web: &app
+    image: dastkar-backend:${IMAGE_TAG:-latest}
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    environment: &app-env
+      DJANGO_DEBUG: "false"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?}
+      DJANGO_NUM_PROXIES: "1"
+      DJANGO_TRUSTED_PROXIES: ${CADDY_IP:?}/32
+      FORWARDED_ALLOW_IPS: ${CADDY_IP:?}
+      DJANGO_MEDIA_ROOT: /srv/dastkar/media
+      DJANGO_PRIVATE_MEDIA_ROOT: /srv/dastkar/private
+      DJANGO_SECURITY_LOG: /var/log/dastkar/security.log
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: dastkar_app
+      POSTGRES_PASSWORD: ${DB_APP_PASSWORD:?}
+      DJANGO_DB_USER: dastkar_app
+      DJANGO_DB_PASSWORD: ${DB_APP_PASSWORD:?}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+    volumes: &app-volumes
+      - media:/srv/dastkar/media
+      - private:/srv/dastkar/private
+      - ${SECLOG_DIR:?}:/var/log/dastkar
+    networks: [app]
+    depends_on: {db: {condition: service_healthy}}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?}
+      TLS_DIRECTIVE: ${TLS_DIRECTIVE:-}
+      HTTP_PORT: ${HTTP_PORT:?}
+      HTTPS_PORT: ${HTTPS_PORT:?}
+      HTTPS_SUFFIX: ${HTTPS_SUFFIX:-}
+      ALLOW_FROM: ${ALLOW_FROM:-0.0.0.0/0 ::/0}
+    ports:
+      - "${PUBLISH_ADDR:?}:${HTTP_PORT}:${HTTP_PORT}"
+      - "${PUBLISH_ADDR}:${HTTPS_PORT}:${HTTPS_PORT}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - media:/srv/media:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      app: {ipv4_address: "${CADDY_IP:?}"}
+    depends_on: [web]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # One-off commands (docker compose run --rm cli python manage.py ...): the server's rights, and the owner's.
+  cli:
+    <<: *app
+    profiles: [tools]
+    restart: "no"
+    depends_on: {}
+    healthcheck: {disable: true}
+    command: ["python", "manage.py", "check"]
+  cli-owner:
+    <<: *app
+    profiles: [tools]
+    restart: "no"
+    depends_on: {}
+    healthcheck: {disable: true}
+    environment:
+      <<: *app-env
+      POSTGRES_USER: dastkar_owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?}
+      DJANGO_DB_USER: dastkar_owner
+      DJANGO_DB_PASSWORD: ${DB_OWNER_PASSWORD:?}
+    command: ["python", "manage.py", "check"]
+
+  # Backups and restores: age, pg_dump and tar, with only what each needs mounted (see deploy/dastkar.sh).
+  # The backup user can only read, and the private key is not mounted: a server holding these backups cannot open them.
+  tools: &tools
+    image: dastkar-tools:${IMAGE_TAG:-latest}
+    build: {context: tools, dockerfile: Dockerfile}
+    profiles: [tools]
+    restart: "no"
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:?}
+      PGUSER: dastkar_backup
+      PGPASSWORD: ${DB_BACKUP_PASSWORD:?}
+    volumes:
+      - media:/data/media:ro
+      - private:/data/private:ro
+      - ${BACKUP_DIR:?}:/backups
+      - ${RECIPIENTS_DIR:?}:/keys:ro
+    networks: [app]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  # A restore runs as the database's superuser, writes the folders and reads the private key (given only for that run).
+  restore:
+    <<: *tools
+    environment:
+      PGHOST: db
+      PGUSER: ${PG_ADMIN_USER:?}
+      PGPASSWORD: ${PG_ADMIN_PASSWORD:?}
+      TARGET_DB: ${POSTGRES_DB:?}
+    volumes:
+      - media:/data/media
+      - private:/data/private
+      - ${BACKUP_DIR:?}:/backups:ro
+      - ${IDENTITY_DIR:-/nonexistent}:/identity:ro
+
+networks:
+  app:
+    ipam:
+      config: [{subnet: "${NET_SUBNET:?}"}]
+
+volumes:
+  pgdata:
+  media:
+  private:
+  caddy_data:
+  caddy_config:

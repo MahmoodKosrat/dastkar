@@ -37,7 +37,7 @@ from artisans.models import Application, ApprovedSpecialty, BusinessProfile  # n
 from catalog.models import Subcategory  # noqa: E402
 from messaging import services  # noqa: E402
 
-BASE = "http://127.0.0.1:8001/api/"
+BASE = os.environ.get("E2E_BASE", "http://127.0.0.1:8001/api/")
 PW = Path(sys.argv[1]).read_text()
 STAMP = str(int(time.time()))[-7:]
 passed = failed = 0

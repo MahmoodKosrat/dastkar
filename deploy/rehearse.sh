@@ -1,0 +1,206 @@
+#!/bin/bash
+# The local production rehearsal (Stage 13.3): the stack of deploy/compose.yml on this computer, with its own database,
+# media, secrets and certificate authority, reachable only on 127.0.0.1. It never reads backend/.env and never touches the
+# development project `dastkar`. Everything it makes lives in REHEARSAL_DIR (default ~/DastkarRehearsal, outside the project).
+#   rehearse.sh init     make the folders, the secrets and the key pair, and build the images
+#   rehearse.sh up       start the stack, create a Super Admin, the catalog, and fetch the certificate authority
+#   rehearse.sh status | down | destroy     (destroy removes this project's containers, volumes and network, nothing else)
+#   rehearse.sh jobs     the scheduled jobs: effects, failures, one at a time
+#   rehearse.sh logs     what reaches the logs: a 500, a database outage, and no secrets
+#   rehearse.sh roles    what each database role may and may not do (e2e/roles_e2e.py)
+#   rehearse.sh e2e <script>   an existing e2e script (security_e2e.py ...) through the proxy, as the restricted role
+#   rehearse.sh proxy    the HTTPS, size, media and rate-limit checks of e2e/proxy_e2e.py, from four addresses
+set -euo pipefail
+export MSYS_NO_PATHCONV=1
+here=$(cd "$(dirname "$0")" && pwd)
+win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
+DIR=$(win "${REHEARSAL_DIR:-$HOME/DastkarRehearsal}")
+export ENV_FILE="$DIR/rehearsal.env"
+dk() { "$here/dastkar.sh" "$@"; }
+rand() { openssl rand -hex "${1:-24}"; }
+e2e() { echo "-v $(win "$here/../backend/e2e"):/app/e2e:ro"; }  # the checks are read from the working tree, not the image
+
+load() { set -a; . "$ENV_FILE"; set +a; }
+compose() { docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$(win "$here")/compose.yml" "$@"; }
+guard() { # nothing but the rehearsal's own project may be destroyed
+  [ "${REHEARSAL:-}" = 1 ] && [[ "$COMPOSE_PROJECT_NAME" == dastkar-rehearsal* ]] && [[ "$POSTGRES_DB" == dastkar_demo_* ]] \
+    || { echo "REFUSED: this is not the rehearsal environment" >&2; exit 1; }
+}
+
+case "${1:?init|up|status|down|destroy|probe}" in
+  init)
+    mkdir -p "$DIR"/{secrets,identity,recipients,backups,seclog,pulled,lock,ca}
+    if [ ! -f "$ENV_FILE" ]; then
+      umask 077
+      cat > "$ENV_FILE" <<ENV
+COMPOSE_PROJECT_NAME="dastkar-rehearsal"
+REHEARSAL="1"
+PG_ADMIN_USER="rehearsal_admin"
+PG_ADMIN_PASSWORD="$(rand)"
+POSTGRES_DB="dastkar_demo_rehearsal"
+DB_OWNER_PASSWORD="$(rand)"
+DB_APP_PASSWORD="$(rand)"
+DB_BACKUP_PASSWORD="$(rand)"
+DJANGO_SECRET_KEY="$(rand 40)"
+DJANGO_ALLOWED_HOSTS="localhost,caddy"
+NET_SUBNET="172.31.133.0/24"
+CADDY_IP="172.31.133.10"
+SITE_ADDRESS="localhost, caddy"
+TLS_DIRECTIVE="tls internal"
+HTTP_PORT="8080"
+HTTPS_PORT="8443"
+HTTPS_SUFFIX=":8443"
+PUBLISH_ADDR="127.0.0.1"
+SECLOG_DIR="$DIR/seclog"
+BACKUP_DIR="$DIR/backups"
+RECIPIENTS_DIR="$DIR/recipients"
+IDENTITY_DIR="$DIR/identity"
+LOCK_DIR="$DIR/lock"
+BACKUP_LOCK_WAIT="5"
+ENV
+      umask 022
+      echo "wrote $ENV_FILE"
+    fi
+    load
+    dk build
+    [ -f "$DIR/identity/identity.txt" ] || dk keygen
+    echo "public key: $(cat "$DIR/recipients/recipients.txt")" ;;
+  up)
+    load; guard
+    [ -f "$DIR/secrets/pw.txt" ] || { umask 077; printf "Aa1-%s" "$(rand 12)" > "$DIR/secrets/pw.txt"; }
+    dk up
+    export DJANGO_SUPERUSER_PASSWORD; DJANGO_SUPERUSER_PASSWORD=$(cat "$DIR/secrets/pw.txt")
+    compose run --rm -T -e DJANGO_SUPERUSER_PASSWORD cli python manage.py createsuperuser --noinput \
+      --email root@example.test --full_name Root --phone_number +9647500000000 2>&1 | tail -1 || true
+    dk manage seed_catalog | tail -1
+    dk manage seed_attributes | tail -1
+    compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$DIR/ca/root.crt"
+    echo "the rehearsal's certificate authority: $DIR/ca/root.crt (public part only)" ;;
+  status) load; compose ps -a ;;
+  down) load; guard; dk down ;;
+  destroy)
+    load; guard
+    compose --profile tools down --remove-orphans
+    for v in pgdata media private caddy_data caddy_config; do docker volume rm "${COMPOSE_PROJECT_NAME}_$v" 2>/dev/null || true; done
+    echo "removed the rehearsal's containers, network and volumes" ;;
+  roles)
+    load; guard
+    OWNER_PW=$DB_OWNER_PASSWORD BACKUP_PW=$DB_BACKUP_PASSWORD compose run --rm -T $(e2e) -e OWNER_PW -e BACKUP_PW cli python e2e/roles_e2e.py ;;
+  jobs)
+    # What the scheduler runs, one job at a time: effects, failures, and one task at a time.
+    load; guard
+    pass=0; fail=0
+    expect() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); echo "PASS  $1: $2"; else fail=$((fail + 1)); echo "FAIL  $1: $2 (expected $3)"; fi; }
+    sqla() { docker exec "${COMPOSE_PROJECT_NAME}-db-1" psql -U "$PG_ADMIN_USER" -d "$POSTGRES_DB" -qAt -c "$1"; }
+    job() { local out; set +e; out=$(dk job "$@" 2>&1); JOB_STATUS=$?; set -e; JOB_OUT=$out; }
+    lock="$LOCK_DIR/maintenance.lock"; rmdir "$lock" 2>/dev/null || true
+    echo "-- the five-minute job: rate-limit counters"
+    sqla "insert into dastkar_throttlebucket (key, hits, expires) values ('rehearsal-old', '[]', 1), ('rehearsal-live', '[]', extract(epoch from now()) + 3600)" > /dev/null
+    job expire
+    expect "expire exits 0" "$JOB_STATUS" 0
+    expect "all three commands ran" "$(grep -c -E 'Expired [0-9]+ order|Expired [0-9]+ custom|Pruned [0-9]+ rate' <<<"$JOB_OUT")" 3
+    expect "the old counter is gone, the live one is not" "$(sqla "select string_agg(key, ',' order by key) from dastkar_throttlebucket where key like 'rehearsal-%'")" "rehearsal-live"
+    sqla "delete from dastkar_throttlebucket where key = 'rehearsal-live'" > /dev/null
+    echo "-- the daily job: expired session records"
+    sqla "insert into token_blacklist_outstandingtoken (user_id, jti, token, created_at, expires_at) select id, v.jti, '', now() - interval '10 days', v.until from accounts_user, (values ('rehearsal-old', now() - interval '3 days'), ('rehearsal-live', now() + interval '3 days')) v (jti, until) where is_superuser" > /dev/null
+    job tokens
+    expect "tokens exits 0" "$JOB_STATUS" 0
+    expect "the expired record is gone, the live one is not" "$(sqla "select string_agg(jti, ',' order by jti) from token_blacklist_outstandingtoken where jti like 'rehearsal-%'")" "rehearsal-live"
+    sqla "delete from token_blacklist_outstandingtoken where jti = 'rehearsal-live'" > /dev/null
+    echo "-- the weekly picture check, and a job that fails"
+    job media-check
+    expect "media-check passes on a complete set" "$JOB_STATUS" 0
+    file=$(sqla "select image from artisans_productimage limit 1")
+    docker run --rm -v "${COMPOSE_PROJECT_NAME}_private:/p" --entrypoint sh "dastkar-tools:${IMAGE_TAG:-latest}" -c "mv /p/$file /p/$file.held"
+    job media-check
+    expect "media-check fails (exit 1) when a named picture is missing" "$JOB_STATUS$(grep -c 'missing: artisans.ProductImage' <<<"$JOB_OUT")" 11
+    docker run --rm -v "${COMPOSE_PROJECT_NAME}_private:/p" --entrypoint sh "dastkar-tools:${IMAGE_TAG:-latest}" -c "mv /p/$file.held /p/$file"
+    job media-check
+    expect "and passes again when it is back" "$JOB_STATUS" 0
+    sqla "revoke delete on dastkar_throttlebucket from dastkar_app" > /dev/null
+    job expire
+    expect "expire fails (exit 1) when a command cannot do its work" "$JOB_STATUS" 1
+    dk roles > /dev/null 2>&1
+    job expire
+    expect "and runs again once the right is back" "$JOB_STATUS" 0
+    job nothing
+    expect "an unknown job is refused (exit 2)" "$JOB_STATUS" 2
+    echo "-- one maintenance task at a time"
+    mkdir "$lock"
+    job expire
+    expect "while the lock is held, expire waits for its next turn (exit 0)" "$JOB_STATUS$(grep -c 'did not run' <<<"$JOB_OUT")" 01
+    BACKUP_LOCK_WAIT=2 job backup
+    expect "and a backup that cannot start is a failure (exit 75)" "$JOB_STATUS" 75
+    rmdir "$lock"
+    mkdir "$lock"; touch -d '4 hours ago' "$lock"
+    job expire
+    expect "a lock older than three hours is removed and the job runs" "$JOB_STATUS$(grep -c 'removing a lock' <<<"$JOB_OUT")" 01
+    ( dk job backup > "$DIR/overlap-backup.txt" 2>&1 ) &
+    sleep 3
+    job expire
+    expect "during a backup the expiry job does not run" "$JOB_STATUS$(grep -c 'did not run' <<<"$JOB_OUT")" 01
+    wait
+    expect "the backup finished" "$(grep -c 'job backup finished with status 0' "$DIR/overlap-backup.txt")" 1
+    expect "and the lock is released" "$(ls "$LOCK_DIR" | wc -l | tr -d ' ')" 0
+    echo; echo "$pass passed, $fail failed"; [ $fail = 0 ] ;;
+  logs)
+    # What reaches the logs: a 500 and a database outage are recorded, and no secret that came with a request is.
+    load; guard
+    S=$(( RANDOM * RANDOM )); PWM="PWMARK$S"; QM="QMARK$S"; AM="AMARK$S"; RM="RMARK$S"
+    NULL=/dev/null; command -v cygpath >/dev/null && NULL=NUL  # curl.exe does not know /dev/null
+    curl_() { curl -sS --ssl-no-revoke --cacert "$DIR/ca/root.crt" "$@"; }
+    BASE="https://localhost:$HTTPS_PORT"
+    admin_sql() { docker exec "${COMPOSE_PROJECT_NAME}-db-1" psql -U "$PG_ADMIN_USER" -d "$POSTGRES_DB" -qAt -c "$1"; }
+    since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    echo "-- requests carrying a password, a query, a bearer token and a refresh token"
+    curl_ -o "$NULL" -w "login %{http_code}\n" -X POST -H 'Content-Type: application/json' -d "{\"email\":\"nobody@example.test\",\"password\":\"$PWM\"}" "$BASE/api/auth/login/"
+    curl_ -o "$NULL" -w "refresh %{http_code}\n" -X POST -H 'Content-Type: application/json' -d "{\"refresh\":\"$RM\"}" "$BASE/api/auth/refresh/"
+    curl_ -o "$NULL" -w "search %{http_code}\n" -H "Authorization: Bearer $AM" "$BASE/api/products/?search=$QM"
+    echo "-- a server error: the server's role loses the right to read one table"
+    admin_sql "REVOKE SELECT ON catalog_category FROM dastkar_app"
+    curl_ -i -H "Authorization: Bearer $AM" "$BASE/api/catalog/categories/?q=$QM" > "$DIR/last-500.txt" || true
+    head -1 "$DIR/last-500.txt"; tail -1 "$DIR/last-500.txt"; echo
+    dk roles   # the rights come back
+    echo "-- the database is down"
+    docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$(win "$here")/compose.yml" stop db > /dev/null 2>&1
+    curl_ -o "$NULL" -w "health %{http_code}\n" "$BASE/api/health/"
+    curl_ -o "$NULL" -w "login %{http_code}\n" -X POST -H 'Content-Type: application/json' -d "{\"email\":\"x@example.test\",\"password\":\"$PWM\"}" "$BASE/api/auth/login/"
+    docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$(win "$here")/compose.yml" up -d --wait db > /dev/null 2>&1
+    sleep 2; curl_ -o "$NULL" -w "health after it returns %{http_code}\n" "$BASE/api/health/"
+    echo "-- the application is down (what a backup does for a while)"
+    docker stop "${COMPOSE_PROJECT_NAME}-web-1" > /dev/null
+    curl_ -i "$BASE/api/health/" | grep -i -E "^HTTP|retry-after|code" ; echo
+    docker start "${COMPOSE_PROJECT_NAME}-web-1" > /dev/null; sleep 12
+    curl_ -o "$NULL" -w "health after it returns %{http_code}\n" "$BASE/api/health/"
+    echo "-- what the logs hold (since $since)"
+    all="$DIR/logs-check.txt"
+    for c in web caddy db; do docker logs --since "$since" "${COMPOSE_PROJECT_NAME}-$c-1" 2>&1; done > "$all"
+    for m in "$PWM" "$QM" "$AM" "$RM"; do echo "marker $m found in logs: $(grep -c "$m" "$all")"; done
+    echo "tracebacks: $(grep -c '^Traceback' "$all"); django.request errors: $(grep -c 'ERROR django.request' "$all"); 'could not be reached': $(grep -c 'could not be reached' "$all"); statements echoed by the database: $(grep -c 'STATEMENT:' "$all")"
+    grep -m1 "permission denied for table catalog_category" "$all" | cut -c1-160 || true
+    rm -f "$all" ;;
+  e2e)
+    # One of the existing end-to-end scripts, through the proxy, as the restricted database role.
+    load; guard
+    script=${2:?e2e script, e.g. security_e2e.py}
+    dk manage prune_throttles --all | tail -1
+    compose run --rm -T $(e2e) -v "$DIR/ca:/ca:ro" -v "$DIR/secrets/pw.txt:/pw.txt:ro" -e SSL_CERT_FILE=/ca/root.crt \
+      -e "E2E_BASE=https://caddy:$HTTPS_PORT/api/" cli python "e2e/$script" /pw.txt ;;
+  proxy)
+    # Four containers alive at once, so each has an address of its own, trusting only the rehearsal's certificate authority.
+    load; guard
+    probes=(rh-probe-a rh-probe-b rh-probe-c rh-probe-d)
+    trap 'docker rm -f "${probes[@]}" >/dev/null 2>&1' EXIT
+    for name in "${probes[@]}"; do
+      compose run -d --no-deps -T $(e2e) --name "$name" -v "$DIR/ca:/ca:ro" -e SSL_CERT_FILE=/ca/root.crt -e HTTPS_PORT -e HTTP_PORT cli sleep 1800 >/dev/null
+    done
+    docker inspect -f '{{.Name}} {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${probes[@]}"
+    dk manage prune_throttles --all | tail -1  # an address may have been used by an earlier run (limits last an hour)
+    status=0
+    docker exec rh-probe-a python e2e/proxy_e2e.py main || status=1
+    docker exec rh-probe-b python e2e/proxy_e2e.py sizes || status=1
+    docker exec rh-probe-c python e2e/proxy_e2e.py fresh || status=1
+    docker exec rh-probe-d python e2e/proxy_e2e.py parallel || status=1
+    exit $status ;;
+  *) echo "unknown command" >&2; exit 1 ;;
+esac

@@ -1,0 +1,189 @@
+#!/bin/bash
+# The recovery drill (Stage 13.3), on the running rehearsal (deploy/rehearse.sh up, with data in it): a backup, a "server
+# lost" disaster, a restore on an empty machine, the ending of every old session, and doing again what was done after the
+# backup. Prints what happened; any step that does not turn out as it should stops the drill.
+set -euo pipefail
+export MSYS_NO_PATHCONV=1
+here=$(cd "$(dirname "$0")" && pwd)
+win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
+DIR=$(win "${REHEARSAL_DIR:-$HOME/DastkarRehearsal}")
+export ENV_FILE="$DIR/rehearsal.env"
+load() { set -a; . "$ENV_FILE"; set +a; }
+load
+[ "${REHEARSAL:-}" = 1 ] && [[ "$COMPOSE_PROJECT_NAME" == dastkar-rehearsal* ]] && [[ "$POSTGRES_DB" == dastkar_demo_* ]] || { echo "REFUSED: not the rehearsal" >&2; exit 1; }
+dk() { "$here/dastkar.sh" "$@"; }
+compose() { docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$(win "$here")/compose.yml" "$@"; }
+if [ -x "$here/../backend/.venv/Scripts/python" ]; then PY="$here/../backend/.venv/Scripts/python"; else PY=python3; fi
+NULL=/dev/null; command -v cygpath >/dev/null && NULL=NUL
+BASE="https://localhost:$HTTPS_PORT"
+PW=$(cat "$DIR/secrets/pw.txt")
+curl_() { curl -sS --ssl-no-revoke --cacert "$DIR/ca/root.crt" "$@"; }
+sql() { docker exec "${COMPOSE_PROJECT_NAME}-db-1" psql -U "$PG_ADMIN_USER" -d "$POSTGRES_DB" -qAt -c "$1"; }
+code() { curl_ -o "$NULL" -w '%{http_code}' "$@"; }
+phase() { echo; echo "== $*"; }
+need() { if [ "$2" = "$3" ]; then echo "   ok: $1 = $2"; else echo "   WRONG: $1 is $2, expected $3" >&2; exit 1; fi; }
+fields() { "$PY" -I -c 'import sys, json; d = json.load(sys.stdin); print(" ".join(str(d[k]) for k in sys.argv[1:]))' "$@"; }  # the named keys of a JSON answer
+login() { curl_ -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"$PW\"}" "$BASE/api/auth/login/" | fields access refresh; }
+set_env() { sed -i "/^$1=/d" "$ENV_FILE"; echo "$1=\"$2\"" >> "$ENV_FILE"; load; }
+fetch_ca() { compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$DIR/ca/root.crt" > /dev/null 2>&1; }
+wait_health() { for _ in $(seq 1 40); do [ "$(code "$BASE/api/health/" 2>/dev/null || true)" = 200 ] && return 0; sleep 1; done; return 1; }
+
+dk manage prune_throttles --all | tail -1
+set_env RECOVERY_ALLOW_FROM ""   # from an earlier run
+
+phase "1  the state before the backup"
+read -r WID WE <<<"$(sql "select id, email from accounts_user where email ~ '^(buyer|stranger|author)[0-9]+@example.test$' and is_active and deleted_at is null order by id limit 1" | tr '|' ' ')"
+read -r XID XE <<<"$(sql "select id, email from accounts_user where email ~ '^(buyer|stranger|author)[0-9]+@example.test$' and is_active and deleted_at is null and id <> $WID order by id limit 1" | tr '|' ' ')"
+read -r YID YE <<<"$(sql "select id, email from accounts_user where email ~ '^(buyer|stranger|author)[0-9]+@example.test$' and is_active and deleted_at is null and id not in ($WID, $XID) order by id limit 1" | tr '|' ' ')"
+echo "   three ordinary accounts: W stays as it is (id $WID), X will be suspended ($XID), Y will be deleted ($YID)"
+read -r WA WR <<<"$(login "$WE")"; read -r XA XR <<<"$(login "$XE")"
+need "W's access token works" "$(code -H "Authorization: Bearer $WA" "$BASE/api/auth/me/")" 200
+need "X's access token works" "$(code -H "Authorization: Bearer $XA" "$BASE/api/auth/me/")" 200
+ACCOUNTS=$(sql "select count(*) from accounts_user"); AUDIT=$(sql "select count(*) from accounts_auditlog")
+FILES=$(compose run --rm -T cli python manage.py check_media 2>/dev/null | tail -1)
+echo "   $ACCOUNTS accounts, $AUDIT audit entries; media: $FILES"
+
+phase "2  the backup, while someone watches the site"
+( while :; do echo "$(date -u +%T) $(code "$BASE/api/health/" 2>/dev/null || echo down)"; sleep 0.3; done ) > "$DIR/health-during-backup.txt" &
+WATCH=$!
+dk job backup 2>&1 | grep -E "job backup|BACKUP|Container .*(Stopp|Start|Healthy)" | tail -8
+sleep 1; kill $WATCH 2>/dev/null || true
+echo "   what the site answered meanwhile: $(awk '{print $2}' "$DIR/health-during-backup.txt" | sort | uniq -c | tr '\n' ' ')"
+need "the site answers again" "$(code "$BASE/api/health/")" 200
+SET=$(basename "$(ls -1d "$DIR"/backups/dastkar-set-* | tail -1)")
+echo "   the set: $SET"; ls -l "$DIR/backups/$SET" | tail -n +2 | awk '{print "     " $5 " bytes  " $9}'
+
+phase "3  what the set is"
+need "the set holds only encrypted parts and checksums" "$(ls "$DIR/backups/$SET" | tr '\n' ' ')" "SHA256SUMS db.dump.age manifest.txt.age media.tar.age private.tar.age "
+need "no plaintext database in the set" "$(cat "$DIR/backups/$SET"/*.age | grep -a -c -E 'PGDMP|root@example.test|accounts_user')" 0
+need "no private key where the backups are" "$(grep -r -l -a 'AGE-SECRET-KEY' "$DIR/backups" "$DIR/recipients" "$DIR/seclog" 2>/dev/null | wc -l | tr -d ' ')" 0
+need "the key the server uses is public" "$(grep -c '^age1' "$DIR/recipients/recipients.txt")" 1
+need "the private key is elsewhere" "$(grep -c 'AGE-SECRET-KEY' "$DIR/identity/identity.txt")" 1
+WRONG=$(docker run --rm -v "$DIR/backups:/backups:ro" --entrypoint bash dastkar-tools:latest -c "age-keygen -o /tmp/other.txt 2>/dev/null; age --decrypt -i /tmp/other.txt /backups/$SET/db.dump.age > /dev/null 2>&1 && echo opened || echo refused")
+need "another key cannot open it" "$WRONG" refused
+refuse_copy() { # what, python that damages the copy in /t, the words the restore must answer with
+  cp -r "$DIR/backups/$SET" "$DIR/backups/damaged-check"
+  docker run --rm -v "$DIR/backups/damaged-check:/t" --entrypoint python dastkar-tools:latest -c "$2"
+  OUT=$(compose run --rm -T restore restore-set.sh damaged-check 2>&1 || true)
+  docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'rm -rf /b/damaged-check'
+  need "$1 is refused before the database is touched" "$(grep -c -e "$3" <<<"$OUT")" 1
+}
+refuse_copy "a copy with one byte changed" "f = open('/t/db.dump.age', 'r+b'); f.seek(200); b = f.read(1); f.seek(200); f.write(bytes([b[0] ^ 1]))" "does not match its checksums"
+refuse_copy "a copy cut in half" "import os; os.truncate('/t/db.dump.age', os.path.getsize('/t/db.dump.age') // 2)" "does not match its checksums"
+refuse_copy "a copy without a part" "import os; os.remove('/t/media.tar.age')" "is incomplete"
+refuse_copy "a copy without its checksum file" "import os; os.remove('/t/SHA256SUMS')" "is incomplete"
+refuse_copy "a copy whose checksum file omits a part that is also gone" "import os; s = open('/t/SHA256SUMS').read(); open('/t/SHA256SUMS', 'w').write(''.join(l for l in s.splitlines(True) if 'private.tar' not in l)); os.remove('/t/private.tar.age')" "is incomplete"
+refuse_copy "a copy with an empty part" "open('/t/manifest.txt.age', 'w').close()" "is incomplete"
+
+phase "3b  a backup that fails changes nothing, and nothing is pruned after it"
+docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'for d in 20260901 20260902 20260903; do mkdir -p /b/dastkar-set-${d}T020000Z; echo x > /b/dastkar-set-${d}T020000Z/SHA256SUMS; done'
+LIST_BEFORE=$(ls -1 "$DIR/backups" | tr '\n' ' ')
+echo "   before: $(ls -1d "$DIR"/backups/dastkar-set-* | wc -l) sets, three of them made-up and old enough to be pruned, the others real"
+sql "revoke connect on database \"$POSTGRES_DB\" from dastkar_backup"
+set +e; dk job backup > "$DIR/failed-backup.txt" 2>&1; RC=$?; set -e
+dk roles > /dev/null 2>&1
+need "the backup exits with a failure" "$([ $RC != 0 ] && echo yes || echo no)" yes
+echo "   $(grep -E 'BACKUP FAILED|finished with status' "$DIR/failed-backup.txt" | tr -d '\r' | tr '\n' ' ')"
+need "nothing was added, left half-written or removed" "$(ls -1 "$DIR/backups" | tr '\n' ' ')" "$LIST_BEFORE"
+need "the site is up again" "$(code "$BASE/api/health/")" 200
+dk job backup > "$DIR/ok-backup.txt" 2>&1
+need "the next backup succeeds" "$(grep -c 'job backup finished with status 0' "$DIR/ok-backup.txt")" 1
+# Retention keeps the newest set of each of the last 4 weeks that have sets; with so few newer ones, the newest of the made-up week stays.
+need "and now the two older made-up sets of one week are pruned, the newest of the week is kept" "$(ls -1 "$DIR/backups" | grep -E '^dastkar-set-2026090[123]T' | tr '\n' ' ')" "dastkar-set-20260903T020000Z "
+docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'rm -rf /b/dastkar-set-20260903T020000Z'  # the made-up set
+SET=$(basename "$(ls -1d "$DIR"/backups/dastkar-set-* | tail -1)")  # the newest, made after the failure
+
+phase "4  retention: 14 days of sets and 4 weeks of older ones, tested on made-up folders"
+mkdir -p "$DIR/prune-test"
+docker run --rm -v "$DIR/prune-test:/p" --entrypoint bash dastkar-tools:latest -c '
+  cd /p; rm -rf dastkar-set-*; extra=keep-me; mkdir -p $extra
+  for d in $(seq 0 70); do day=$(date -u -d "2026-12-21 -$d days" +%Y%m%d); mkdir dastkar-set-${day}T020000Z; [ $((d % 3)) = 0 ] && mkdir dastkar-set-${day}T140000Z; done
+  NOW=$(date -u -d 2026-12-21T12:00:00 +%s) BACKUP_ROOT=/p KEEP_DAILY=14 KEEP_WEEKLY=4 prune-sets.sh --apply | tail -1
+  echo "left: $(ls -d dastkar-set-* | wc -l) sets (14 days + 4 weeks = 18 expected); newest $(ls -d dastkar-set-* | tail -1); oldest $(ls -d dastkar-set-* | head -1); the other folder: $(ls -d $extra)"
+  echo "one a day for the last 14 days: $(ls -d dastkar-set-202612{08..21}T* | cut -c13-20 | sort -u | wc -l) different days from $(ls -d dastkar-set-202612{08..21}T* | wc -l) sets"; rm -rf /p/*'
+rmdir "$DIR/prune-test" 2>/dev/null || true
+
+phase "5  what happens after the backup (lost with the server, apart from the record)"
+read -r RA RR <<<"$(login root@example.test)"
+NEW=$(code -X POST -H 'Content-Type: application/json' -d "{\"email\":\"after$RANDOM@example.test\",\"full_name\":\"After\",\"phone_number\":\"$(printf '+9647%09d' $(( (RANDOM * 32768 + RANDOM) % 1000000000 )))\",\"password\":\"$PW\"}" "$BASE/api/auth/register/")
+echo "   a new account registers: HTTP $NEW"
+need "X is suspended" "$(code -X PATCH -H "Authorization: Bearer $RA" -H 'Content-Type: application/json' -d '{"status":"suspended"}' "$BASE/api/admin/users/$XID/")" 200
+need "Y is deleted" "$(code -X DELETE -H "Authorization: Bearer $RA" "$BASE/api/admin/users/$YID/")" 204
+need "X's old session is over" "$(code -H "Authorization: Bearer $XA" "$BASE/api/auth/me/")" 401
+cp "$DIR/seclog/security.log" "$DIR/pulled/security.log"   # the copy that leaves the server (the laptop's pull)
+echo "   the pulled record holds $(grep -c ' audit {' "$DIR/pulled/security.log") audit lines; none names a person: $(grep -c -E 'example\.test|@' "$DIR/pulled/security.log") with an address"
+
+phase "6  the server is lost: containers, database, pictures, certificate authority and the log are gone"
+dk down > /dev/null 2>&1
+for v in pgdata media private caddy_data caddy_config; do docker volume rm "${COMPOSE_PROJECT_NAME}_$v" > /dev/null; done
+rm -f "$DIR/seclog/security.log"
+need "no volume is left" "$(docker volume ls -q | grep -c "^${COMPOSE_PROJECT_NAME}_")" 0
+
+phase "7  a new machine: empty database, empty folders, the set and the private key"
+unreadable() { # what, shell that remakes one part of the copy in /t; its checksum is then made to match
+  cp -r "$DIR/backups/$SET" "$DIR/backups/damaged-check"
+  docker run --rm -v "$DIR/backups/damaged-check:/t" -v "$DIR/identity:/id:ro" -v "$DIR/recipients:/pub:ro" -w /t --entrypoint bash dastkar-tools:latest -c "set -e; $2; sha256sum ./*.age > SHA256SUMS"
+  OUT=$(dk restore damaged-check 2>&1 || true)
+  docker run --rm -v "$DIR/backups:/b" --entrypoint bash dastkar-tools:latest -c 'rm -rf /b/damaged-check'
+  need "$1 is refused" "$(grep -c 'does not decrypt or is not readable to its end' <<<"$OUT")" 1
+  need "  and nothing was written (tables, files)" "$(sql "select count(*) from pg_tables where schemaname = 'public'") $(compose run --rm -T --entrypoint sh restore -c 'find /data/media /data/private -mindepth 1 | wc -l' 2>/dev/null | tr -d '\r ')" "0 0"
+}
+unreadable "a database dump cut short before it was encrypted" 'age -d -i /id/identity.txt db.dump.age > /tmp/p; truncate -s -1000 /tmp/p; age -R /pub/recipients.txt -o db.dump.age /tmp/p'
+unreadable "a picture archive the key cannot open" 'age-keygen -o /tmp/k 2>/dev/null; echo x | age -r "$(age-keygen -y /tmp/k)" -o media.tar.age'
+unreadable "a private archive cut short before it was encrypted" 'age -d -i /id/identity.txt private.tar.age > /tmp/p; truncate -s $(( $(stat -c %s /tmp/p) / 2 )) /tmp/p; age -R /pub/recipients.txt -o private.tar.age /tmp/p'
+load; need "a refused restore leaves the application closed" "$RECOVERY_PENDING" "restore rotate-key reconcile"
+dk restore "$SET" 2>&1 | grep -E "ok |WRONG|VERIFIED|NOT VERIFIED|refused|already|Still to do"
+load
+need "the recovery is recorded as unfinished" "$RECOVERY_PENDING" "rotate-key reconcile"
+
+phase "8  the application stays closed until the key is replaced and the record is done"
+need "the application cannot be started with the old key (reopen)" "$(dk reopen 2>&1 | grep -c 'REFUSED: a recovery is not finished')" 1
+need "nor by up" "$(dk up 2>&1 | grep -c 'REFUSED: a recovery is not finished')" 1
+need "nothing answers on the port" "$(code "$BASE/api/health/" 2>/dev/null || true)" 000
+OLDKEY_CHECK="from rest_framework.test import APIClient; import os; print(APIClient().get('/api/auth/me/', HTTP_AUTHORIZATION='Bearer ' + os.environ['TOKEN'], HTTP_HOST='localhost', secure=True).status_code)"
+echo "   (the old key is still in force; one request is made inside a container, with nothing listening)"
+echo "   X was suspended after the backup; its old token works again: HTTP $(compose run --rm -T -e TOKEN="$XA" cli python manage.py shell -c "$OLDKEY_CHECK" 2>/dev/null | tail -1)"
+dk rotate-key
+load
+need "the key is recorded as replaced" "$RECOVERY_PENDING" "reconcile"
+need "the same token is now refused" "$(compose run --rm -T -e TOKEN="$XA" cli python manage.py shell -c "$OLDKEY_CHECK" 2>/dev/null | tail -1)" 401
+set_env ALLOW_FROM "0.0.0.0/0 ::/0"   # as if someone edited the setting to open the site
+dk reopen > /dev/null 2>&1; fetch_ca; wait_health || true
+need "still closed, whatever ALLOW_FROM says: nobody is let in" "$(code "$BASE/api/health/")" 503
+echo "   $(curl_ -i "$BASE/api/health/" | grep -i -E 'retry-after|"code"' | tr -d '\r' | tr '\n' ' ')"
+set_env RECOVERY_ALLOW_FROM "$NET_SUBNET"
+dk reopen > /dev/null 2>&1; sleep 2
+need "this computer, named for the recovery, is let in" "$(code "$BASE/api/health/")" 200
+need "W's old access token is refused" "$(code -H "Authorization: Bearer $WA" "$BASE/api/auth/me/")" 401
+need "X's old access token is refused" "$(code -H "Authorization: Bearer $XA" "$BASE/api/auth/me/")" 401
+need "W's old refresh token is refused" "$(code -X POST -H 'Content-Type: application/json' -d "{\"refresh\":\"$WR\"}" "$BASE/api/auth/refresh/")" 401
+need "the Super Admin's old refresh token is refused" "$(code -X POST -H 'Content-Type: application/json' -d "{\"refresh\":\"$RR\"}" "$BASE/api/auth/refresh/")" 401
+set +e; dk job expire > "$DIR/job-during.txt" 2>&1; JRC=$?; dk job backup > "$DIR/job-during-backup.txt" 2>&1; BRC=$?; set -e
+need "no scheduled job runs meanwhile (exit 0 for expiry, 75 for a backup)" "$JRC $BRC $(grep -c 'did not run: a recovery is not finished' "$DIR/job-during.txt")" "0 75 1"
+
+phase "9  the record of what was done after the backup"
+compose run --rm -T -v "$DIR/pulled/security.log:/record.log:ro" cli python manage.py list_security_actions /record.log 2>&1 | tr -d '\r' | cut -c1-210
+
+phase "10  doing it again, as the Super Admin, while the application is still closed to everyone else"
+read -r RA RR <<<"$(login root@example.test)"
+need "X is suspended again" "$(code -X PATCH -H "Authorization: Bearer $RA" -H 'Content-Type: application/json' -d '{"status":"suspended"}' "$BASE/api/admin/users/$XID/")" 200
+need "Y is deleted again" "$(code -X DELETE -H "Authorization: Bearer $RA" "$BASE/api/admin/users/$YID/")" 204
+need "X cannot sign in" "$(code -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$XE\",\"password\":\"$PW\"}" "$BASE/api/auth/login/")" 401
+need "Y cannot sign in" "$(code -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$YE\",\"password\":\"$PW\"}" "$BASE/api/auth/login/")" 401
+need "W signs in with the password it had" "$(code -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$WE\",\"password\":\"$PW\"}" "$BASE/api/auth/login/")" 200
+
+phase "11  finishing the recovery, and a last check"
+need "finishing is refused without the statement" "$(dk finish-recovery 2>&1 | grep -c 'REFUSED')" 1
+need "still pending" "$(grep -c '^RECOVERY_PENDING="reconcile"' "$ENV_FILE")" 1
+set_env RECOVERY_ALLOW_FROM "192.0.2.1/32"; dk reopen > /dev/null 2>&1; sleep 2
+need "closed to this computer again while it is pending (the list names nobody)" "$(code "$BASE/api/health/")" 503
+dk finish-recovery --security-actions-redone > /dev/null 2>&1; load
+need "the recovery is no longer pending" "${RECOVERY_PENDING:-}" ""
+wait_health
+need "open to everyone" "$(code "$BASE/api/health/")" 200
+dk job expire > "$DIR/job-after.txt" 2>&1
+need "the scheduled jobs run again" "$(grep -c 'job expire finished with status 0' "$DIR/job-after.txt")" 1
+echo "   integrity checks, as the server's role (write probes included): $(compose run --rm -T --no-deps -e PGUSER=dastkar_app -e PGPASSWORD="$DB_APP_PASSWORD" tools psql -X -q -At -F '|' < "$here/../backend/e2e/integrity.sql" 2>&1 | tr -d '\r' | awk '/PASS/{p++} /FAIL/{f++} END{print p+0 " passed, " f+0 " failed"}')"
+echo "   pictures: $(compose run --rm -T cli python manage.py check_media 2>/dev/null | tail -1) (before: $FILES)"
+echo "   accounts $(sql "select count(*) from accounts_user") (before the backup $ACCOUNTS, the one registered after it is lost); audit entries $(sql "select count(*) from accounts_auditlog") (before $AUDIT, two actions done again)"
+echo; echo "DRILL COMPLETE"

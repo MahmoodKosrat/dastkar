@@ -35,7 +35,7 @@ from artisans.models import Notification, Product  # noqa: E402
 from orders import checkout  # noqa: E402
 from orders.models import AbandonedCheckout, Order, OrderEvent, OrderItem  # noqa: E402
 
-BASE = "http://127.0.0.1:8001/api/"
+BASE = os.environ.get("E2E_BASE", "http://127.0.0.1:8001/api/")
 PW = Path(sys.argv[1]).read_text()
 STAMP = str(int(time.time()))[-8:]
 passed = failed = 0

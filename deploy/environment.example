@@ -1,0 +1,30 @@
+# /etc/dastkar/dastkar.env on a server (mode 0600). Every value is a placeholder: generate real ones on the server.
+# deploy/rehearse.sh writes a working example, with random secrets, for the rehearsal.
+COMPOSE_PROJECT_NAME="dastkar-prod"
+PG_ADMIN_USER="pgadmin"
+PG_ADMIN_PASSWORD="generate-a-long-random-value"
+POSTGRES_DB="dastkar"
+DB_OWNER_PASSWORD="generate-a-long-random-value"
+DB_APP_PASSWORD="generate-a-long-random-value"
+DB_BACKUP_PASSWORD="generate-a-long-random-value"
+DJANGO_SECRET_KEY="generate-at-least-50-random-characters"
+DJANGO_ALLOWED_HOSTS="pilot.example.org"
+NET_SUBNET="172.30.0.0/24"
+CADDY_IP="172.30.0.10"
+SITE_ADDRESS="pilot.example.org"
+TLS_DIRECTIVE=""
+HTTP_PORT="80"
+HTTPS_PORT="443"
+HTTPS_SUFFIX=""
+PUBLISH_ADDR="0.0.0.0"
+SECLOG_DIR="/var/log/dastkar"
+BACKUP_DIR="/var/backups/dastkar"
+# Only the public key lives on the server. The private half stays with the owner (generate it on the owner's computer).
+RECIPIENTS_DIR="/etc/dastkar/recipients"
+LOCK_DIR="/run/dastkar"
+# Who may reach the site (default: everyone). `dastkar.sh restore` also writes RECOVERY_PENDING here; while it is
+# not empty the application cannot be started until the key is replaced, Caddy answers everyone but
+# RECOVERY_ALLOW_FROM (nobody, if unset) with 503, and no scheduled job runs. Set RECOVERY_ALLOW_FROM to the owner's
+# address (for example "203.0.113.5/32") before `reopen`; `finish-recovery --security-actions-redone` clears it all.
+# ALLOW_FROM="0.0.0.0/0 ::/0"
+# RECOVERY_ALLOW_FROM=""

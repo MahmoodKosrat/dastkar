@@ -1,0 +1,11 @@
+# Weekly, read only: every picture a row names exists, and which files no row names. A missing file fails the job.
+[Unit]
+Description=Dastkar: weekly picture check
+
+[Timer]
+OnCalendar=Mon *-*-* 04:00:00
+Persistent=true
+Unit=dastkar-job@media-check.service
+
+[Install]
+WantedBy=timers.target

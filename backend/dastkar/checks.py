@@ -34,6 +34,8 @@ def production_errors():
     public, private = roots
     if public.is_relative_to(private) or private.is_relative_to(public):
         errors.append("The private media folder must not be inside the public one, or the public one inside it.")
+    if not os.getenv("DJANGO_SECURITY_LOG") or not Path(settings.SECURITY_LOG).is_absolute():
+        errors.append("DJANGO_SECURITY_LOG must be an absolute file path: the record of security actions that recovery needs.")
     return errors
 
 

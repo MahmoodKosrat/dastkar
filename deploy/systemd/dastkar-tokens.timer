@@ -1,0 +1,11 @@
+# Daily: expired session records are removed.
+[Unit]
+Description=Dastkar: remove expired session records
+
+[Timer]
+OnCalendar=*-*-* 03:10:00
+Persistent=true
+Unit=dastkar-job@tokens.service
+
+[Install]
+WantedBy=timers.target

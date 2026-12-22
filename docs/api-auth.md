@@ -180,6 +180,8 @@ Rely on `code`, `codes` and the field names; messages are English and may change
 | 403 | `permission_denied` | Signed in, but not allowed |
 | 404 | `not_found` | Unknown API path |
 | 405 | `method_not_allowed` | Wrong HTTP method |
+| 411 | `length_required` | A body sent chunked, with no length (the app never does; it is never read) |
+| 413 | `request_too_large` | A body over the limit (128 KB of JSON, 10 MB of upload; the proxy also stops anything over 160 KB or 11 MB) |
 | 415 | `unsupported_media_type` | Body is not JSON |
 | 429 | `throttled` | Rate limit reached; see the `Retry-After` header (seconds) |
 | 503 | `service_unavailable` | The database cannot be reached |

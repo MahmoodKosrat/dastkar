@@ -1,0 +1,11 @@
+# Every five minutes: overdue orders and custom requests expire, and old rate-limit counters go.
+[Unit]
+Description=Dastkar: expire orders and custom requests, prune rate-limit counters
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=10s
+Unit=dastkar-job@expire.service
+
+[Install]
+WantedBy=timers.target

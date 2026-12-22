@@ -1,0 +1,17 @@
+# Only the backend goes into an image, and never what is secret or real: no .env, no virtual environment, no
+# pictures, no dumps. (Checked after every build by `deploy/rehearse.sh test`.)
+*
+!backend
+!deploy
+backend/.venv
+backend/.env
+backend/.env.*
+backend/media
+backend/private_media
+backend/hs_err_pid*
+**/__pycache__
+**/*.pyc
+**/*.dump
+**/*.log
+**/*.pem
+**/*.key

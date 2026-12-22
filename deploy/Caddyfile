@@ -1,0 +1,113 @@
+# The only public door: HTTPS, public pictures and the API, with a limit on what a request may carry. Set by environment:
+#   SITE_ADDRESS   the host name(s) clients use; HTTP_PORT and HTTPS_PORT (80 and 443 on a server)
+#   TLS_DIRECTIVE  empty for a real certificate; `tls internal` for the rehearsal, whose certificate is its own
+#   HTTPS_SUFFIX   empty on a server; `:8443` for the rehearsal (where the redirect must name the port)
+{
+	admin off
+	skip_install_trust
+	# The redirect is written below: Caddy's own leaves the port out, which a rehearsal on 8443 needs.
+	auto_https disable_redirects
+	http_port {$HTTP_PORT}
+	https_port {$HTTPS_PORT}
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+	}
+}
+
+(application) {
+	# The proxy is the first and only hop: Caddy replaces X-Forwarded-For and -Proto (no trusted_proxies is set) and the
+	# rest of what a client sends about itself is dropped; e2e/proxy_e2e.py proves it.
+	# Bodies with no length (chunked) are passed on and refused by the application (411): it never reads them.
+	reverse_proxy web:8000 {
+		header_up -X-Real-IP
+		header_up -Forwarded
+		header_down -Via
+	}
+}
+
+http://:{$HTTP_PORT} {
+	redir https://{host}{$HTTPS_SUFFIX}{uri} 308
+}
+
+# Any other host name, or none, gets nothing (without this Caddy answers 200 and an empty page).
+:{$HTTPS_PORT} {
+	tls internal
+	header Content-Type application/json
+	respond `{"error":{"code":"not_found","message":"Not found."}}` 421
+}
+
+{$SITE_ADDRESS} {
+	{$TLS_DIRECTIVE}
+
+	# Closed to everyone but ALLOW_FROM (after a restore, until the checklist in docs/database-backup.md is done).
+	@outsiders not remote_ip {$ALLOW_FROM}
+	handle @outsiders {
+		header Content-Type application/json
+		header Retry-After 600
+		respond `{"error":{"code":"service_unavailable","message":"Closed for maintenance."}}` 503
+	}
+
+	# What is logged: when, what status and how long. Not headers, not bodies, not query strings.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri regexp \?.* ?
+			}
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=2592000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+		-Via
+	}
+
+	# Public pictures only. The private folder is not mounted into this container at all.
+	handle_path /media/* {
+		root * /srv/media
+		header Content-Security-Policy "default-src 'none'"
+		header Cache-Control "public, max-age=3600"
+		file_server
+	}
+
+	handle /api/* {
+		@upload header Content-Type multipart/form-data*
+		handle @upload {
+			request_body {
+				max_size 11MB
+			}
+			import application
+		}
+		handle {
+			request_body {
+				max_size 160KB
+			}
+			import application
+		}
+	}
+
+	handle {
+		header Content-Type application/json
+		respond `{"error":{"code":"not_found","message":"Not found."}}` 404
+	}
+
+	handle_errors {
+		header Content-Type application/json
+		@large expression {err.status_code} == 413
+		respond @large `{"error":{"code":"request_too_large","message":"The request is too large."}}` 413
+		@down expression {err.status_code} in [502, 503, 504]
+		header @down Retry-After 30
+		respond @down `{"error":{"code":"service_unavailable","message":"The service is not available."}}` 503
+		respond `{"error":{"code":"not_found","message":"Not found."}}` {err.status_code}
+	}
+}

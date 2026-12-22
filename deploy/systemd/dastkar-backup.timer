@@ -1,0 +1,11 @@
+# Nightly: one encrypted set of the database and both media folders (the site is unavailable for a short while).
+[Unit]
+Description=Dastkar: nightly encrypted backup
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+Unit=dastkar-job@backup.service
+
+[Install]
+WantedBy=timers.target

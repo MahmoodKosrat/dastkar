@@ -10,6 +10,7 @@ DastkarBackups/
 *.sql
 *.sql.gz
 !backend/e2e/integrity.sql
+!deploy/roles.sql
 # Keys and local tool settings.
 *.pem
 *.key

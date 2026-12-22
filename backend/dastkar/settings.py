@@ -39,6 +39,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "dastkar.middleware.LengthRequiredMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -155,6 +156,14 @@ LOGGING = {
         "dastkar.security": {"handlers": ["stderr"], "level": "INFO", "propagate": False},
     },
 }
+# The record also goes to a file a server copies off itself: after a restore it says which actions to do again.
+# A server must name one (`dastkar/checks.py`); a log rotation tool may move it (the handler reopens it).
+SECURITY_LOG = os.getenv("DJANGO_SECURITY_LOG", "")
+if SECURITY_LOG:
+    LOGGING["handlers"]["security"] = {
+        "class": "logging.handlers.WatchedFileHandler", "filename": SECURITY_LOG, "formatter": "plain", "encoding": "utf-8",
+    }  # fmt: skip
+    LOGGING["loggers"]["dastkar.security"]["handlers"].append("security")
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Baghdad"
