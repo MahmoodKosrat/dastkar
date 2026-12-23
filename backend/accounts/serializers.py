@@ -138,10 +138,35 @@ class RegisterSerializer(StrictSerializer):
             )
 
 
-class LanguageSerializer(StrictSerializer):
-    """The only thing people can change about their own account."""
+class ProfileUpdateSerializer(StrictSerializer):
+    """What people change about their own account (`self_service.update_profile`)."""
 
-    preferred_language = serializers.ChoiceField(choices=User.Language.choices)
+    full_name = serializers.CharField(max_length=150, required=False)
+    email = LowercaseEmailField(max_length=254, required=False)
+    phone_number = PhoneNumberField(
+        validators=User._meta.get_field("phone_number").validators, required=False
+    )
+    preferred_language = serializers.ChoiceField(
+        choices=User.Language.choices, required=False
+    )
+    current_password = PasswordField(
+        required=False, trim_whitespace=False, max_length=4096
+    )
+
+    def validate(self, attrs):
+        if not set(attrs) - {"current_password"}:
+            raise serializers.ValidationError("Send at least one field to change.")
+        return attrs
+
+
+class CurrentPasswordSerializer(StrictSerializer):
+    current_password = PasswordField(trim_whitespace=False, max_length=4096)
+
+
+class PasswordChangeSerializer(CurrentPasswordSerializer):
+    new_password = PasswordField(
+        trim_whitespace=False, max_length=PASSWORD_MAX_LENGTH
+    )
 
 
 class AccountSerializer(ProfileSerializer):
@@ -173,27 +198,15 @@ class AccountCreateSerializer(RegisterSerializer):
             return user
 
 
-class AccountUpdateSerializer(StrictSerializer):
-    """What can be changed on an existing account. Passwords cannot."""
+class AccountUpdateSerializer(ProfileUpdateSerializer):
+    """What can be changed on another account. Passwords cannot."""
 
-    full_name = serializers.CharField(max_length=150, required=False)
-    email = LowercaseEmailField(max_length=254, required=False)
-    phone_number = PhoneNumberField(
-        validators=User._meta.get_field("phone_number").validators, required=False
-    )
-    preferred_language = serializers.ChoiceField(
-        choices=User.Language.choices, required=False
-    )
+    current_password = None  # not a field here
     status = serializers.ChoiceField(
         choices=["active", "inactive", "suspended"], required=False
     )
     is_artisan = serializers.BooleanField(required=False)
     is_driver = serializers.BooleanField(required=False)
-
-    def validate(self, attrs):
-        if not attrs:
-            raise serializers.ValidationError("Send at least one field to change.")
-        return attrs
 
 
 class AccountFilterSerializer(serializers.Serializer):

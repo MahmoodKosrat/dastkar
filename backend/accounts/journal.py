@@ -14,6 +14,7 @@ log = logging.getLogger("dastkar.security")
 REPLAYABLE = {
     "status", "is_active", "is_artisan", "is_driver", "is_staff", "is_superuser", "permissions", "restricted",
     "version", "outcome", "driver", "attempt", "order_status", "stock_state", "payment_status", "report",
+    "credentials_reset",  # a restored backup brings the old password back
 }  # fmt: skip
 
 

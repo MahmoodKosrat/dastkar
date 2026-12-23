@@ -247,7 +247,7 @@ class ShopOrderListView(ShopOrders):
         paginator = Pagination()
         page = paginator.paginate_queryset(rows, request, view=self)
         unrestricted = not profile.restricted_at
-        return paginator.get_paginated_response([fulfillment.order_data(o, unrestricted) for o in page])
+        return paginator.get_paginated_response(fulfillment.orders_data(page, unrestricted))
 
 
 class ShopOrderView(ShopOrders):

@@ -96,6 +96,8 @@ REST_FRAMEWORK = {
         "register": "10/hour",  # per client address
         "login": "10/min",  # per client address
         "login_account": "20/hour",  # per email
+        "password_check": "10/hour",  # tries of the current password by a signed-in account
+        "rename": "10/hour",  # changes of one's own name; per account
         "token": "30/min",  # refresh and logout, per client address
         "custom_images": "60/hour",  # reference-picture uploads, per account
         "messages_send": "30/min",  # every message, also a conversation's first; per account

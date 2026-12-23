@@ -18,7 +18,7 @@ from rest_framework_simplejwt.views import (
 from dastkar.params import whole
 from dastkar.throttling import ScopedRateThrottle
 
-from . import services
+from . import self_service, services
 from .models import AuditLog, User
 from .permissions import IsAdmin, IsSuperAdmin
 from .serializers import (
@@ -29,15 +29,17 @@ from .serializers import (
     AdminCreateSerializer,
     AdminPermissionsSerializer,
     AuditLogSerializer,
-    LanguageSerializer,
+    CurrentPasswordSerializer,
     LoginSerializer,
+    PasswordChangeSerializer,
     ProfileSerializer,
+    ProfileUpdateSerializer,
     LogoutSerializer,
     RefreshSerializer,
     RegisterSerializer,
 )
 
-from .throttles import LoginAccountThrottle
+from .throttles import LoginAccountThrottle, PasswordCheckThrottle, RenameThrottle
 
 
 class RegisterView(APIView):
@@ -83,17 +85,42 @@ class LogoutView(TokenBlacklistView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def valid(serializer_class, request):
+    serializer = serializer_class(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
 class ProfileView(APIView):
+    throttle_classes = [PasswordCheckThrottle, RenameThrottle]
+
     def get(self, request):
         return Response(ProfileSerializer(request.user).data)
 
     def patch(self, request):
-        serializer = LanguageSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        user = request.user
-        user.preferred_language = serializer.validated_data["preferred_language"]
-        user.save(update_fields=["preferred_language"])
+        user = self_service.update_profile(request, valid(ProfileUpdateSerializer, request))
         return Response(ProfileSerializer(user).data)
+
+
+class _RestartSessionsView(APIView):
+    """Answers like a sign-in: the tokens to use from now on."""
+
+    serializer_class = None
+    throttle_classes = [PasswordCheckThrottle]
+
+    def post(self, request):
+        user, token = self_service.restart_sessions(request, **valid(self.serializer_class, request))
+        return Response(
+            {"user": ProfileSerializer(user).data, "access": str(token.access_token), "refresh": str(token)}
+        )
+
+
+class PasswordView(_RestartSessionsView):
+    serializer_class = PasswordChangeSerializer
+
+
+class LogoutOthersView(_RestartSessionsView):
+    serializer_class = CurrentPasswordSerializer
 
 
 # --- Administration ---------------------------------------------------------

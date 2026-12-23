@@ -31,6 +31,17 @@ Not built at that point (later phases built some of these, see the sections belo
 - **Obligations carried forward:** Stage 12.5 (screens), Stage 12.6 (the comprehensive regression), native-speaker review of the Kurdish and Arabic texts, visual inspection, physical-device and screen-reader testing, Phase 13 and the earlier Phase 11 and 12 follow-ups.
 - **Next (at that time):** the owner's decision on Stage 12.5 (below), then Stage 12.6 only on instruction. Both are approved; Phase 12 closed on 21 December 2026.
 
+## Phase A, Stage A.2: account self-service, backend (built and owner-approved 23 December 2026)
+
+- **Approved with these choices:** Artisans and Drivers edit their details like Customers; the Super Admin can neither change the password nor sign out everywhere else through the API; 10 password checks and 10 name changes per hour and account; a new password differs from the old one; old and new names, emails and phones stay in the audit log.
+- **Own details** (`PATCH auth/me/`): Customers, Artisans and Drivers change their name, email and phone (email and phone with the current password). Staff change only their language there.
+- **Password** (`POST auth/password/`) and **sign out everywhere else** (`POST auth/logout-others/`): every other session ends at once, this device gets new tokens and keeps its push registration. Admins may use both; the Super Admin neither.
+- **History:** shop, Super Admin and Customer views of past orders and delivery attempts show the name used at the time, read from the audit log (`accounts/names.py`). No migration. A custom-order *request* is not an order: the Super Admin's list of requests shows the current name.
+- Contracts: [docs/api-auth.md](docs/api-auth.md#change-your-own-account). Results: [docs/testing-report.md](docs/testing-report.md#phase-a-stage-a2-account-self-service-backend-23-december-2026).
+- **Checked before approval:** the whole backend suite on a disposable database, 1,559 passed, none failed or skipped; no new migration. The app was not tested (no app file changed).
+- **Still open in Phase A:** the app screens (A.3), password reset by email (A.4), the session list (A.5), the review (A.6). The app still says these are not available.
+- **Security requirements for A.4** (found at the A.2 check; the owner asked on 23 December 2026 that they be kept). An Admin with `manage_users` can change a customer's email, so reset by email alone would let that Admin take the account over. Therefore: every existing and every changed address (either path goes through `services.save_checked`) is unverified and ends outstanding codes; an address becomes verified only when its code is typed into a session already signed in to the account (whoever created the account knows its first password until it is changed); a code is bound to the account, its email and `auth_version`; reset is refused for unverified, inactive and staff accounts, and on success ends every session and push registration.
+
 ## Stage 13.6: local iOS preparation (complete and owner-approved 23 December 2026; the iPhone test is deferred, so Stage 13.6 is not complete)
 
 Live Firebase testing and cloud deployment are deferred by the owner. An unsigned iOS build of commit `9e25d1f` succeeded on 23 December 2026; nothing here has run on an iPhone. Results: [docs/testing-report.md](docs/testing-report.md#stage-136-local-ios-preparation-22-december-2026).
@@ -468,7 +479,7 @@ The latest full backend run is that of [Stage 11.4](docs/testing-report.md#stage
 
 ## Git
 
-- Remote `origin`: private repository `MahmoodKosrat/dastkar`, branch `main`, tracking and in sync.
+- Remote `origin`: private repository `MahmoodKosrat/dastkar`, branch `main`. The Stage A.2 commit (23 December 2026) was made locally and not pushed then.
 - History: `git log` (one commit per approved phase or stage).
 - Tracked sensitive files: none. Only `backend/.env.example` and `backend/e2e/integrity.sql` match the secret patterns, as intended. Local-only: `.env`, backups in `%USERPROFILE%\DastkarBackups`, `.claude/`, `graphify-out/`.
 - Git warns "LF will be replaced by CRLF"; it is harmless.
@@ -499,7 +510,7 @@ Health check: `http://127.0.0.1:8000/api/health/`. First-time setup, `.env` and 
 - **Security:** Django connects as the PostgreSQL bootstrap superuser. Least-privilege roles are written and tested but not applied ([docs/database-security.md](docs/database-security.md)). Backups made before `accounts` 0015 (21 December 2026) hold stored refresh tokens; their contents were not checked, so treat them as sensitive. The development `.env` has `DEBUG` on, there is no HTTPS, and the project and its `.env` sit inside OneDrive. Two stopped containers (`DastKar`, `compassionate_spence`) remain from earlier runs.
 - **Follow-ups from the Phase 11 review (not scheduled; each needs its own instruction):** `OrdersScreen` retries the next page after a failed refresh; "Sold by" is translated with the word for seller. The surrogate field name and the NUL faults were fixed in Stage 13.2. Details: [docs/artisans.md](docs/artisans.md#delivery-phase-11).
 - **Backups** are manual (`scripts/backup-db.ps1`) and unencrypted.
-- **Accounts:** no password reset or change, and no profile editing except language.
+- **Accounts:** no password reset. Changing your own details or password works through the API only (Stage A.2); the app has no screens for it yet.
 - **Translations:** Kurdish and Arabic are drafts for native-speaker review, except the role names. In Kurdish, دەستکاری means both "crafts" and "approved artisan"; context decides.
 - **Platforms:** tested on web and an Android emulator only. No physical phone and no signed release build. The iOS app compiles unsigned (Stage 13.4) but has never run. The application ID is `io.github.mahmoodkosrat.dastkar`.
 - **Categories:** the welcome, guest and customer home tiles now load from the public API (nothing when it cannot be reached). Kurdish and Arabic category names are drafts. `seed_catalog` matches existing records by English name only, so a manual record sharing only a Kurdish or Arabic name makes it stop (nothing is changed). Django serves `/media/` only in `DEBUG`; `backend/media/` is not in the database backup. The device gallery picker was not driven on the emulator (the test supplied the picture); the upload itself was.

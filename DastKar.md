@@ -497,7 +497,7 @@ Hardware context from the submitted proposal: Intel Core i7 11th-generation deve
 |---|---|
 | Admin/Super Admin interface | Final mobile versus web choice deferred; starter Django admin provisional |
 | Account and staff design | Shared customer/artisan account preferred; detailed staff groups and permission policy not finalized |
-| Authentication | JWT implemented (see section 13); password reset, email or phone verification and profile editing undecided |
+| Authentication | JWT implemented (see section 13). **Decided 23 December 2026:** password reset by email, disabled until email delivery and verification exist; Customers (Artisans and Drivers included) edit their name, email and phone, with the current password for the sensitive changes, and past order and delivery information stays as it was; Admins change only their own password; the Super Admin restrictions stand; after a password change the current device stays signed in and every other session ends; a list of signed-in devices belongs to Phase A. The backend part (Stage A.2) was approved the same day, with the choices listed in [PROGRESS.md](PROGRESS.md). Email and phone verification: undecided |
 | Media | Images and short videos confirmed; provider, limits, processing and storage policy undecided |
 | Notifications | In-app built (Phase 10); push uses Firebase Cloud Messaging on the free plan (22 December 2026): built in the backend and the Android app, not yet tried with Firebase |
 | Messaging | In-app confirmed; WebSockets, polling, read receipts and retention details undecided |

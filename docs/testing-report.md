@@ -1986,3 +1986,20 @@ The log does not print the Firebase version. The run kept no artifact, so there 
 **Not tested:** anything on an iPhone, including the Keychain removal against the real Keychain and whether the permission texts are ever shown. The Django suite (no backend file changed) and the emulator tests were not run (in the emulator tests only `const` became `final`).
 
 **Deferred by the owner, the physical iPhone test** (both installs signed by the same team with the same bundle identifier, or the welcome screen appears without proving anything): sign in; delete the app and install it again, expect the welcome screen; sign in, close and reopen, expect to stay signed in; install a newer build over it, expect to stay signed in.
+
+## Phase A, Stage A.2: account self-service backend (23 December 2026)
+
+Throwaway PostgreSQL and media folders only; the real development database and media were not touched. No migration (`makemigrations --check`: no changes).
+
+| What | Result |
+|---|---|
+| New: `accounts.test_self_service` (at first 31: own details, password change, sign out everywhere else, push registration, races) and `deliveries.test_names` (6: names on past orders and attempts) | **37 passed**; before the code existed 35 failed and the other two checked too little (one was tightened) |
+| The whole backend suite | 1,558 tests, **3 failures**, all in two older tests that assumed only the language can be changed; both were updated to the new rule |
+| After that update: `accounts.test_api` with the two new modules | **76 passed** |
+| `deploy/rehearse.sh push` on rebuilt images, with a new password-change case under the restricted database roles | **32 passed**, 0 failed |
+| Two fixes after review, each with a test seen failing first: staff got a different answer for a right and a wrong password on `PATCH auth/me/`; renames had no rate limit | then all of `accounts` and `push` with `deliveries.test_names`: **248 passed** |
+| Check before approval: the whole backend suite on a fresh PostgreSQL 17 database, after every code change above | **1,559 passed**, 0 failed, 0 skipped (about 70 minutes); `check`: no issues; `makemigrations --check`: no changes. The push rehearsal was not repeated: it ran before the two fixes above, which change only `PATCH auth/me/`, and it does not call that |
+
+**Not tested:** the Flutter app (no app file changed, and it has no screens for this yet); `rehearse.sh push drill` (the queue, worker and recovery code did not change); the other live `e2e` scripts.
+
+**Limits:** a name typed into the database from a server shell is not audited, so it shows on old orders too. A restored backup brings back old passwords; the off-server record now says which accounts changed theirs.

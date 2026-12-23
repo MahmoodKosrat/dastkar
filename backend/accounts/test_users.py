@@ -162,7 +162,7 @@ class EditUserTests(AdminTestCase):
         self.assertEqual(AuditLog.objects.count(), 0)
 
     def test_passwords_and_flags_cannot_be_edited(self):
-        for field in ["password", "is_active", "is_staff", "deleted_at"]:
+        for field in ["password", "current_password", "is_active", "is_staff", "deleted_at"]:
             with self.subTest(field=field):
                 response = self.patch_user(self.admin, self.user, **{field: "x"})
                 self.assertError(response, 400, "validation_error", [field])

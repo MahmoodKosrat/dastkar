@@ -307,8 +307,8 @@ class LanguagePreferenceTests(ApiTestCase):
                 login = self.log_in().json()
                 self.assertEqual(login["user"]["preferred_language"], code)
 
-    def test_nothing_else_can_be_changed(self):
-        for field in ["full_name", "email", "phone_number", "is_staff", "roles"]:
+    def test_privileges_cannot_be_changed(self):  # own name, email and phone: test_self_service
+        for field in ["is_staff", "is_artisan", "roles", "password", "auth_version"]:
             with self.subTest(field=field):
                 response = self.patch_me(
                     {"preferred_language": "ar", field: "x"}, **self.auth
@@ -316,10 +316,10 @@ class LanguagePreferenceTests(ApiTestCase):
                 self.assertError(response, 400, "validation_error", [field])
         self.user.refresh_from_db()
         self.assertEqual(self.user.preferred_language, "en")
-        self.assertEqual(self.user.full_name, "Sara Ahmed")
 
     def test_invalid_input(self):
-        for data in [{}, {"preferred_language": "fr"}, {"preferred_language": None}]:
+        self.assertError(self.patch_me({}, **self.auth), 400, "validation_error", ["non_field_errors"])
+        for data in [{"preferred_language": "fr"}, {"preferred_language": None}]:
             with self.subTest(data=data):
                 response = self.patch_me(data, **self.auth)
                 self.assertError(

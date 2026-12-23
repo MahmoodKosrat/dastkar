@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
 from accounts.models import AuditLog, User
+from accounts.names import names_at
 from artisans.models import Notification
 from orders import checkout
 from orders.services import Conflict, fail
@@ -97,7 +98,7 @@ def customer_view(order):
     who = None
     if live:
         phone = DriverProfile.objects.get(user=last.driver_id).work_phone
-        who = {"name": last.driver.full_name, "work_phone": phone}
+        who = {"name": names_at([(last.driver, last.offered_at)])[0], "work_phone": phone}
     return {"state": state_, "driver": who}
 
 

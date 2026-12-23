@@ -21,7 +21,7 @@ The Super Admin passes every permission check.
 
 - Admins: ordinary accounts only (Customers, Artisans, Drivers). Staff accounts are invisible to them (`404`), and changing one is refused (`403`).
 - Super Admin: ordinary and Admin accounts. Use `users/<id>/` to edit, suspend or delete an admin.
-- Nobody: their own account, or the Super Admin account (`403`).
+- Nobody, through these endpoints: their own account ([own account](api-auth.md#change-your-own-account)), or the Super Admin account (`403`).
 
 ## Account object
 
@@ -78,7 +78,7 @@ Results are ordered by ID. An unknown `role` or `status` returns `400`; a page p
 
 The first five fields follow the [registration rules](api-auth.md#register). `is_artisan` and `is_driver` are optional; setting one also needs `manage_artisans` or `manage_drivers`. New accounts are active. Any other field is refused. To create an admin use `POST admins/` ([details](rbac.md#create-an-admin)).
 
-There is no password change endpoint yet, so whoever creates the account knows its password.
+Whoever creates the account knows its first password; the person can [change it](api-auth.md#change-the-password).
 
 ## Edit, status and roles
 
@@ -92,6 +92,8 @@ There is no password change endpoint yet, so whoever creates the account knows i
 | `is_driver` | `true` / `false` | `manage_drivers` |
 
 If any field needs a missing permission, nothing changes. Passwords cannot be edited.
+
+A new name does not rewrite history: past orders and delivery attempts show the name used when they were made, read from the audit log (`accounts/names.py`). That includes a spelling you correct here. A name typed into the database from a server shell is not audited and does show on old records.
 
 | Status | Meaning | Can log in |
 |---|---|---|

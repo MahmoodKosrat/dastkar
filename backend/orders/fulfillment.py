@@ -11,6 +11,7 @@ from django.db.models import prefetch_related_objects
 from django.shortcuts import get_object_or_404
 
 from accounts.models import User
+from accounts.names import names_at
 from artisans.models import BusinessProfile
 from artisans.shop import my_profile
 
@@ -120,7 +121,14 @@ def finish(order, actor, reason="", role="", also=()):
     )  # fmt: skip
 
 
-def order_data(order, unrestricted):
+def orders_data(orders, unrestricted):
+    """A page of them: the names pickup orders were placed under are read together."""
+    pickup = [o for o in orders if o.fulfillment != "delivery"]
+    names = dict(zip((o.pk for o in pickup), names_at((o.customer, o.created_at) for o in pickup)))
+    return [order_data(o, unrestricted, names.get(o.pk)) for o in orders]
+
+
+def order_data(order, unrestricted, customer_name=None):
     """For the shop that received the order: never the account's email or phone. Before
     confirmation, and after a rejection or cancellation, only a name and the delivery area."""
     prefetch_related_objects([order], "items", "events", "deliveries")
@@ -130,7 +138,7 @@ def order_data(order, unrestricted):
         "payment_status": order.payment_status, "fulfillment": order.fulfillment, "created_at": order.created_at,
         "expires_at": checkout.deadline(order), "cancel_reason": checkout._cancel_reason(order),
         "actions": allowed_actions(order, unrestricted),
-        "customer_name": order.recipient_name if delivery else order.customer.full_name,
+        "customer_name": order.recipient_name if delivery else customer_name or names_at([(order.customer, order.created_at)])[0],
         "area": {"city": order.city, "district": order.district} if delivery else None,
         "address": {f: getattr(order, f) for f in checkout.ADDRESS_FIELDS}
         if delivery and order.status in CONTACT_VISIBLE else None,

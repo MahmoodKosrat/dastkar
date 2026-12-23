@@ -14,6 +14,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from accounts.models import AuditLog, User
+from accounts.names import names_at
 from artisans.models import BusinessProfile
 from artisans.notices import DELIVERY, DELIVERY_OFFERED, DELIVERY_WITHDRAWN
 from dastkar.search import search_q
@@ -106,9 +107,9 @@ def _actions(attempt, shop):
     return (["ready"] if can_ready else []) + ["withdraw"]
 
 
-def attempt_data(attempt, shop):
+def attempt_data(attempt, shop, name=None):
     """For the shop or the Super Admin. Only the shop gets the work phone, from acceptance until the attempt closes."""
-    who = {"name": attempt.driver.full_name}
+    who = {"name": name or names_at([(attempt.driver, attempt.offered_at)])[0]}
     open_ = attempt.closed_at is None
     if shop is not None and open_ and attempt.accepted_at:
         who["work_phone"] = DriverProfile.objects.get(user=attempt.driver_id).work_phone
@@ -126,7 +127,7 @@ def attempts_data(pk, shop=None):
     order = get_object_or_404(Order.objects.filter(**_scope(shop)).select_related("shop__user"), pk=pk)
     attempts = list(order.deliveries.select_related("driver"))  # at most a handful: offers are capped per day
     return {
-        "results": [attempt_data(a, shop) for a in attempts],
+        "results": [attempt_data(a, shop, n) for a, n in zip(attempts, names_at((a.driver, a.offered_at) for a in attempts))],
         "next_attempt": max((a.attempt_no for a in attempts), default=0) + 1,
         "blocked": blocked(order),
     }

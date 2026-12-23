@@ -81,6 +81,28 @@ def log_creation(actor, user):
     )
 
 
+def save_checked(target, saved):
+    """Validates the account and saves the fields that differ from `saved` ({field: old value})."""
+    try:
+        target.full_clean()  # uniqueness, formats and role combinations
+        changed = [n for n in saved if getattr(target, n) != saved[n]]
+        with transaction.atomic():
+            target.save(update_fields=changed)
+    except DjangoValidationError as error:
+        errors = serializers.as_serializer_error(error)  # keeps error codes
+        if "__all__" in errors:  # DRF's name for errors not tied to one field
+            conflicts = errors.pop("__all__")
+            errors["non_field_errors"] = [
+                ErrorDetail(str(message), code="role_conflict") for message in conflicts
+            ]
+        raise serializers.ValidationError(errors)
+    except IntegrityError:
+        # Another request took the email or phone number after the check.
+        raise serializers.ValidationError(
+            {"non_field_errors": ["An account with these details already exists."]}
+        )
+
+
 @transaction.atomic
 def change_account(actor, pk, action, changes, permissions=None):
     """Applies and audits a change to another account.
@@ -109,24 +131,7 @@ def change_account(actor, pk, action, changes, permissions=None):
     if status:
         _set_status(target, status)
 
-    try:
-        target.full_clean()  # uniqueness, formats and role combinations
-        changed = [n for n in SAVED_FIELDS if getattr(target, n) != saved[n]]
-        with transaction.atomic():
-            target.save(update_fields=changed)
-    except DjangoValidationError as error:
-        errors = serializers.as_serializer_error(error)  # keeps error codes
-        if "__all__" in errors:  # DRF's name for errors not tied to one field
-            conflicts = errors.pop("__all__")
-            errors["non_field_errors"] = [
-                ErrorDetail(str(message), code="role_conflict") for message in conflicts
-            ]
-        raise serializers.ValidationError(errors)
-    except IntegrityError:
-        # Another request took the email or phone number after the check.
-        raise serializers.ValidationError(
-            {"non_field_errors": ["An account with these details already exists."]}
-        )
+    save_checked(target, saved)
 
     if permissions is not None:
         target.groups.clear()  # so no group can keep granting something

@@ -14,6 +14,8 @@ Base URL in development: `http://127.0.0.1:8000/api` (Android emulator: `http://
 | POST | `/auth/logout/` | refresh token in body | `204` |
 | GET | `/auth/me/` | access token | `200` |
 | PATCH | `/auth/me/` | access token | `200` |
+| POST | `/auth/password/` | access token | `200` |
+| POST | `/auth/logout-others/` | access token | `200` |
 
 ## Tokens
 
@@ -143,15 +145,33 @@ Password strength is checked after all other fields are valid, so its errors may
 
 `GET /auth/me/` returns `200 OK` with the profile object of the token's owner.
 
-### Save the language preference
+### Change your own account
 
-`PATCH /auth/me/`
+`PATCH /auth/me/` with at least one of:
+
+| Field | Who | Needs `current_password` |
+|---|---|---|
+| `preferred_language` (`ckb`, `ar`, `en`) | everyone | no |
+| `full_name` | Customers, Artisans, Drivers | no |
+| `email`, `phone_number` | Customers, Artisans, Drivers | yes |
+
+Values follow the [registration rules](#register); an email or phone another account holds is refused (`unique`). A value sent back unchanged is not a change. Staff sending a name, email or phone get `403`. Any other field is refused (`400`). The response is `200 OK` with the updated profile, and sessions continue. Name, email and phone changes are written to the audit log with the old and new values; only the Super Admin reads it. Past orders and delivery attempts keep the name used at the time.
+
+### Change the password
+
+`POST /auth/password/`
 
 ```json
-{ "preferred_language": "ckb" }
+{ "current_password": "<current>", "new_password": "<new>" }
 ```
 
-`preferred_language` is required: `ckb`, `ar` or `en`. It is the only field people can change about their own account; any other field returns `400`. The response is `200 OK` with the updated profile.
+The new password follows the registration rules and differs from the current one. Every session of the account ends at once, access and refresh tokens alike; the response is shaped like a sign-in (`user`, `access`, `refresh`) and is this device's new session. Its push registration moves with it; the account's other phones stop getting pushes. Admins may use it; the Super Admin gets `403` and uses the [server command](user-management.md#password-recovery).
+
+### Sign out everywhere else
+
+`POST /auth/logout-others/` with `current_password`. The same effect and response, with the password unchanged.
+
+A wrong current password is `400` with `codes.current_password` `["wrong_password"]`, never `401`, so a typing mistake signs nobody out. A request whose session ended while it was on its way is `401`.
 
 ## Errors
 
@@ -161,7 +181,7 @@ All errors from these endpoints share this shape (`/health/` keeps its own `{"st
 { "error": { "code": "...", "message": "...", "fields": { "name": ["..."] } } }
 ```
 
-For `validation_error`, `codes` has the same shape as `fields` with machine-readable values, for example `{"email": ["unique"], "password": ["password_too_common"]}`. Others include `required`, `blank`, `invalid`, `max_length`, `invalid_choice`, `role_conflict` and `account_deleted`.
+For `validation_error`, `codes` has the same shape as `fields` with machine-readable values, for example `{"email": ["unique"], "password": ["password_too_common"]}`. Others include `required`, `blank`, `invalid`, `max_length`, `invalid_choice`, `role_conflict`, `account_deleted`, `wrong_password` and `password_unchanged`.
 
 Rely on `code`, `codes` and the field names; messages are English and may change.
 
@@ -195,13 +215,14 @@ Rely on `code`, `codes` and the field names; messages are English and may change
 | Login | 10 per minute | Client address |
 | Login | 20 per hour | Email address |
 | Refresh and logout (shared) | 30 per minute | Client address |
+| Password change, sign out everywhere else, email or phone change (shared) | 10 per hour | Account |
+| Changing your own name (a `PATCH` with `full_name`) | 10 per hour | Account |
 
 All attempts count, including successful ones. Change the values in `DEFAULT_THROTTLE_RATES` in `backend/dastkar/settings.py`. Counters are kept in PostgreSQL, so server processes share them and simultaneous requests take turns. The client address is the connecting peer, or what a listed trusted proxy says; IPv6 clients are counted per /64 network.
 
 Limitations:
 
 - Someone who knows an email can use up its login limit and block that user for up to an hour.
-- Counters are held in each server process and reset on restart. Use a shared cache before running more than one process.
 - Behind a reverse proxy, set `DJANGO_NUM_PROXIES`, or all users share one address.
 - Registration reveals whether an email or phone number already has an account.
 
@@ -217,12 +238,12 @@ Before production: serve over HTTPS only and use a strong, private `DJANGO_SECRE
 
 ## Not included yet
 
-Email or phone verification, password change and reset, other profile editing, and a "sign out everywhere" for users. After `manage.py changepassword`, old access tokens are rejected, including any obtained by refreshing an old refresh token. The Super Admin recovery command also revokes refresh tokens ([details](user-management.md#password-recovery)).
+Email or phone verification, password reset (by email, once delivery and verification exist), a list of signed-in devices, deleting your own account, and the app screens for the changes above. After `manage.py changepassword`, old access tokens are rejected, including any obtained by refreshing an old refresh token. The Super Admin recovery command also revokes refresh tokens ([details](user-management.md#password-recovery)).
 
 ## Tests
 
 From `backend/`, with PostgreSQL running:
 
 ```powershell
-.venv\Scripts\python manage.py test accounts.test_api
+.venv\Scripts\python manage.py test accounts.test_api accounts.test_self_service
 ```

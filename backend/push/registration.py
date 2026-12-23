@@ -138,6 +138,20 @@ def signed_out(payload):
         _beside(end)
 
 
+def restarted(user, session, token):
+    """Every sign-in of the account ended and `token` started one for the phone that was signed in as `session` (a
+    password change, or signing out everywhere else): its registration moves to the new sign-in, the account's other
+    phones are forgotten. The caller holds the account locked, as `register` does, and has raised its version."""
+
+    def move():
+        Device.objects.filter(user=user).exclude(session=session or "").delete()
+        Device.objects.filter(user=user).update(
+            session=token[SESSION_CLAIM], auth_version=user.auth_version, expires_at=datetime_from_epoch(token["exp"])
+        )  # fmt: skip
+
+    _beside(move)
+
+
 def refreshed(raw):
     """A refresh token was just issued (`raw`): the phone's registration lasts as long as it does."""
     if settings.PUSH_PROVIDER == "off" or not raw:

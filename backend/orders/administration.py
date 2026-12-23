@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import AuditLog
+from accounts.names import names_at
 from accounts.permissions import IsSuperAdmin
 from accounts.serializers import StrictSerializer
 from accounts.views import Pagination
@@ -77,7 +78,13 @@ def _stuck_reason(order):
     return "role_removed" if not owner.is_artisan or owner.is_staff else ""
 
 
-def order_data(order):
+def orders_data(orders):
+    """A page of them, with the names they were placed under read together."""
+    names = names_at((o.customer, o.created_at) for o in orders)
+    return [order_data(o, name) for o, name in zip(orders, names)]
+
+
+def order_data(order, customer_name=None):
     prefetch_related_objects([order], "items", "events", "deliveries")
     delivery = order.fulfillment == "delivery"
     why = _stuck_reason(order)
@@ -86,7 +93,7 @@ def order_data(order):
         "payment_status": order.payment_status, "fulfillment": order.fulfillment, "created_at": order.created_at,
         "expires_at": checkout.deadline(order), "cancel_reason": checkout._cancel_reason(order),
         "shop": {"id": order.shop_id, "business_name": order.shop_name},
-        "customer_name": order.customer.full_name,
+        "customer_name": customer_name or names_at([(order.customer, order.created_at)])[0],
         "area": {"city": order.city, "district": order.district} if delivery else None,
         "custom": checkout.custom_line(order) is not None, "items": checkout.items_data(order, pictures=False),
         "subtotal_iqd": order.subtotal_iqd, "delivery_fee_iqd": order.delivery_fee_iqd, "total_iqd": order.total_iqd,
@@ -166,7 +173,7 @@ class AdminOrderListView(AdminOrders):
             rows = rows.filter(pk=int(found.group(1))) if found else rows.none()
         paginator = Pagination()
         page = paginator.paginate_queryset(rows, request, view=self)
-        return paginator.get_paginated_response([order_data(o) for o in page])
+        return paginator.get_paginated_response(orders_data(page))
 
 
 class AdminOrderView(AdminOrders):

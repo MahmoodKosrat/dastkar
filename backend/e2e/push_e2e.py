@@ -176,5 +176,18 @@ check("after that the next reply is announced", len(arrives(2, BUYER)), 2)
 chat = json.dumps(received(BUYER) + received(MAKER))
 check("no chat text or shop name is in a push", any(t in chat for t in ("Hello", "Once more", "Anything else", "Push Shop")), False)
 
+# A password change keeps the phone it was made on and forgets the account's other one, with the server's own rights.
+changer_email, changer, here, _ = account(5)
+there = call("POST", "auth/login/", {"email": changer_email, "password": PW})[1]["access"]
+HERE, THERE = f"rehearsal-phone-here-{STAMP}", f"rehearsal-phone-there-{STAMP}"
+check("two phones of one account register", (register(here, HERE)[0], register(there, THERE)[0]), (200, 200))
+status, _ = call("POST", "auth/password/", {"current_password": PW, "new_password": PW + "-changed"}, here)
+check("the password changes over HTTPS", status, 200)
+check("only that phone stays registered", list(Device.objects.filter(user_id=changer).values_list("installation_id", flat=True)), [HERE])
+Notification.objects.create(user_id=changer, kind="order_confirmed", message="DK-E2E")
+check("a notice reaches the phone that changed it", len(arrives(1, HERE)), 1)
+check("and not the one that was signed out", *quiet(THERE, 0))
+check("whose old token registers nothing", register(there, THERE)[0], 401)
+
 print(f"\n{sum(results)} passed, {len(results) - sum(results)} failed")
 sys.exit(0 if all(results) else 1)

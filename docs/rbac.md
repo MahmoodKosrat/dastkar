@@ -30,6 +30,8 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | Health check | yes | yes | yes | yes | yes | yes |
 | Register, log in | yes | yes | yes | yes | log in | log in |
 | Refresh, log out, view own profile, save own language | no | yes | yes | yes | yes | yes |
+| Change own name, email or phone ([own account](api-auth.md#change-your-own-account)) | no | own | own | own | no | no |
+| Change own password; sign out everywhere else | no | own | own | own | own | no |
 | Browse the public categories ([catalog](catalog.md)) | yes | yes | yes | yes | yes | yes |
 | Browse the product catalog | yes | yes | yes | yes | yes | yes |
 | Cart, addresses, orders, custom requests, favorites | no | own | own | own | no | no |
@@ -109,7 +111,7 @@ Listing, creating, editing, status changes and deletion are described in [user-m
 }
 ```
 
-There is no password change endpoint yet, so the Super Admin knows this password. Where that matters, let the person register themselves and promote them with `PUT`.
+The Super Admin knows this first password; the Admin can [change it](api-auth.md#change-the-password). Or let the person register themselves and promote them with `PUT`.
 
 ### Promote, change or revoke
 
