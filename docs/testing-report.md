@@ -2073,3 +2073,28 @@ The rehearsals ran before two last fixes, found in review and seen failing first
 **Not repeated:** the full suite (the change stays inside the email and recovery code) and the other rehearsals; the restore drill's seed SQL was checked against the new columns by reading, not run. **Not tested:** 72 real hours, and a real mail server. If one refuses the old address for good, that recovery cannot finish; if it accepts the warning and returns it later, the hold has still started.
 
 **Approved** by the owner on 23 December 2026. The restore drill is still due, on the final Phase A code, in A.6.
+
+## Phase A, Stage A.4a: email limit hardening (23 December 2026)
+
+A security review of the A.4a commit found three weaknesses: one stranger could use up an address's "forgot password" requests; a few addresses could use up the day's code emails for everyone; and security notices were thrown away once their budget ran out. Disposable databases, media folders and rehearsal stacks only. No migration and no new database right.
+
+**Fixed:** limits by client network, by network and address together (3 an hour, 5 a day) and by address (10 a day), where a refused request counts against nothing further; a daily limit per account (`DJANGO_EMAIL_DAILY_PER_ACCOUNT`), charged together with the shared budget or not at all; notices kept until sent, warnings first with an allowance of their own, accounts taking turns.
+
+**The owner then approved** the limit of 5 a day per network and address, and required that a new request never end a code already sent and that a recovery warning never be discarded for delivery failures. The first needed a change: a fourth live code retired the oldest, so three later requests ended the owner's code; that cap of three is gone. The second already held for the daily cleanup, the budgets and failed sends, except that the attempt counter would have overflowed after 32,767 tries and blocked the warning for good; it now stops there.
+
+| What | Result |
+|---|---|
+| New limit tests, first run | seen failing first (15 failures and 1 error) |
+| `accounts` and `dastkar`, before the two changes above | **365 passed**; `makemigrations --check`: no changes |
+| `rehearse.sh mail` on a fresh stack, before the two changes above | **35 passed**, among them: a fourth request refused through the proxy; a notice kept while its budget was used up and sent afterwards; code mail counted per account by the restricted role. No code, request id or password in any log |
+| The two changes, first run | the owner's code refused after others' requests, and the counter overflowing, both seen failing first |
+| All `accounts.test_email_*`, on the finished code | **115 passed**; `makemigrations --check`: no changes |
+| `rehearse.sh mail` on a new stack, on the finished code | **35 passed**, 0 failed; none of the 12 emailed codes, request ids and addresses it searched for is in a log |
+
+One earlier test was changed on purpose: the live-code test now expects every code to stay usable. Sixty failed sends with the daily cleanup in between, and a request over the account's limit, already behaved as required.
+
+**Not repeated:** the full suite (its last run, 1,645 passed, was before the recovery-hold fix) and the other rehearsals. The mail rehearsal does not exercise the last two changes; the focused tests do. **Not tested:** a real mail server.
+
+**Limits:** two client networks, or someone on the owner's public address, can use up an address's day, so no new code is sent until it passes; about 8 accounts can use up the day's reset emails, and 7 the verification and activation ones; notices can wait days while their budget stays used up; an ordinary notice is still given up after three failed sends; failed sends count against an account's daily codes; a warning the mail server always refuses, or a notices budget of 0, means that recovery never finishes.
+
+**Approved** by the owner on 23 December 2026, subject to the last mail rehearsal, which passed.

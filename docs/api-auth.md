@@ -239,17 +239,33 @@ Rely on `code`, `codes` and the field names; messages are English and may change
 | Refresh and logout (shared) | 30 per minute | Client address |
 | Password change, sign out everywhere else, email or phone change (shared) | 10 per hour | Account |
 | Changing your own name (a `PATCH` with `full_name`) | 10 per hour | Account |
-| Asking for a verification code | 3 per hour, 10 per day | Account |
-| Forgot password | 10 per hour; 3 per hour | Client address; email typed |
+| Asking for a verification code | 3 per hour, 10 per day (\*) | Account |
+| Forgot password | 10 per hour | Client address |
+| Forgot password | 3 per hour, 5 per day (\*) | Client address and email typed, together |
+| Forgot password | 10 per day (\*) | Email typed, from anywhere |
 | Reset password | 30 per hour (and 5 tries per code) | Client address |
 
-The mail worker also has daily budgets (`DJANGO_EMAIL_DAILY_NOTICES` 50, `_RESETS` 80, `_CODES` 70 for verification, activation and invitations), at most 3 security notices a day to one account and 3 live reset codes per account. When a budget is used up the API answers as usual and nothing is sent.
+(\*) These follow `DJANGO_EMAIL_DAILY_PER_ACCOUNT` (10): the daily figure itself, and half of it for one client address. The limits of "forgot password" are checked in the order shown and stop at the first refusal, so a refused request counts against nothing further down.
+
+The mail worker also has daily budgets, counted by UTC day:
+
+| Setting | Default | Covers |
+|---|---|---|
+| `DJANGO_EMAIL_DAILY_RESETS` | 80 | Password reset codes |
+| `DJANGO_EMAIL_DAILY_CODES` | 70 | Verification, activation, invitations |
+| `DJANGO_EMAIL_DAILY_NOTICES` | 50 | Security notices; recovery warnings have an allowance of their own of the same size |
+| `DJANGO_EMAIL_DAILY_PER_ACCOUNT` | 10 | What one account may take of the reset budget, and again of the code budget |
+
+An account also gets at most 3 security notices a day, and a new "forgot password" request never ends a code already sent: anyone can ask for one. A code ends after 15 minutes, after 5 wrong tries, when the account changes or when one of its reset codes is used; the limits above bound how many work at once. An account's counter and the shared budget are charged together or not at all. When a code budget is used up the API answers as usual and nothing is sent. **A security notice is never dropped for a budget:** it waits, however long, for a later day. The worker sends recovery warnings first, then the other notices (accounts take turns, so one account's backlog does not delay another's first), then verification codes and invitations, then resets.
 
 All attempts count, including successful ones. Change the values in `DEFAULT_THROTTLE_RATES` in `backend/dastkar/settings.py`. Counters are kept in PostgreSQL, so server processes share them and simultaneous requests take turns. The client address is the connecting peer, or what a listed trusted proxy says; IPv6 clients are counted per /64 network.
 
 Limitations:
 
 - Someone who knows an email can use up its login limit and block that user for up to an hour.
+- **Targeted blocking of "forgot password".** Someone who knows an email and uses two client addresses (a larger IPv6 block is enough), or who shares the owner's public address, can use up that address's requests or codes, so its owner gets no new code until the day passes; a code already sent keeps working. It never gives access to the account. Preventing it would need something like a CAPTCHA.
+- **Shared budgets.** About 8 accounts can still use up the day's reset emails, and about 7 the verification and activation emails.
+- **Delay.** While many accounts keep the notice budget used up, notices wait. A mail server failure still gives a notice up after three tries; only recovery warnings are retried for as long as it takes.
 - Behind a reverse proxy, set `DJANGO_NUM_PROXIES`, or all users share one address.
 - Registration reveals whether an email or phone number already has an account.
 

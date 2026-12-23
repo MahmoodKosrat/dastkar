@@ -34,6 +34,7 @@ Not built at that point (later phases built some of these, see the sections belo
 ## Phase A, Stage A.4a: email verification and password reset, backend (built and owner-approved 23 December 2026)
 
 - **Approved with these recovery restrictions, which stay:** run only by the owner on the server; never used on the Super Admin's or an Admin's account; a photo ID checked in person and one more check; 72 hours from the moment the mail server takes the warning; no override (adding one is the owner's decision).
+- **Limit hardening (built and owner-approved 23 December 2026):** a commit review found that one stranger could block an address's "forgot password" or use up everyone's daily code emails, and that security notices were dropped once their budget ran out. Fixed: limits by client address and email typed together, a daily limit per account (`DJANGO_EMAIL_DAILY_PER_ACCOUNT`), notices kept until sent. The owner then approved the extra limit of 5 requests a day per address and network, and required two more changes, both made: a new request never ends a code already sent, and a recovery warning survives any number of delivery failures. What a determined attacker can still do is in [docs/api-auth.md](docs/api-auth.md#rate-limits); results in [docs/testing-report.md](docs/testing-report.md#phase-a-stage-a4a-email-limit-hardening-23-december-2026).
 - **Required in A.6:** run the restore drill (`deploy/rehearse.sh push drill`) on the final Phase A code. It last ran before the recovery-hold change to `accounts` 0016, and with email off, so it has never shown that the mail worker stays stopped while a restore is unfinished: cover that too.
 - **Design approved 23 December 2026:** invitations instead of passwords set by Admins; manual recovery only by the owner on the server, with two kinds of evidence and 72 hours' notice; codes hashed with their own key; a restore clears every verification; separate daily email budgets.
 - **Built:** `accounts` 0016; endpoints to verify an address, ask for and use a reset or activation code, and dispute a recovery ([docs/api-auth.md](docs/api-auth.md#email-verification-and-forgotten-passwords)); a mail worker with a database role of its own; `manage.py recover_account`; `purge_email` in `rotate-key`; emails in three languages (Kurdish and Arabic are drafts). Email is off until configured, and no real provider is chosen.
@@ -499,7 +500,7 @@ The latest full backend run is that of [Stage 11.4](docs/testing-report.md#stage
 
 ## Git
 
-- Remote `origin`: private repository `MahmoodKosrat/dastkar`, branch `main`. The Stage A.2, A.3 and A.4a commits (23 December 2026) were made locally and not pushed then.
+- Remote `origin`: private repository `MahmoodKosrat/dastkar`, branch `main`. The Stage A.2, A.3, A.4a and A.4a hardening commits (23 December 2026) were made locally and not pushed then.
 - History: `git log` (one commit per approved phase or stage).
 - Tracked sensitive files: none. Only `backend/.env.example` and `backend/e2e/integrity.sql` match the secret patterns, as intended. Local-only: `.env`, backups in `%USERPROFILE%\DastkarBackups`, `.claude/`, `graphify-out/`.
 - Git warns "LF will be replaced by CRLF"; it is harmless.

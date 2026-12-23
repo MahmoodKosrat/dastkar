@@ -190,13 +190,13 @@ class ResetTests(MailCase):
         self.assertInvalidCode(self.reset("not-an-id", my_code))
         self.assertEqual(self.reset(mine, my_code).status_code, 200)
 
-    def test_a_new_request_keeps_earlier_codes_and_only_three_live(self):
+    def test_a_new_request_never_ends_an_earlier_code(self):
         user = self.customer()
         requests = []
         for _ in range(4):
             prune(everything=True)
             requests.append(self.forgot(user.email))
-        self.assertEqual(len(outbox(user.email)), 3)
+        self.assertEqual(len(outbox(user.email)), 4)
         self.assertEqual(self.reset(requests[0], code_in(outbox()[0])).status_code, 200)
         self.assertInvalidCode(self.reset(requests[1], code_in(outbox()[1])))  # one success ends the others
 

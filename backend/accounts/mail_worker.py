@@ -5,14 +5,14 @@ process holding the mail server's password."""
 
 import logging
 import secrets
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from smtplib import SMTPException
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db import connection, transaction
-from django.db.models import Case, F, IntegerField, Q, Value, When
-from django.db.models.functions import Now
+from django.db.models import Case, CharField, F, IntegerField, OuterRef, Q, Subquery, Value, When
+from django.db.models.functions import Cast, Coalesce, Concat, Now
 from django.utils import timezone
 
 from . import mail_text
@@ -28,11 +28,11 @@ ACCOUNT_FIELDS = (
     "recovery_changed_at", "preferred_language",
 )  # fmt: skip
 STALE = timedelta(minutes=10)  # a request for a code older than this is no longer what the person is waiting for
-NOTICE_STALE = timedelta(hours=24)
+INVITE_STALE = timedelta(hours=24)  # a security notice never goes stale: it waits for as long as its budget makes it
 CODE_LIFE = timedelta(minutes=15)
 LEASE = timedelta(minutes=2)  # longer than a send can take (EMAIL_TIMEOUT)
 MAX_SENDS = 3
-LIVE_CODES = 3  # of one account's password codes at a time
+MOST_SENDS = 32767  # what the column holds; a warning that keeps failing must not stop at it
 NOTICES_PER_ACCOUNT = 3  # a day
 RETRY_CAP = timedelta(hours=1)
 # A recovery cannot finish until its warning has left, so the warning is never given up: not for its age, not for a mail
@@ -41,17 +41,23 @@ WARNING = Kind.RECOVERY_STARTED
 
 
 def claim():
-    """The next row that is due: notices first, then what a signed-in person or an Admin waits for, then the public
-    "forgot password" requests."""
+    """The next row that is due: recovery warnings first, then the other notices, then what a signed-in person or an
+    Admin waits for, then the public "forgot password" requests. What a budget holds back is not due, so it is in
+    nobody's way."""
     with transaction.atomic():
         rank = Case(
-            When(kind__in=NOTICES, then=Value(0)), When(kind=Kind.PASSWORD, then=Value(2)), default=Value(1),
-            output_field=IntegerField(),
+            When(kind=WARNING, then=Value(0)), When(kind__in=NOTICES, then=Value(1)),
+            When(kind=Kind.PASSWORD, then=Value(3)), default=Value(2), output_field=IntegerField(),
         )  # fmt: skip
+        # Notices take turns by account, so that one account's backlog does not delay another's first one.
+        today = EmailBudget.objects.filter(
+            day=timezone.now().date(), key=Concat(Value("account:"), Cast(OuterRef("user_id"), CharField()))
+        ).values("used")[:1]
+        turn = Case(When(kind__in=NOTICES, then=Coalesce(Subquery(today), 0)), default=Value(0), output_field=IntegerField())
         row = (
             EmailRequest.objects.select_for_update(skip_locked=True)
             .filter(state__in=[State.QUEUED, State.SENDING], due_at__lte=Now())
-            .order_by(rank, "id")
+            .order_by(rank, turn, "id")
             .first()
         )
         if row:
@@ -67,15 +73,13 @@ def _account(**by):
 
 def _judge(row, user, age):
     """The template to send, or None: every rule read again now, whatever was true when it was asked."""
-    if row.kind == WARNING:
-        return row.kind
     if row.kind in NOTICES:
-        return row.kind if age <= NOTICE_STALE else None
+        return row.kind
     if user is None or not user.is_active or user.is_superuser or user.is_staff:
         return None
     pending = user.email_claim in User.PENDING
     if row.kind == Kind.INVITE:
-        if not pending or row.address != user.email or age > NOTICE_STALE:
+        if not pending or row.address != user.email or age > INVITE_STALE:
             return None
         return "recovered" if user.email_claim == User.EmailClaim.RECOVERED else "invite"
     # A request for a code: stale, or made before the account last changed, means nobody is waiting for it.
@@ -88,11 +92,6 @@ def _judge(row, user, age):
         return "verify" if asked and not user.email_claim and not user.email_verified_at else None
     proven = not user.email_claim and user.email_verified_at is not None
     if not (pending or proven):
-        return None
-    live = EmailRequest.objects.filter(
-        user_id=user.pk, kind=Kind.PASSWORD, state__in=[State.SENDING, State.LIVE], expires_at__gt=timezone.now()
-    ).exclude(pk=row.pk)  # fmt: skip
-    if live.count() >= LIVE_CODES:
         return None
     return "activate" if pending else "reset"
 
@@ -111,16 +110,30 @@ def _charge(key, limit):
         return cursor.fetchone() is not None
 
 
-def _afford(template, row):
-    """Every attempt is charged, to the budget of its kind; one account's notices are capped as well."""
+def _afford(template, row, user):
+    """Charges every counter the message falls under, or none of them. Every attempt is charged: to the shared budget
+    of its kind, and first to the account's own, so that no one account can use up everyone's."""
     budgets = settings.EMAIL_BUDGETS
-    if row.kind in NOTICES:
-        capped = row.user_id is not None and row.kind != WARNING  # only the owner's command makes a warning
-        return (not capped or _charge(f"account:{row.user_id}", NOTICES_PER_ACCOUNT)) and _charge(
-            "notices", budgets["notices"]
-        )
-    name = "resets" if template == "reset" else "codes"
-    return _charge(name, budgets[name])
+    if row.kind == WARNING:  # a counter of its own, which other notices cannot use up: only the owner makes warnings
+        counters = [("warnings", budgets["notices"])]
+    elif row.kind in NOTICES:
+        counters = [(f"account:{row.user_id}", NOTICES_PER_ACCOUNT)] if row.user_id else []
+        counters.append(("notices", budgets["notices"]))
+    else:
+        name = "resets" if template == "reset" else "codes"
+        counters = [] if row.kind == Kind.INVITE else [(f"{name}:{user.pk}", settings.EMAIL_DAILY_PER_ACCOUNT)]
+        counters.append((name, budgets[name]))
+    with transaction.atomic():  # a savepoint: a refused shared budget leaves the account's counter as it was
+        if all(_charge(key, limit) for key, limit in counters):
+            return True
+        transaction.set_rollback(True)
+    return False
+
+
+def _until_tomorrow():
+    """Until the counters, kept by UTC day, start again."""
+    now = timezone.now()
+    return datetime.combine(now.date() + timedelta(days=1), time.min, tzinfo=now.tzinfo) - now
 
 
 def _finish(row, state):
@@ -136,7 +149,8 @@ def _again(row, wait):
 
 
 def prepare(claimed):
-    """(row, template, message) with the code's hash committed, or None if nothing is to be sent."""
+    """(row, template, message) with the code's hash committed, or None if nothing is to be sent. A new code never ends
+    an earlier one, since anyone can ask for one: the daily limits and each code's short life bound how many work."""
     with transaction.atomic():
         user = None
         if claimed.user_id:
@@ -147,13 +161,17 @@ def prepare(claimed):
         if row is None:
             return None  # replaced or consumed meanwhile
         template = _judge(row, user, timezone.now() - row.created_at)
-        if template is None or not _afford(template, row):
-            if template is not None:
-                logger.warning("mail %s: today's budget for %s is used up", row.pk, template)
+        if template is None:
+            _finish(row, State.DROPPED)
+            return None
+        if not _afford(template, row, user):
+            logger.warning("mail %s: today's budget for %s is used up", row.pk, template)
             if row.kind == WARNING:
                 _again(row, RETRY_CAP)
+            elif row.kind in NOTICES:  # kept, however long it takes
+                _again(row, _until_tomorrow())
             else:
-                _finish(row, State.DROPPED)
+                _finish(row, State.DROPPED)  # nobody still waits tomorrow for a code asked for today
             return None
         code = None
         if row.kind in (Kind.PASSWORD, Kind.VERIFY):
@@ -161,7 +179,7 @@ def prepare(claimed):
             row.user_id, row.recovery_version = user.pk, user.recovery_version
             row.code_mac = code_mac(row, code)
             row.expires_at = timezone.now() + CODE_LIFE
-        row.state, row.sends = State.SENDING, row.sends + 1
+        row.state, row.sends = State.SENDING, min(row.sends + 1, MOST_SENDS)
         row.save(update_fields=["user", "recovery_version", "code_mac", "expires_at", "state", "sends"])
     subject, text, html = mail_text.compose(template, user.preferred_language if user else "en", code)
     message = EmailMultiAlternatives(subject, text, settings.DEFAULT_FROM_EMAIL, [row.address])
@@ -183,7 +201,7 @@ def send(row, message):
             _finish(row, State.FAILED)
         else:
             if row.kind == WARNING:  # it retries for as long as it takes, so a failure gives its charge back
-                EmailBudget.objects.filter(day=timezone.now().date(), key="notices", used__gt=0).update(used=F("used") - 1)
+                EmailBudget.objects.filter(day=timezone.now().date(), key="warnings", used__gt=0).update(used=F("used") - 1)
             _again(row, min(timedelta(seconds=30 * row.sends), RETRY_CAP))
         return
     logger.info("mail %s: sent %s", row.pk, row.kind)
@@ -210,8 +228,10 @@ def prune():
     """Rows that can no longer matter, a day after, and old budget counters."""
     day_ago = timezone.now() - timedelta(days=1)
     over = Q(created_at__lt=day_ago) & (~Q(state=State.LIVE) | Q(expires_at__lt=day_ago))
-    # A recovery's warning stays while the recovery is open: it is the proof of when the hold started.
-    rows = EmailRequest.objects.filter(over).exclude(recovery__status__in=AccountRecovery.OPEN).delete()[0]
+    # Kept however old: a notice still waiting for its turn, and an open recovery's warning, which is the proof of when
+    # its hold started.
+    waiting = Q(kind__in=NOTICES, state__in=[State.QUEUED, State.SENDING])
+    rows = EmailRequest.objects.filter(over).exclude(waiting).exclude(recovery__status__in=AccountRecovery.OPEN).delete()[0]
     EmailBudget.objects.filter(day__lt=timezone.now().date() - timedelta(days=2)).delete()
     return rows
 

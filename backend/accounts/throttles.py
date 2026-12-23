@@ -1,6 +1,8 @@
 import hashlib
 from collections.abc import Mapping
 
+from django.conf import settings
+
 from dastkar.throttling import DatabaseThrottle, forget
 
 
@@ -59,10 +61,38 @@ class LoginAccountThrottle(DatabaseThrottle):
         forget(_email_key(cls.scope, email))
 
 
+# "Forgot password" for one typed address, whether or not anyone has it. The limits on one network's requests for it
+# come first, so that a stranger cannot shut the owner out; the address's own day bounds the mail it can be sent.
+
+
+class _ForgotFromNetwork(DatabaseThrottle):
+    """One client network's requests for one address."""
+
+    def get_cache_key(self, request, view):
+        key = _by_email(self, request)
+        return key and f"{key}:{self.get_ident(request)}"
+
+
+class ForgotNetworkHourThrottle(_ForgotFromNetwork):
+    scope = "forgot_address_network"
+
+
+class ForgotNetworkDayThrottle(_ForgotFromNetwork):
+    """At most half of the address's day, so that one network cannot use all of it up."""
+
+    scope = "forgot_address_network_day"
+
+    def get_rate(self):
+        return f"{max(settings.EMAIL_DAILY_PER_ACCOUNT // 2, 1)}/day"
+
+
 class ForgotAddressThrottle(DatabaseThrottle):
-    """Limits the mail one address can be made to receive."""
+    """The address's requests in a day, from any network."""
 
     scope = "forgot_address"
+
+    def get_rate(self):
+        return f"{settings.EMAIL_DAILY_PER_ACCOUNT}/day"
 
     def get_cache_key(self, request, view):
         return _by_email(self, request)
@@ -79,3 +109,6 @@ class EmailCodeHourThrottle(_PerAccount):
 
 class EmailCodeDayThrottle(_PerAccount):
     scope = "email_code_day"
+
+    def get_rate(self):
+        return f"{settings.EMAIL_DAILY_PER_ACCOUNT}/day"

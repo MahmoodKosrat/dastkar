@@ -98,10 +98,9 @@ REST_FRAMEWORK = {
         "login_account": "20/hour",  # per email
         "password_check": "10/hour",  # tries of the current password by a signed-in account
         "forgot": "10/hour",  # "forgot password" requests, per client address
-        "forgot_address": "3/hour",  # and per email address typed, whether or not anyone has it
+        "forgot_address_network": "3/hour",  # per email address typed (anyone's or nobody's) and client network
         "reset": "30/hour",  # tries of an emailed code, per client address
         "email_code_hour": "3/hour",  # verification codes asked for, per account
-        "email_code_day": "10/day",
         "rename": "10/hour",  # changes of one's own name; per account
         "token": "30/min",  # refresh and logout, per client address
         "custom_images": "60/hour",  # reference-picture uploads, per account
@@ -200,6 +199,9 @@ EMAIL_BUDGETS = {
     "resets": int(os.getenv("DJANGO_EMAIL_DAILY_RESETS") or "80"),
     "codes": int(os.getenv("DJANGO_EMAIL_DAILY_CODES") or "70"),  # verification, activation, invitations
 }
+# What one account may take of the reset budget, and again of the code budget, in a day. The daily request limits of
+# one address follow it (accounts/throttles.py).
+EMAIL_DAILY_PER_ACCOUNT = int(os.getenv("DJANGO_EMAIL_DAILY_PER_ACCOUNT") or "10")
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Baghdad"

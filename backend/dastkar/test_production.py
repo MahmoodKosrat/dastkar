@@ -66,6 +66,7 @@ class EnvironmentTests(SimpleTestCase):
             ("DJANGO_EMAIL_CODE_KEY", {"EMAIL_DELIVERY": "smtp", "EMAIL_CODE_KEY": "short"}),
             ("DJANGO_EMAIL_CODE_KEY", {"EMAIL_DELIVERY": "smtp", "EMAIL_CODE_KEY": GOOD["SECRET_KEY"]}),
             ("DJANGO_EMAIL_DAILY", {"EMAIL_BUDGETS": {"notices": -1, "resets": 1, "codes": 1}}),
+            ("DJANGO_EMAIL_DAILY_PER_ACCOUNT", {"EMAIL_DAILY_PER_ACCOUNT": 0}),
         ]:
             with self.subTest(name, **{k: str(v)[:30] for k, v in kwargs.items()}):
                 self.assertIn(name, self.errors(**kwargs))

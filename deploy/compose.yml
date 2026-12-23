@@ -32,6 +32,7 @@ services:
       DJANGO_PUSH_PROVIDER: ${DJANGO_PUSH_PROVIDER:-off}  # off or fcm; the credential is the worker's only
       DJANGO_EMAIL_DELIVERY: ${DJANGO_EMAIL_DELIVERY:-off}  # off or smtp; the mail server's settings are the worker's only
       DJANGO_EMAIL_CODE_KEY: ${DJANGO_EMAIL_CODE_KEY:-}  # hashes emailed codes; shared with the mail worker only
+      DJANGO_EMAIL_DAILY_PER_ACCOUNT: ${DJANGO_EMAIL_DAILY_PER_ACCOUNT:-10}  # the request limits of one address follow it
       DJANGO_TRUSTED_PROXIES: ${CADDY_IP:?}/32
       FORWARDED_ALLOW_IPS: ${CADDY_IP:?}
       DJANGO_MEDIA_ROOT: /srv/dastkar/media
@@ -134,6 +135,7 @@ services:
       DJANGO_EMAIL_DAILY_NOTICES: ${DJANGO_EMAIL_DAILY_NOTICES:-50}
       DJANGO_EMAIL_DAILY_RESETS: ${DJANGO_EMAIL_DAILY_RESETS:-80}
       DJANGO_EMAIL_DAILY_CODES: ${DJANGO_EMAIL_DAILY_CODES:-70}
+      DJANGO_EMAIL_DAILY_PER_ACCOUNT: ${DJANGO_EMAIL_DAILY_PER_ACCOUNT:-10}
       POSTGRES_DB: ${POSTGRES_DB:?}
       POSTGRES_USER: dastkar_mail
       POSTGRES_PASSWORD: ${DB_MAIL_PASSWORD:?}

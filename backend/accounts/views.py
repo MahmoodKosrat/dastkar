@@ -47,6 +47,8 @@ from .throttles import (
     EmailCodeDayThrottle,
     EmailCodeHourThrottle,
     ForgotAddressThrottle,
+    ForgotNetworkDayThrottle,
+    ForgotNetworkHourThrottle,
     LoginAccountThrottle,
     PasswordCheckThrottle,
     RenameThrottle,
@@ -140,8 +142,16 @@ class LogoutOthersView(_RestartSessionsView):
 class ForgotPasswordView(APIView):
     authentication_classes = []  # a stale token must not stand in the way of getting back in
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle, ForgotAddressThrottle]
+    # The network in general, then this network for this address, then the address from anywhere.
+    throttle_classes = [ScopedRateThrottle, ForgotNetworkHourThrottle, ForgotNetworkDayThrottle, ForgotAddressThrottle]
     throttle_scope = "forgot"
+
+    def check_throttles(self, request):
+        """Stops at the first refusal: DRF would go on counting, and a stranger's refused requests would use up the
+        address's day."""
+        for throttle in self.get_throttles():
+            if not throttle.allow_request(request, self):
+                self.throttled(request, throttle.wait())
 
     def post(self, request):
         mail_queue.require_email()

@@ -43,6 +43,8 @@ def production_errors():
         errors.append("DJANGO_EMAIL_CODE_KEY must be a random value of its own, at least 32 characters.")
     if any(budget < 0 for budget in settings.EMAIL_BUDGETS.values()):
         errors.append("The DJANGO_EMAIL_DAILY_* budgets cannot be negative.")
+    if settings.EMAIL_DAILY_PER_ACCOUNT < 1:
+        errors.append("DJANGO_EMAIL_DAILY_PER_ACCOUNT must be at least 1.")
     if settings.PUSH_PROVIDER not in ("off", "fcm"):
         errors.append("DJANGO_PUSH_PROVIDER must be off or fcm.")
     if settings.FCM_BASE_URL != settings.FCM_GOOGLE and not str(settings.DATABASES["default"]["NAME"]).startswith("dastkar_demo_"):

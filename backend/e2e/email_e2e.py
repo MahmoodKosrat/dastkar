@@ -27,8 +27,9 @@ with connection.cursor() as cursor:
     assert cursor.fetchone()[0].startswith("dastkar_demo_"), "REFUSED: not a disposable database"
 
 from django.db.models import F  # noqa: E402
+from django.utils import timezone  # noqa: E402
 
-from accounts.models import AccountRecovery, EmailRequest, User  # noqa: E402
+from accounts.models import AccountRecovery, EmailBudget, EmailRequest, User  # noqa: E402
 
 BASE, MAIL = os.environ["E2E_BASE"], os.environ["MAILPIT"] + "/api/v1/"
 ROOT_PW = Path(sys.argv[1]).read_text()
@@ -205,6 +206,24 @@ silent = f"silent{STAMP}@example.test"
 call("POST", "auth/register/", {"email": silent, "full_name": "Silent", "phone_number": f"+9647533{STAMP[-6:]}", "password": PW})
 forgot(silent), forgot(f"nobody{STAMP}@example.test")
 check("nothing is sent to an unverified or unknown address", arrives(silent, 1, seconds=10), None)
+
+# Through the proxy, so the client's network is the real one: three requests an hour for one address from one network.
+answers = [call("POST", "auth/password/forgot/", {"email": f"nobody{STAMP}@example.test"})[0] for _ in range(3)]
+check("a fourth request for one address from one network is refused", answers, [200, 200, 429])
+
+# A security notice whose budget is used up waits and is not lost, under the worker's own role.
+EmailBudget.objects.update_or_create(day=timezone.now().date(), key="notices", defaults={"used": 50})
+access = sign_in(invited, NEW)[1]["access"]
+before = len(mails(invited))
+moved = {"email": f"changed{STAMP}@example.test", "current_password": NEW}
+check("an address is changed", call("PATCH", "auth/me/", moved, access)[0], 200)
+check("with the day's notices used up, nothing is sent", arrives(invited, before + 1, seconds=10), None)
+row = EmailRequest.objects.get(kind="email_changed", address=invited)
+check("and the notice is kept until tomorrow", (row.state, row.due_at.date() > timezone.now().date()), ("queued", True))
+EmailBudget.objects.filter(key="notices").delete()  # as if it were tomorrow
+EmailRequest.objects.filter(pk=row.pk).update(due_at=timezone.now())
+check("it is sent then", arrives(invited, before + 1) is not None)
+check("each account's code mail is counted", EmailBudget.objects.filter(key__startswith="resets:").exists())
 
 STATE.write_text(json.dumps({"mine": mine, "new": f"recovered{STAMP}@example.test", "mails": len(mails(mine))}))
 report()

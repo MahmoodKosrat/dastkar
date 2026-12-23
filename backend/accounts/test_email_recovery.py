@@ -343,6 +343,32 @@ class HoldTests(RecoveryCase):
             work()
             self.assertEqual(len(warnings()), 1)
 
+    def test_a_warning_outlives_any_number_of_failures_and_the_daily_cleanup(self):
+        row = self.start()
+        with patch.object(mail_worker, "deliver", side_effect=OSError):
+            for _ in range(60):
+                pass_time(hours=2)
+                call_command("prune_email", stdout=StringIO())
+                work()
+        self.assertEqual(EmailRequest.objects.get().state, "queued")
+        self.assertFalse(EmailBudget.objects.filter(key="warnings", used__gt=0).exists())  # each gave its charge back
+        self.blocked(row, self.NOT_SENT)
+        pass_time(hours=2)
+        work()
+        self.blocked(row, "72 hours")
+        pass_time(hours=72)
+        self.done(row)
+
+    def test_the_count_of_attempts_can_never_stop_a_warning(self):
+        row = self.start()
+        EmailRequest.objects.update(sends=32767)  # the most the column holds
+        with patch.object(mail_worker, "deliver", side_effect=OSError):
+            work()
+        pass_time(hours=2)
+        work()
+        self.assertEqual(len(warnings()), 1)
+        self.blocked(row, "72 hours")
+
     def test_an_account_that_used_its_notices_today_is_still_warned(self):
         EmailBudget.objects.create(day=timezone.now().date(), key=f"account:{self.user.pk}", used=99)
         self.start()

@@ -41,6 +41,7 @@ IDENTITY_DIR="/etc/dastkar/restore-key"
 # DJANGO_EMAIL_DAILY_NOTICES="50"
 # DJANGO_EMAIL_DAILY_RESETS="80"
 # DJANGO_EMAIL_DAILY_CODES="70"
+# DJANGO_EMAIL_DAILY_PER_ACCOUNT="10"  # one account's share of the reset budget, and of the code budget
 # On a small machine or disk (every set is a full copy of the pictures). Defaults: 3, 14 and 4.
 # GUNICORN_WORKERS="2"
 # KEEP_DAILY="7"
