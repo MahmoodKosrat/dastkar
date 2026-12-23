@@ -25,6 +25,8 @@ PROFILE_KEYS = {
     "permissions",
     "created_at",
     "updated_at",
+    "email_status",  # these two: own profile only
+    "recovery_open",
 }
 
 

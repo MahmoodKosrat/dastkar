@@ -30,6 +30,8 @@ services:
       DJANGO_NUM_PROXIES: "1"
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-3}
       DJANGO_PUSH_PROVIDER: ${DJANGO_PUSH_PROVIDER:-off}  # off or fcm; the credential is the worker's only
+      DJANGO_EMAIL_DELIVERY: ${DJANGO_EMAIL_DELIVERY:-off}  # off or smtp; the mail server's settings are the worker's only
+      DJANGO_EMAIL_CODE_KEY: ${DJANGO_EMAIL_CODE_KEY:-}  # hashes emailed codes; shared with the mail worker only
       DJANGO_TRUSTED_PROXIES: ${CADDY_IP:?}/32
       FORWARDED_ALLOW_IPS: ${CADDY_IP:?}
       DJANGO_MEDIA_ROOT: /srv/dastkar/media
@@ -103,6 +105,42 @@ services:
       POSTGRES_PORT: "5432"
     volumes:
       - ${PUSH_CREDENTIALS_DIR:-/nonexistent}:/run/push:ro
+    networks: [app]
+    depends_on: {db: {condition: service_healthy}}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck: {disable: true}  # the image's asks the web server
+    restart: unless-stopped
+
+  # Email (backend/accounts/mail_worker.py): the only holder of the mail server's password, with a database role of its
+  # own. dastkar.sh starts it when DJANGO_EMAIL_DELIVERY is smtp and no recovery is pending.
+  mail:
+    image: dastkar-backend:${IMAGE_TAG:-latest}
+    profiles: [mail]
+    command: ["python", "manage.py", "send_email"]
+    environment:
+      DJANGO_DEBUG: "false"
+      DJANGO_SECRET_KEY: mail-worker-signs-nothing-and-this-is-not-the-servers-key  # never the server's
+      DJANGO_EMAIL_DELIVERY: ${DJANGO_EMAIL_DELIVERY:-off}
+      DJANGO_EMAIL_CODE_KEY: ${DJANGO_EMAIL_CODE_KEY:-}
+      DJANGO_EMAIL_HOST: ${DJANGO_EMAIL_HOST:-}
+      DJANGO_EMAIL_PORT: ${DJANGO_EMAIL_PORT:-587}
+      DJANGO_EMAIL_USER: ${DJANGO_EMAIL_USER:-}
+      DJANGO_EMAIL_PASSWORD: ${DJANGO_EMAIL_PASSWORD:-}
+      DJANGO_EMAIL_TLS: ${DJANGO_EMAIL_TLS:-true}  # false only with a disposable database
+      DJANGO_EMAIL_FROM: ${DJANGO_EMAIL_FROM:-}
+      DJANGO_EMAIL_DAILY_NOTICES: ${DJANGO_EMAIL_DAILY_NOTICES:-50}
+      DJANGO_EMAIL_DAILY_RESETS: ${DJANGO_EMAIL_DAILY_RESETS:-80}
+      DJANGO_EMAIL_DAILY_CODES: ${DJANGO_EMAIL_DAILY_CODES:-70}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: dastkar_mail
+      POSTGRES_PASSWORD: ${DB_MAIL_PASSWORD:?}
+      DJANGO_DB_USER: dastkar_mail
+      DJANGO_DB_PASSWORD: ${DB_MAIL_PASSWORD:?}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
     networks: [app]
     depends_on: {db: {condition: service_healthy}}
     read_only: true

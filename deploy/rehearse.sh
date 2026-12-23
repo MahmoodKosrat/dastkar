@@ -9,6 +9,7 @@
 #   rehearse.sh offsite  the owner's pull over SSH, signatures, and what a restore accepts (offsite-test.sh)
 #   rehearse.sh push     the push worker as its own role, against a stand-in for Firebase (e2e/push_e2e.py)
 #   rehearse.sh push drill   the recovery drill (drill.sh) with push switched on, against the same stand-in
+#   rehearse.sh mail     the mail worker as its own role, against Mailpit (e2e/email_e2e.py)
 #   rehearse.sh logs     what reaches the logs: a 500, a database outage, and no secrets
 #   rehearse.sh roles    what each database role may and may not do (e2e/roles_e2e.py)
 #   rehearse.sh e2e <script>   an existing e2e script (security_e2e.py ...) through the proxy, as the restricted role
@@ -45,6 +46,7 @@ DB_OWNER_PASSWORD="$(rand)"
 DB_APP_PASSWORD="$(rand)"
 DB_BACKUP_PASSWORD="$(rand)"
 DB_PUSH_PASSWORD="$(rand)"
+DB_MAIL_PASSWORD="$(rand)"
 DJANGO_SECRET_KEY="$(rand 40)"
 DJANGO_ALLOWED_HOSTS="localhost,caddy"
 NET_SUBNET="172.31.133.0/24"
@@ -90,8 +92,8 @@ ENV
     echo "removed the rehearsal's containers, network and volumes" ;;
   roles)
     load; guard
-    OWNER_PW=$DB_OWNER_PASSWORD BACKUP_PW=$DB_BACKUP_PASSWORD PUSH_PW=$DB_PUSH_PASSWORD \
-      compose run --rm -T $(e2e) -e OWNER_PW -e BACKUP_PW -e PUSH_PW cli python e2e/roles_e2e.py ;;
+    OWNER_PW=$DB_OWNER_PASSWORD BACKUP_PW=$DB_BACKUP_PASSWORD PUSH_PW=$DB_PUSH_PASSWORD MAIL_PW=$DB_MAIL_PASSWORD \
+      compose run --rm -T $(e2e) -e OWNER_PW -e BACKUP_PW -e PUSH_PW -e MAIL_PW cli python e2e/roles_e2e.py ;;
   jobs)
     # What the scheduler runs, one job at a time: effects, failures, and one task at a time.
     load; guard
@@ -180,6 +182,44 @@ ENV
       -e "E2E_BASE=https://caddy:$HTTPS_PORT/api/" -e FCM_STUB=http://rh-fcm:9099 cli python e2e/push_e2e.py /pw.txt || status=1
     echo "worker memory: $(docker stats --no-stream --format '{{.MemUsage}}' "${COMPOSE_PROJECT_NAME}-push-1")"
     echo "worker log lines naming an installation: $(docker logs "${COMPOSE_PROJECT_NAME}-push-1" 2>&1 | grep -c rehearsal-phone)"
+    exit $status ;;
+  mail)
+    # Mailpit on the private network and the mail worker as dastkar_mail; the settings go again afterwards.
+    load; guard
+    unset_mail() {
+      sed -i -E '/^DJANGO_EMAIL_[A-Z_]*=/d' "$ENV_FILE"
+      docker rm -f rh-mail >/dev/null 2>&1
+      for v in $(env | sed -n 's/^\(DJANGO_EMAIL_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
+      compose --profile mail rm -sf mail >/dev/null 2>&1; dk up >/dev/null 2>&1
+    }
+    trap unset_mail EXIT
+    docker rm -f rh-mail >/dev/null 2>&1 || true
+    docker run -d --name rh-mail --network "${COMPOSE_PROJECT_NAME}_app" axllent/mailpit >/dev/null
+    printf 'DJANGO_EMAIL_DELIVERY="smtp"\nDJANGO_EMAIL_CODE_KEY="%s"\nDJANGO_EMAIL_HOST="rh-mail"\nDJANGO_EMAIL_PORT="1025"\nDJANGO_EMAIL_TLS="false"\nDJANGO_EMAIL_FROM="Dastkar <dastkar@rehearsal.test>"\n' "$(rand 32)" >> "$ENV_FILE"
+    load
+    dk up >/dev/null
+    compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$DIR/ca/root.crt" >/dev/null 2>&1
+    dk manage prune_throttles --all | tail -1
+    mkdir -p "$DIR/mail"; rm -f "$DIR/mail/seen.txt"
+    status=0
+    mail_e2e() {
+      compose run --rm -T $(e2e) -v "$DIR/ca:/ca:ro" -v "$DIR/secrets/pw.txt:/pw.txt:ro" -v "$DIR/mail:/seen" -e SSL_CERT_FILE=/ca/root.crt \
+        -e "E2E_BASE=https://caddy:$HTTPS_PORT/api/" -e MAILPIT=http://rh-mail:8025 cli python e2e/email_e2e.py /pw.txt "$1" || status=1
+    }
+    mail_e2e main
+    compose --profile mail stop mail >/dev/null 2>&1
+    mail_e2e down  # a recovery asked for while nothing can be sent
+    [ -z "$(docker ps -q -f "name=^${COMPOSE_PROJECT_NAME}-mail-1$")" ] || { echo "the mail worker ran while it should be stopped" >&2; status=1; }
+    compose --profile mail start mail >/dev/null 2>&1
+    mail_e2e up
+    echo "worker memory: $(docker stats --no-stream --format '{{.MemUsage}}' "${COMPOSE_PROJECT_NAME}-mail-1")"
+    logs=$(for c in web mail caddy db; do docker logs "${COMPOSE_PROJECT_NAME}-$c-1" 2>&1; done)
+    [ -s "$DIR/mail/seen.txt" ] || { echo "nothing to search the logs for: the checks did not run" >&2; exit 1; }
+    found=0; while read -r secret; do found=$((found + $(grep -c -F -- "$secret" <<<"$logs" || true))); done < "$DIR/mail/seen.txt"
+    echo "emailed codes, request ids and addresses checked: $(wc -l < "$DIR/mail/seen.txt" | tr -d ' '); log lines holding one: $found"
+    echo "worker log lines about an email: $(docker logs "${COMPOSE_PROJECT_NAME}-mail-1" 2>&1 | grep -c -F ' dastkar.mail ')"
+    [ "$found" = 0 ] || status=1
+    rm -rf -- "${DIR:?}/mail"
     exit $status ;;
   logs)
     # What reaches the logs: a 500 and a database outage are recorded, and no secret that came with a request is.

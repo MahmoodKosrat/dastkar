@@ -42,6 +42,12 @@ class _Buckets:
             )
 
 
+def forget(key):
+    """Forgets one counter, given as the throttle names it."""
+    with connection.cursor() as cursor:
+        cursor.execute(f"DELETE FROM {TABLE} WHERE key = %s", [_digest(key)])
+
+
 def prune(everything=False):
     """Deletes counters nothing can count any more; `everything` forgets all limits."""
     with connection.cursor() as cursor:

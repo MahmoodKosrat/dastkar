@@ -97,6 +97,11 @@ REST_FRAMEWORK = {
         "login": "10/min",  # per client address
         "login_account": "20/hour",  # per email
         "password_check": "10/hour",  # tries of the current password by a signed-in account
+        "forgot": "10/hour",  # "forgot password" requests, per client address
+        "forgot_address": "3/hour",  # and per email address typed, whether or not anyone has it
+        "reset": "30/hour",  # tries of an emailed code, per client address
+        "email_code_hour": "3/hour",  # verification codes asked for, per account
+        "email_code_day": "10/day",
         "rename": "10/hour",  # changes of one's own name; per account
         "token": "30/min",  # refresh and logout, per client address
         "custom_images": "60/hour",  # reference-picture uploads, per account
@@ -166,6 +171,7 @@ LOGGING = {
         "django": {"handlers": ["stderr"], "level": "WARNING", "propagate": False},
         "django.request": {"handlers": ["stderr"], "level": "ERROR", "propagate": False},  # 5xx, with tracebacks
         "dastkar.security": {"handlers": ["stderr"], "level": "INFO", "propagate": False},
+        "dastkar.mail": {"handlers": ["stderr"], "level": "INFO", "propagate": False},  # row ids and kinds only
     },
 }
 # The record also goes to a file a server copies off itself: after a restore it says which actions to do again.
@@ -176,6 +182,24 @@ if SECURITY_LOG:
         "class": "logging.handlers.WatchedFileHandler", "filename": SECURITY_LOG, "formatter": "plain", "encoding": "utf-8",
     }  # fmt: skip
     LOGGING["loggers"]["dastkar.security"]["handlers"].append("security")
+
+# Email (Phase A.4a, docs/api-auth.md): off unless "smtp". The web server needs only the switch and the key that
+# hashes emailed codes; the mail server's password belongs to the mail worker alone (deploy/compose.yml).
+EMAIL_DELIVERY = os.getenv("DJANGO_EMAIL_DELIVERY") or "off"
+EMAIL_CODE_KEY = os.getenv("DJANGO_EMAIL_CODE_KEY", "")
+EMAIL_HOST = os.getenv("DJANGO_EMAIL_HOST", "")
+EMAIL_PORT = int(os.getenv("DJANGO_EMAIL_PORT") or "587")
+EMAIL_HOST_USER = os.getenv("DJANGO_EMAIL_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("DJANGO_EMAIL_PASSWORD", "")
+EMAIL_USE_TLS = (os.getenv("DJANGO_EMAIL_TLS") or "true").lower() == "true"
+EMAIL_TIMEOUT = 15
+DEFAULT_FROM_EMAIL = os.getenv("DJANGO_EMAIL_FROM", "")
+# Emails a day. Each kind has its own, so a flood of reset requests cannot use up what a security notice needs.
+EMAIL_BUDGETS = {
+    "notices": int(os.getenv("DJANGO_EMAIL_DAILY_NOTICES") or "50"),
+    "resets": int(os.getenv("DJANGO_EMAIL_DAILY_RESETS") or "80"),
+    "codes": int(os.getenv("DJANGO_EMAIL_DAILY_CODES") or "70"),  # verification, activation, invitations
+}
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Baghdad"

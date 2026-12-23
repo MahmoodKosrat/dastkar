@@ -14,6 +14,7 @@ Django connects as `dastkar`, the user created by the PostgreSQL image. It is a 
 | `dastkar_owner` | `migrate`, `test` and a server's restore | Owns the database and tables; may create databases for tests; not a superuser |
 | `dastkar_app` | `runserver` | Reads and changes rows only. The audit log is add and read only; the migration, content type and permission tables are read only |
 | `dastkar_push` | The push worker, on a server only | Reads named columns of four tables (no name, address, telephone, password, message or notice text); writes only the push tables |
+| `dastkar_mail` | The mail worker, on a server only | Reads the columns of an account that decide an email (no name, telephone or password); may only raise `recovery_version`, which locking a row requires and which can at worst end emailed codes; writes only the email tables |
 
 ### 1. Let Django use its own credentials
 

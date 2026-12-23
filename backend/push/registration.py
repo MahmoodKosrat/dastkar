@@ -152,6 +152,12 @@ def restarted(user, session, token):
     _beside(move)
 
 
+def ended(user):
+    """Every sign-in of the account ended and none was started (a password reset, an account recovery): its phones are
+    forgotten."""
+    _beside(lambda: Device.objects.filter(user=user).delete())
+
+
 def refreshed(raw):
     """A refresh token was just issued (`raw`): the phone's registration lasts as long as it does."""
     if settings.PUSH_PROVIDER == "off" or not raw:

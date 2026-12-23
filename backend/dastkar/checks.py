@@ -36,6 +36,13 @@ def production_errors():
         errors.append("The private media folder must not be inside the public one, or the public one inside it.")
     if not os.getenv("DJANGO_SECURITY_LOG") or not Path(settings.SECURITY_LOG).is_absolute():
         errors.append("DJANGO_SECURITY_LOG must be an absolute file path: the record of security actions that recovery needs.")
+    # The web server needs the switch and the code key; the mail server's settings are the worker's (`send_email`).
+    if settings.EMAIL_DELIVERY not in ("off", "smtp"):
+        errors.append("DJANGO_EMAIL_DELIVERY must be off or smtp.")
+    elif settings.EMAIL_DELIVERY == "smtp" and (len(settings.EMAIL_CODE_KEY) < 32 or settings.EMAIL_CODE_KEY == key):
+        errors.append("DJANGO_EMAIL_CODE_KEY must be a random value of its own, at least 32 characters.")
+    if any(budget < 0 for budget in settings.EMAIL_BUDGETS.values()):
+        errors.append("The DJANGO_EMAIL_DAILY_* budgets cannot be negative.")
     if settings.PUSH_PROVIDER not in ("off", "fcm"):
         errors.append("DJANGO_PUSH_PROVIDER must be off or fcm.")
     if settings.FCM_BASE_URL != settings.FCM_GOOGLE and not str(settings.DATABASES["default"]["NAME"]).startswith("dastkar_demo_"):

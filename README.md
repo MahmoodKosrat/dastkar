@@ -95,7 +95,7 @@ Run every five minutes: `expire_orders`, `expire_custom_requests`, `prune_thrott
 
 ### The production stack (Docker, Caddy, Gunicorn)
 
-[`deploy/`](deploy/) is what a server runs, and the rehearsal of it on this computer: `compose.yml` (PostgreSQL, Gunicorn and Caddy; only Caddy is published), `Caddyfile` (HTTPS, public pictures at `/media/`, size limits, closed mode after a restore), `roles.sql` (the three database roles), `dastkar.sh` (build, up, migrate, jobs, backup, restore, rotate-key), `tools/` (encrypted backup, restore and retention), `offsite.sh` (the owner's computer: pull, sign, verify), `sshd/` (the server's pull-only account), `systemd/` and `environment.example`. Nothing in it reads `backend/.env`. How to set up a server: [Deploying the pilot server](#deploying-the-pilot-server).
+[`deploy/`](deploy/) is what a server runs, and the rehearsal of it on this computer: `compose.yml` (PostgreSQL, Gunicorn and Caddy; only Caddy is published), `Caddyfile` (HTTPS, public pictures at `/media/`, size limits, closed mode after a restore), `roles.sql` (the database roles), `dastkar.sh` (build, up, migrate, jobs, backup, restore, rotate-key), `tools/` (encrypted backup, restore and retention), `offsite.sh` (the owner's computer: pull, sign, verify), `sshd/` (the server's pull-only account), `systemd/` and `environment.example`. Nothing in it reads `backend/.env`. How to set up a server: [Deploying the pilot server](#deploying-the-pilot-server).
 
 The rehearsal needs Docker and uses its own database, secrets, pictures and certificate authority in `~/DastkarRehearsal`, reachable only on 127.0.0.1. From the project root, in Git Bash:
 
@@ -107,6 +107,7 @@ deploy/rehearse.sh roles
 deploy/rehearse.sh jobs
 deploy/rehearse.sh offsite
 deploy/rehearse.sh push
+deploy/rehearse.sh mail
 deploy/rehearse.sh push drill
 deploy/rehearse.sh logs
 deploy/rehearse.sh e2e security_e2e.py
@@ -278,6 +279,8 @@ Disk (estimate): each backup set holds a full copy of the pictures. On 32 GB, pi
 | `media-check` | Monday 04:00 | every picture a row names exists |
 
 Push notifications ([how they work](docs/artisans.md#push-notifications-phase-13-stage-131)) stay off until a Firebase project exists (the free Spark plan; no card). Then: put the project's `google-services.json` in `frontend/android/app/` (never committed) and build the app; put its `service-account.json` in `PUSH_CREDENTIALS_DIR` (readable by 10001, never in the repository), set `DJANGO_PUSH_PROVIDER="fcm"` and `FCM_PROJECT_ID`, and run `... up`, which starts the worker (about 65 MiB). `DB_PUSH_PASSWORD` is needed in the environment file either way.
+
+Email (address verification and password reset, [how it works](docs/api-auth.md#email-verification-and-forgotten-passwords)) stays off until a provider is chosen. Then set `DJANGO_EMAIL_DELIVERY="smtp"`, a random `DJANGO_EMAIL_CODE_KEY` and the `DJANGO_EMAIL_*` settings of [`environment.example`](deploy/environment.example), and run `... up`, which starts the mail worker; it alone holds the mail password. `DB_MAIL_PASSWORD` is needed in the environment file either way. For local testing run [Mailpit](https://github.com/axllent/mailpit) (`docker run -d -p 127.0.0.1:8025:8025 -p 127.0.0.1:1025:1025 axllent/mailpit`), set the values commented in `backend/.env.example` and run `manage.py send_email` beside the server.
 
 ### The owner's computer
 

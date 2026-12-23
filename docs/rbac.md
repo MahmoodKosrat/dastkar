@@ -32,6 +32,8 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | Refresh, log out, view own profile, save own language | no | yes | yes | yes | yes | yes |
 | Change own name, email or phone ([own account](api-auth.md#change-your-own-account)) | no | own | own | own | no | no |
 | Change own password; sign out everywhere else | no | own | own | own | own | no |
+| Verify own email; reset a forgotten password ([email](api-auth.md#email-verification-and-forgotten-passwords)) | no | own | own | own | no | no |
+| Dispute a recovery of one's own account | no | own | own | own | no | no |
 | Browse the public categories ([catalog](catalog.md)) | yes | yes | yes | yes | yes | yes |
 | Browse the product catalog | yes | yes | yes | yes | yes | yes |
 | Cart, addresses, orders, custom requests, favorites | no | own | own | own | no | no |
@@ -111,7 +113,7 @@ Listing, creating, editing, status changes and deletion are described in [user-m
 }
 ```
 
-The Super Admin knows this first password; the Admin can [change it](api-auth.md#change-the-password). Or let the person register themselves and promote them with `PUT`.
+The Super Admin knows this first password; the Admin can [change it](api-auth.md#change-the-password). Or let the person register themselves and promote them with `PUT`. Admin accounts never verify or reset by email. An account staff make for anyone else gets no password: its holder [activates it by email](user-management.md#create).
 
 ### Promote, change or revoke
 

@@ -12,7 +12,8 @@ from rest_framework_simplejwt.token_blacklist.models import (
     OutstandingToken,
 )
 
-from .models import ADMIN_PERMISSIONS, AuditLog, User
+from .mail_queue import notify
+from .models import ADMIN_PERMISSIONS, AuditLog, EmailRequest, User
 
 # Logged with their old and new values. Never add the password here.
 AUDITED_FIELDS = [
@@ -72,6 +73,15 @@ def _check_rank(actor, target):
         raise PermissionDenied("Only the Super Admin can change an admin account.")
 
 
+def invite(user):
+    """Tells the address of a pending account that there is one. It holds no secret."""
+    notify(EmailRequest.Kind.INVITE, user, user.email)
+
+
+def _refuse(field, code, message):
+    raise serializers.ValidationError({field: [ErrorDetail(message, code=code)]})
+
+
 def log_creation(actor, user):
     AuditLog.objects.create(
         actor=actor,
@@ -82,7 +92,9 @@ def log_creation(actor, user):
 
 
 def save_checked(target, saved):
-    """Validates the account and saves the fields that differ from `saved` ({field: old value})."""
+    """Validates the account and saves the fields that differ from `saved` ({field: old value}). A new address is no
+    longer verified (the database sees to it), and an address that was is told."""
+    was_verified = target.email_verified_at is not None
     try:
         target.full_clean()  # uniqueness, formats and role combinations
         changed = [n for n in saved if getattr(target, n) != saved[n]]
@@ -101,6 +113,10 @@ def save_checked(target, saved):
         raise serializers.ValidationError(
             {"non_field_errors": ["An account with these details already exists."]}
         )
+    if "email" in saved and target.email != saved["email"]:
+        target.email_verified_at = None  # as the database has just done
+        if was_verified:
+            notify(EmailRequest.Kind.EMAIL_CHANGED, target, saved["email"])
 
 
 @transaction.atomic
@@ -126,12 +142,20 @@ def change_account(actor, pk, action, changes, permissions=None):
 
     changes = dict(changes)
     status = changes.pop("status", None)
+    moved = changes.get("email", target.email) != target.email
+    # A recovered account is somebody's, with their history: only they may take it from here.
+    if moved and target.email_claim == User.EmailClaim.RECOVERED:
+        _refuse("email", "recovery_pending", "The holder has not activated this account yet.")
+    if changes.get("is_staff") and target.email_claim in User.PENDING:
+        _refuse("non_field_errors", "activation_required", "The holder has to activate this account first.")
     for name, value in changes.items():
         setattr(target, name, value)
     if status:
         _set_status(target, status)
 
     save_checked(target, saved)
+    if moved and target.email_claim == User.EmailClaim.INVITED:
+        invite(target)  # an empty account: the invitation follows the address
 
     if permissions is not None:
         target.groups.clear()  # so no group can keep granting something

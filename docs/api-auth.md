@@ -16,6 +16,11 @@ Base URL in development: `http://127.0.0.1:8000/api` (Android emulator: `http://
 | PATCH | `/auth/me/` | access token | `200` |
 | POST | `/auth/password/` | access token | `200` |
 | POST | `/auth/logout-others/` | access token | `200` |
+| POST | `/auth/email/send-code/` | access token | `200` |
+| POST | `/auth/email/verify/` | access token | `200` |
+| POST | `/auth/password/forgot/` | none | `200` |
+| POST | `/auth/password/reset/` | none | `200` |
+| POST | `/auth/recovery/dispute/` | access token | `200` |
 
 ## Tokens
 
@@ -45,9 +50,13 @@ Base URL in development: `http://127.0.0.1:8000/api` (Android emulator: `http://
   "roles": ["customer"],
   "permissions": [],
   "created_at": "2026-11-28T12:36:57.981128+03:00",
-  "updated_at": "2026-11-28T12:36:57.981158+03:00"
+  "updated_at": "2026-11-28T12:36:57.981158+03:00",
+  "email_status": "unverified",
+  "recovery_open": false
 }
 ```
+
+`recovery_open` says that an account recovery of theirs can still be disputed; the warning email goes to the address last verified, and many accounts have none. Both fields are in a person's own profile only, never in what Admins see. `email_status` is one of: `verified`, `unverified`, or `unchecked` (an account staff made before email verification existed: the owner has to check who holds it first).
 
 `roles` is `["customer"]`, optionally followed by `"artisan"` and `"driver"`, or else `["admin"]` or `["super_admin"]`. See [rbac.md](rbac.md).
 
@@ -175,6 +184,15 @@ A wrong current password is `400` with `codes.current_password` `["wrong_passwor
 
 An access token from before is then refused with `401` `password_changed` after a password change, and `token_not_valid` after signing out everywhere else. A client with requests in flight must treat both the same way. The app holds its other requests while the tokens are replaced, never sends the change a second time, and signs out with its own message when it cannot tell whether a password changed.
 
+## Email verification and forgotten passwords
+
+Email is off unless the server sets `DJANGO_EMAIL_DELIVERY=smtp`; then every endpoint below answers `503 email_unavailable` to everyone. Emailed codes have 8 digits, work once, for 15 minutes, and allow 5 wrong tries. A code dies when the account's email, password, session version or status changes. The server keeps only a keyed hash of it.
+
+- **Verify your address** (signed in; not staff): `POST /auth/email/send-code/`, then `POST /auth/email/verify/` with `{"code", "current_password"}`; the response is the profile. A newer code replaces the earlier one.
+- **Forgot password:** `POST /auth/password/forgot/` with `{"email"}` answers `{"request": "<id>"}` for every address, whether or not anything is sent. A code goes only to an active, non-staff account with a verified address, or to one waiting for activation. Keep the `request` id: `POST /auth/password/reset/` takes `{"request", "code", "new_password"}`, answers `{}` and ends every session and push registration; then sign in. Every way a code can fail is the same `400` with `codes.code` `["invalid_code"]`; password errors (`codes.new_password`) come only with a right code and do not use it up.
+- **Activation** is the same two steps, for an account an Admin created (it has no password until then) or one the owner recovered; succeeding also verifies the address.
+- **Recovery dispute:** `POST /auth/recovery/dispute/` with `current_password` puts an open [account recovery](user-management.md#account-recovery) on hold. Staff get `403` before the password is looked at.
+
 ## Errors
 
 All errors from these endpoints share this shape (`/health/` keeps its own `{"status": "error"}` response). `fields` appears only for `validation_error`; errors not tied to one field are under `non_field_errors`.
@@ -183,7 +201,7 @@ All errors from these endpoints share this shape (`/health/` keeps its own `{"st
 { "error": { "code": "...", "message": "...", "fields": { "name": ["..."] } } }
 ```
 
-For `validation_error`, `codes` has the same shape as `fields` with machine-readable values, for example `{"email": ["unique"], "password": ["password_too_common"]}`. Others include `required`, `blank`, `invalid`, `max_length`, `invalid_choice`, `role_conflict`, `account_deleted`, `wrong_password` and `password_unchanged`.
+For `validation_error`, `codes` has the same shape as `fields` with machine-readable values, for example `{"email": ["unique"], "password": ["password_too_common"]}`. Others include `required`, `blank`, `invalid`, `max_length`, `invalid_choice`, `role_conflict`, `account_deleted`, `wrong_password`, `password_unchanged`, `invalid_code`, `already_verified`, `activation_required` and `recovery_pending`.
 
 Rely on `code`, `codes` and the field names; messages are English and may change.
 
@@ -200,6 +218,8 @@ Rely on `code`, `codes` and the field names; messages are English and may change
 | 401 | `password_changed` | Access token issued before a password change; log in again |
 | 401 | `bad_authorization_header` | Malformed `Authorization` header |
 | 403 | `permission_denied` | Signed in, but not allowed |
+| 403 | `recovery_required` | Email cannot be verified until the owner checks who holds the account |
+| 503 | `email_unavailable` | Email is not set up on this server |
 | 404 | `not_found` | Unknown API path |
 | 405 | `method_not_allowed` | Wrong HTTP method |
 | 411 | `length_required` | A body sent chunked, with no length (the app never does; it is never read) |
@@ -219,6 +239,11 @@ Rely on `code`, `codes` and the field names; messages are English and may change
 | Refresh and logout (shared) | 30 per minute | Client address |
 | Password change, sign out everywhere else, email or phone change (shared) | 10 per hour | Account |
 | Changing your own name (a `PATCH` with `full_name`) | 10 per hour | Account |
+| Asking for a verification code | 3 per hour, 10 per day | Account |
+| Forgot password | 10 per hour; 3 per hour | Client address; email typed |
+| Reset password | 30 per hour (and 5 tries per code) | Client address |
+
+The mail worker also has daily budgets (`DJANGO_EMAIL_DAILY_NOTICES` 50, `_RESETS` 80, `_CODES` 70 for verification, activation and invitations), at most 3 security notices a day to one account and 3 live reset codes per account. When a budget is used up the API answers as usual and nothing is sent.
 
 All attempts count, including successful ones. Change the values in `DEFAULT_THROTTLE_RATES` in `backend/dastkar/settings.py`. Counters are kept in PostgreSQL, so server processes share them and simultaneous requests take turns. The client address is the connecting peer, or what a listed trusted proxy says; IPv6 clients are counted per /64 network.
 
@@ -240,12 +265,12 @@ Before production: serve over HTTPS only and use a strong, private `DJANGO_SECRE
 
 ## Not included yet
 
-Email or phone verification, password reset (by email, once delivery and verification exist), a list of signed-in devices, and deleting your own account. After `manage.py changepassword`, old access tokens are rejected, including any obtained by refreshing an old refresh token. The Super Admin recovery command also revokes refresh tokens ([details](user-management.md#password-recovery)).
+Phone verification, a list of signed-in devices, deleting your own account, and the app screens for email verification and password reset (Stage A.4b). After `manage.py changepassword`, old access tokens are rejected, including any obtained by refreshing an old refresh token. The Super Admin recovery command also revokes refresh tokens ([details](user-management.md#password-recovery)).
 
 ## Tests
 
 From `backend/`, with PostgreSQL running:
 
 ```powershell
-.venv\Scripts\python manage.py test accounts.test_api accounts.test_self_service
+.venv\Scripts\python manage.py test accounts
 ```

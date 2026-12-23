@@ -1,6 +1,6 @@
 """What each database role of deploy/roles.sql can and cannot do, against the rehearsal's disposable database. Run inside the
-rehearsal's `cli` container (deploy/rehearse.sh test), which holds the server's own password; the other two come in as
-OWNER_PW, BACKUP_PW and PUSH_PW. Every attempt that could change something runs in a transaction that is always rolled back."""
+rehearsal's `cli` container (deploy/rehearse.sh test), which holds the server's own password; the others come in as
+OWNER_PW, BACKUP_PW, PUSH_PW and MAIL_PW. Every attempt that could change something runs in a transaction that is always rolled back."""
 
 import os
 import sys
@@ -9,7 +9,7 @@ import psycopg
 
 HOST, DB = os.environ["POSTGRES_HOST"], os.environ["POSTGRES_DB"]
 assert DB.startswith("dastkar_demo_"), "REFUSED: not a disposable database"
-PASSWORDS = {"dastkar_app": os.environ["DJANGO_DB_PASSWORD"], "dastkar_owner": os.environ["OWNER_PW"], "dastkar_backup": os.environ["BACKUP_PW"], "dastkar_push": os.environ["PUSH_PW"]}
+PASSWORDS = {"dastkar_app": os.environ["DJANGO_DB_PASSWORD"], "dastkar_owner": os.environ["OWNER_PW"], "dastkar_backup": os.environ["BACKUP_PW"], "dastkar_push": os.environ["PUSH_PW"], "dastkar_mail": os.environ["MAIL_PW"]}
 results = []
 
 
@@ -203,6 +203,32 @@ for name, sql in [
     ("claim and record its own work", "SELECT id FROM push_delivery FOR UPDATE SKIP LOCKED; DELETE FROM push_outbox"),
 ]:
     check(f"push: {name}", attempt(push, sql), None)
+
+print("-- the mail worker's role: reads what decides an email, locks an account, writes the email tables only")
+mail = "dastkar_mail"
+check("mail role flags", scalar(mail, "select rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls from pg_roles where rolname = current_user"), False)
+for name, sql in [
+    ("read a password", "SELECT password FROM accounts_user"), ("read a telephone number", "SELECT phone_number FROM accounts_user"),
+    ("read a name", "SELECT full_name FROM accounts_user"), ("read the audit history", "SELECT 1 FROM accounts_auditlog"),
+    ("read recoveries", "SELECT 1 FROM accounts_accountrecovery"), ("read sessions", "SELECT 1 FROM token_blacklist_outstandingtoken"),
+    ("change an address", "UPDATE accounts_user SET email = email"), ("change a password", "UPDATE accounts_user SET password = password"),
+    ("mark an address verified", "UPDATE accounts_user SET email_verified_at = now()"),
+    ("activate an account", "UPDATE accounts_user SET email_claim = ''"), ("make a queued email of its own", "INSERT INTO accounts_emailrequest (kind) VALUES ('password')"),
+    ("delete a queued email", "DELETE FROM accounts_emailrequest"), ("create a table", "CREATE TABLE public.rehearsal_m (x int)"),
+    ("read a phone's registration", "SELECT 1 FROM push_device"),
+]:
+    check(f"mail: {name}", attempt(mail, sql), "42501")
+for name, sql in [
+    ("the account columns an email is decided from, locked", "SELECT id, email, is_active, is_staff, is_superuser, email_verified_at, email_claim, recovery_version, recovery_changed_at, preferred_language FROM accounts_user FOR NO KEY UPDATE"),
+    ("claim and record its own work", "SELECT id FROM accounts_emailrequest FOR UPDATE SKIP LOCKED; UPDATE accounts_emailrequest SET due_at = due_at"),
+    ("count the day's budget", "INSERT INTO accounts_emailbudget (day, key, used) VALUES (current_date, 'rehearsal', 1)"),
+]:
+    check(f"mail: {name}", attempt(mail, sql), None)
+with connect(mail) as conn:  # the one column it may write can only be raised: at worst it ends emailed codes
+    row = conn.execute("select id, recovery_version from accounts_user order by id limit 1").fetchone()
+    conn.execute("update accounts_user set recovery_version = 0 where id = %s", (row[0],))
+    check("mail: the recovery version cannot be lowered", conn.execute("select recovery_version from accounts_user where id = %s", (row[0],)).fetchone()[0] >= row[1], True)
+    conn.rollback()
 
 print(f"\n{sum(results)} passed, {len(results) - sum(results)} failed")
 sys.exit(0 if all(results) else 1)

@@ -62,6 +62,10 @@ class EnvironmentTests(SimpleTestCase):
             ("inside", {"env": {"DJANGO_PRIVATE_MEDIA_ROOT": str(Path(MEDIA) / "private")}}),
             ("DJANGO_SECURITY_LOG", {"env": {"DJANGO_SECURITY_LOG": ""}}),
             ("DJANGO_SECURITY_LOG", {"env": {"DJANGO_SECURITY_LOG": "security.log"}}),
+            ("DJANGO_EMAIL_DELIVERY", {"EMAIL_DELIVERY": "sendmail"}),
+            ("DJANGO_EMAIL_CODE_KEY", {"EMAIL_DELIVERY": "smtp", "EMAIL_CODE_KEY": "short"}),
+            ("DJANGO_EMAIL_CODE_KEY", {"EMAIL_DELIVERY": "smtp", "EMAIL_CODE_KEY": GOOD["SECRET_KEY"]}),
+            ("DJANGO_EMAIL_DAILY", {"EMAIL_BUDGETS": {"notices": -1, "resets": 1, "codes": 1}}),
         ]:
             with self.subTest(name, **{k: str(v)[:30] for k, v in kwargs.items()}):
                 self.assertIn(name, self.errors(**kwargs))

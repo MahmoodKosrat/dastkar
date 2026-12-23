@@ -70,15 +70,16 @@ Results are ordered by ID. An unknown `role` or `status` returns `400`; a page p
   "email": "sara@example.com",
   "full_name": "Sara Ahmed",
   "phone_number": "07501234567",
-  "password": "<initial password>",
   "preferred_language": "ckb",
   "is_artisan": true
 }
 ```
 
-The first five fields follow the [registration rules](api-auth.md#register). `is_artisan` and `is_driver` are optional; setting one also needs `manage_artisans` or `manage_drivers`. New accounts are active. Any other field is refused. To create an admin use `POST admins/` ([details](rbac.md#create-an-admin)).
+The fields follow the [registration rules](api-auth.md#register). `is_artisan` and `is_driver` are optional; setting one also needs `manage_artisans` or `manage_drivers`. New accounts are active. Any other field is refused, a password included. To create an admin use `POST admins/` ([details](rbac.md#create-an-admin)).
 
-Whoever creates the account knows its first password; the person can [change it](api-auth.md#change-the-password).
+**Nobody sets the password of an ordinary account but its holder.** The new account cannot be signed into until the holder asks for a code at its address ("forgot password") and chooses a password; the address gets an invitation. Without [email](api-auth.md#email-verification-and-forgotten-passwords) the request is refused (`503`); a person can still register themselves and be given a role.
+
+An account staff made with a password (before this, and every Admin) cannot verify its address or reset by email until the owner has checked who holds it ([account recovery](#account-recovery)).
 
 ## Edit, status and roles
 
@@ -105,6 +106,8 @@ A new name does not rewrite history: past orders and delivery attempts show the 
 Setting `inactive` or `suspended` ends all of the account's sessions: access stops at once, and old refresh tokens stay revoked after reactivation. Suspensions have no reason field or expiry; an admin lifts them by setting `active`. A sign-in that overlaps the change gets no session, and reactivating never brings back a session from before: the account must sign in again ([tokens](api-auth.md)).
 
 Removing the Driver role, or deactivating, suspending or deleting a Driver, also revokes their deliveries for good and tells the shops concerned ([delivery](artisans.md#delivery-phase-11)).
+
+A new email address is no longer verified, and an address that was is told. An account waiting for activation cannot be made an Admin (`activation_required`); the invitation of a never-activated account follows a new address, and an account the owner recovered cannot be moved by an Admin until its holder activates it (`recovery_pending`).
 
 ## Deletion behaviour
 
@@ -142,6 +145,24 @@ For a forgotten or exposed password, run in an interactive terminal on the serve
 It shows the account's email (the login), asks twice for a hidden new password, applies the password rules, ends all of the Super Admin's sessions and writes an audit entry. There is no web route, and the password cannot be passed as an argument or environment variable. Anyone with server access can run it, so protect that access.
 
 Django's `changepassword` also works and rejects old access tokens, but leaves no audit entry.
+
+## Account recovery
+
+For someone who lost both their password and their email address, and for accounts staff made. It runs only on the server; there is no web route, so an Admin cannot do it. It refuses the Super Admin, and an Admin (remove the role first).
+
+First check who is asking. A photo ID checked in person against the name held before any recent edit, **and** one of: a call to a phone number held since before any Admin edit, or facts of their orders or delivery addresses that Admins cannot see. Anything shown on an Admin screen is not evidence. If you cannot, do not recover the account. Only the kind of check is recorded: never store a copy or number of a document.
+
+```powershell
+.venv\Scripts\python manage.py recover_account start old@example.com --new-email new@example.com --evidence photo-id phone-call --confirm
+```
+
+The address the holder proved last is warned: the present one if it is verified, or else the one from before a change of address or a restore (the audit history says which). The **72 hours start when the mail server takes that warning**, not when you ask. Until it has, `finish` is refused, with `--dispute-reviewed` too. The warning is never given up: a stopped mail worker, a failing mail server or a used-up daily budget only delay it, and `list` says `warning not sent yet`. If the mail server refuses that address for good, the recovery cannot be finished, and there is no override. “Takes” means the server accepts the message: if it is returned later, the hold has still started. Cancelling drops a warning not yet sent.
+
+**The exception: no address was ever verified** (accounts staff made that were never activated, and every account that never verified, which includes all accounts that existed before email). There is nobody to warn, so the 72 hours run from your request and **your identity checks are the only protection**. `start` says `NO WARNING` and the audit entry records `no_verified_address`. If the holder verifies an address during the hold, `finish` is refused: cancel and start again, so that the address is warned.
+
+When the hold is over, `finish <id> --confirm` moves the account to the new address, removes its password, ends every session and push registration and sends the new address an invitation; the holder then sets a password by emailed code. Nobody else ever knows a password. `list` shows open recoveries; `cancel <id>` closes one.
+
+The holder can object in the app ([dispute](api-auth.md#email-verification-and-forgotten-passwords)); `dispute <id>` records an objection made to you. A disputed recovery, or one whose account changed since it was asked for (password, address, status, sessions), is not finished unless you check again and add `--dispute-reviewed`. Signing in and the app's background requests never affect a recovery. The holder's own profile says while one is open (`recovery_open`). On a server: `ENV_FILE=/etc/dastkar/dastkar.env deploy/dastkar.sh manage recover_account ...`.
 
 ## Errors
 

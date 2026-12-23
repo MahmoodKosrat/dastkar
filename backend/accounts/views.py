@@ -18,7 +18,7 @@ from rest_framework_simplejwt.views import (
 from dastkar.params import whole
 from dastkar.throttling import ScopedRateThrottle
 
-from . import self_service, services
+from . import email_flows, mail_queue, recovery, self_service, services
 from .models import AuditLog, User
 from .permissions import IsAdmin, IsSuperAdmin
 from .serializers import (
@@ -30,16 +30,27 @@ from .serializers import (
     AdminPermissionsSerializer,
     AuditLogSerializer,
     CurrentPasswordSerializer,
+    EmailedCodeSerializer,
+    ForgotSerializer,
     LoginSerializer,
+    OwnProfileSerializer,
     PasswordChangeSerializer,
-    ProfileSerializer,
     ProfileUpdateSerializer,
+    ResetSerializer,
+    VerifyEmailSerializer,
     LogoutSerializer,
     RefreshSerializer,
     RegisterSerializer,
 )
 
-from .throttles import LoginAccountThrottle, PasswordCheckThrottle, RenameThrottle
+from .throttles import (
+    EmailCodeDayThrottle,
+    EmailCodeHourThrottle,
+    ForgotAddressThrottle,
+    LoginAccountThrottle,
+    PasswordCheckThrottle,
+    RenameThrottle,
+)
 
 
 class RegisterView(APIView):
@@ -54,7 +65,7 @@ class RegisterView(APIView):
         refresh = LoginSerializer.get_token(user)
         return Response(
             {
-                "user": ProfileSerializer(user).data,
+                "user": OwnProfileSerializer(user).data,
                 "access": str(refresh.access_token),
                 "refresh": str(refresh),
             },
@@ -95,11 +106,11 @@ class ProfileView(APIView):
     throttle_classes = [PasswordCheckThrottle, RenameThrottle]
 
     def get(self, request):
-        return Response(ProfileSerializer(request.user).data)
+        return Response(OwnProfileSerializer(request.user).data)
 
     def patch(self, request):
         user = self_service.update_profile(request, valid(ProfileUpdateSerializer, request))
-        return Response(ProfileSerializer(user).data)
+        return Response(OwnProfileSerializer(user).data)
 
 
 class _RestartSessionsView(APIView):
@@ -111,7 +122,7 @@ class _RestartSessionsView(APIView):
     def post(self, request):
         user, token = self_service.restart_sessions(request, **valid(self.serializer_class, request))
         return Response(
-            {"user": ProfileSerializer(user).data, "access": str(token.access_token), "refresh": str(token)}
+            {"user": OwnProfileSerializer(user).data, "access": str(token.access_token), "refresh": str(token)}
         )
 
 
@@ -121,6 +132,60 @@ class PasswordView(_RestartSessionsView):
 
 class LogoutOthersView(_RestartSessionsView):
     serializer_class = CurrentPasswordSerializer
+
+
+# --- Email: verification, forgotten passwords, activation -------------------
+
+
+class ForgotPasswordView(APIView):
+    authentication_classes = []  # a stale token must not stand in the way of getting back in
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle, ForgotAddressThrottle]
+    throttle_scope = "forgot"
+
+    def post(self, request):
+        mail_queue.require_email()
+        return Response({"request": email_flows.ask_for_password(valid(ForgotSerializer, request)["email"])})
+
+
+class ResetPasswordView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_scope = "reset"
+
+    def post(self, request):
+        mail_queue.require_email()
+        data = valid(ResetSerializer, request)
+        email_flows.set_password_by_code(data["request"], data["code"], data["new_password"])
+        return Response({})
+
+
+class SendEmailCodeView(APIView):
+    throttle_classes = [EmailCodeHourThrottle, EmailCodeDayThrottle]
+
+    def post(self, request):
+        email_flows.send_verification(request.user)
+        return Response({})
+
+
+class VerifyEmailView(APIView):
+    throttle_classes = [PasswordCheckThrottle]
+
+    def post(self, request):
+        mail_queue.require_email()
+        data = valid(VerifyEmailSerializer, request)
+        user = email_flows.verify(request, data["code"], data["current_password"])
+        return Response(OwnProfileSerializer(user).data)
+
+
+class DisputeRecoveryView(APIView):
+    """The holder objects to a recovery of their account: a deliberate act, with the password."""
+
+    throttle_classes = [PasswordCheckThrottle]
+
+    def post(self, request):
+        data = valid(CurrentPasswordSerializer, request)
+        return Response({"disputed": recovery.dispute_own(request, data["current_password"])})
 
 
 # --- Administration ---------------------------------------------------------
@@ -206,6 +271,7 @@ class UserListView(generics.ListCreateAPIView):
             request.user,
             [perm for role, perm in ROLE_PERMISSIONS.items() if data.get(role)],
         )
+        mail_queue.require_email()  # without it the account could never be activated
         user = serializer.save(actor=request.user)
         return Response(AccountSerializer(user).data, status=status.HTTP_201_CREATED)
 

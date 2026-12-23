@@ -17,6 +17,7 @@ KNOWN = {
     "order", "specialties", "subcategory", "restricted", "reason", "payment_status",
     "attempt", "driver", "order_status", "stock_state", "cash_iqd",  # a delivery step: codes and numbers only
     "version", "outcome", "evidence", "target_type", "report",  # Phase 12.4: codes, numbers and a random reference only
+    "email_verified", "recovery", "dispute_reviewed", "no_verified_address",  # Phase A.4a: flags, states, kinds only
 }  # fmt: skip
 KNOWN_PATTERN = re.compile(r"^(name|label|help|description)_(en|ckb|ar)$")
 PATH_LIKE = re.compile(r"(^\.\.)|(^[/\\~])|(^[A-Za-z]:[/\\])|([/\\]\.\.)|(private_media|\.(jpe?g|png|webp|gif)\b)", re.I)

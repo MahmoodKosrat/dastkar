@@ -2032,3 +2032,44 @@ The first English emulator run failed in the journey script, not the app (typing
 | Sign in through the API with each password | old refused (`401`), new accepted |
 
 **Not tested:** real push delivery after a password change (no live Firebase; the server's move of the registration was rehearsed in A.2), iPhone, a physical phone, the web build, and the lost-reply message on a device (covered by the unit and live tests). The backend suite was not run again.
+
+## Phase A, Stage A.4a: email verification and password reset, backend (23 December 2026)
+
+Throwaway PostgreSQL, media folders and rehearsal stacks only, with Mailpit; the development database container stayed stopped. One new migration, `accounts` 0016. No real mail provider.
+
+| What | Result |
+|---|---|
+| New: `accounts.test_email_schema` (11), `test_email_flows` and `test_email_worker` (44), `test_email_staff` (12), `test_email_recovery` (19) | passed; each group seen failing first |
+| The whole backend suite, before the recovery-hold fix below | **1,645 passed**, 0 failed, 0 skipped (53 minutes); `makemigrations --check`: no changes |
+| Migration rehearsal: a database filled by the previous code, dumped, restored to a copy, then migrated, reversed and reapplied | account data identical at every step; staff-made accounts flagged `unchecked`, nobody verified; old passwords sign in; the reverse is refused while an account waits for activation |
+| `rehearse.sh push` | 32 passed |
+| `rehearse.sh roles`, with 20 new checks of `dastkar_mail` | 97 passed |
+| `rehearse.sh mail` (new): `email_e2e.py` over HTTPS, the worker sending to Mailpit | 25 passed; 12 codes, request ids and passwords searched for in every log, none found |
+| `security_e2e.py` and `orders_e2e.py`, each on a fresh stack | 316 and 181 passed |
+| `rehearse.sh jobs` and `offsite` | 17 and 47 passed |
+| `rehearse.sh push drill`, with email state in the backup | complete: the restore brought that state back, and `rotate-key` replaced the code key and left no code, queued email, verification or open recovery; 53 integrity checks |
+
+The rehearsals ran before two last fixes, found in review and seen failing first: the dispute endpoint answered differently for a right and a wrong staff password (staff are now refused first), and a holder could not see that a recovery of theirs was open (`recovery_open`). Neither touches what the rehearsals exercise; the full suite ran after them.
+
+**Failed first attempts:** the mail script read Mailpit's plain "ok" as JSON; the first rehearsal stack had no product pictures, which the jobs and drill steps damage on purpose; and the aborted drill left that stack marked "recovery not finished", which `up` rightly refused. A rehearsal folder made before this stage (`~/DastkarRehearsal`) has no `DB_MAIL_PASSWORD`: add the line or use a new folder.
+
+**Not tested:** a real mail provider; `accounts` 0016 on a copy of the real database (required before applying it there); the mail worker held back while a restore is unfinished (the drill ran with email off; the start logic is shared with push); the app, where no file changed. The create-account screen and `test/live_api_test.dart` still send a password and are refused until A.4b.
+
+**Limits:** someone with many verified accounts of their own could use up a day's security-notice budget (reset requests cannot); whoever controls the mail worker or the mail provider can read codes; an invitation dropped by a budget or a long outage is not sent again (the holder uses "forgot password"); a wrong code on a reset for a verified address costs one more row lock, a difference of about a query's time; registration and email changes still reveal that an address is taken.
+
+### Final check before approval: the recovery hold (23 December 2026)
+
+**Confirmed defect:** `recover_account start` set the 72-hour deadline whatever happened to the warning, so the hold could run out with the mail worker stopped and nobody told. The warning could also be lost for good: after 24 hours in the queue, three failed sends, a used-up budget, or the daily prune; and a send that reported nothing sent counted as sent. An account whose verified address had since been changed, or cleared by a restore, was treated as never verified.
+
+**Fixed:** the hold starts when the mail server takes the warning; until then `finish` is refused; the warning is never given up; the address last verified is warned; an address verified during the hold stops the recovery. Only an account that never verified an address is held from the request, which `start` says and the audit records. A review of the fix then found that a warning retried without end was charged to the shared notices budget each time, so a long outage would have used up the day's notices and dropped other accounts'; a failed warning now gives its charge back. `accounts` 0016 was edited in place (never applied to the real database): `EmailRequest.recovery` and `sent_at`, and `AccountRecovery.ready_at` may be empty. The mail worker's database rights are unchanged.
+
+| What | Result |
+|---|---|
+| Eleven new cases in `accounts.test_email_recovery`, time simulated by moving every stored timestamp back | each seen failing first, then passed |
+| `accounts` and `dastkar`, on the finished code | **351 passed**; `makemigrations --check`: no changes |
+| Migration rehearsal again, on a restored disposable copy | account data and audit history identical at every step; old passwords sign in; an invitation works; the reverse is refused while an account waits |
+| `rehearse.sh mail` again, on a fresh stack, now with the worker stopped and started again (before the budget fix, which changes only what a failed send does) | **29 passed**: with it stopped the recovery could not be finished and nothing arrived; once started the warning arrived and the restricted role recorded it. No code, request id or password in any log |
+
+**Not repeated:** the full suite (the change stays inside the email and recovery code) and the other rehearsals; the restore drill's seed SQL was checked against the new columns by reading, not run. **Not tested:** 72 real hours, and a real mail server. If one refuses the old address for good, that recovery cannot finish; if it accepts the warning and returns it later, the hold has still started.
+
+**Approved** by the owner on 23 December 2026. The restore drill is still due, on the final Phase A code, in A.6.

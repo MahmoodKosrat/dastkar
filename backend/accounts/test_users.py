@@ -2,11 +2,13 @@ import json
 
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 
+from .email_testing import EMAIL_ON
 from .models import AuditLog, User
 from .test_api import LOGIN, PASSWORD, REFRESH
 from .test_rbac import ADMINS, ALL, AUDIT, USERS, RbacApiTestCase, account, granted
 
 
+@EMAIL_ON  # an account an admin makes is set up by its holder, by email
 class AdminTestCase(RbacApiTestCase):
     def setUp(self):
         super().setUp()
@@ -14,7 +16,7 @@ class AdminTestCase(RbacApiTestCase):
         self.admin = account("admin")
 
     def create(self, actor=None, **overrides):
-        data = self.registration() | overrides
+        data = {name: value for name, value in self.registration().items() if name != "password"} | overrides
         return self.call("post", USERS, actor or self.admin, data)
 
     def delete(self, target, actor=None):
@@ -30,7 +32,7 @@ class AdminTestCase(RbacApiTestCase):
 
 
 class CreateUserTests(AdminTestCase):
-    def test_admin_creates_a_customer_who_can_log_in(self):
+    def test_admin_creates_a_customer_who_sets_the_password(self):
         response = self.create(
             email="New@Example.com", phone_number="0750 111 2222"
         )
@@ -41,7 +43,8 @@ class CreateUserTests(AdminTestCase):
         self.assertEqual(body["roles"], ["customer"])
         self.assertEqual(body["status"], "active")
         user = User.objects.get(pk=body["id"])
-        self.assertEqual(self.log_in_as(user).status_code, 200)
+        self.assertEqual(self.log_in_as(user).status_code, 401)  # until activated (test_email_staff)
+        self.assertEqual((user.email_claim, user.has_usable_password()), ("invited", False))
         entry = AuditLog.objects.get()
         self.assertEqual(
             (entry.action, entry.actor, entry.target),
@@ -100,7 +103,7 @@ class CreateUserTests(AdminTestCase):
             ("email", self.admin.email.upper()),
             ("phone_number", self.root.phone_number),
             ("full_name", " "),
-            ("password", "password123"),
+            ("password", "password123"),  # not a field at all
             ("is_artisan", "maybe"),
         ]:
             with self.subTest(field=field, value=value):

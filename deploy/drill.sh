@@ -74,6 +74,13 @@ if [ $PUSH = 1 ]; then
   sql "update push_outbox set expires_at = now() + interval '1 day' where expanded_at is null" > /dev/null  # so only the recovery can stop it
   need "and another push waits, unsent, when the backup is made" "$(sql "select count(*) from push_outbox where expanded_at is null")" 1
 fi
+# Email state a restore must not bring back: a verified address, a live code and a recovery under way.
+sql "update accounts_user set email_verified_at = now() where id = $WID" > /dev/null
+sql "insert into accounts_emailrequest (kind, state, user_id, address, request_hash, code_mac, attempts, sends, expires_at)
+     values ('password', 'live', $WID, '$WE', 'drill-$RANDOM$RANDOM', repeat('a', 64), 0, 1, now() + interval '1 day')" > /dev/null
+sql "insert into accounts_accountrecovery (user_id, new_email, evidence, recovery_version, status, ready_at)
+     values ($WID, 'drill-moved@example.test', 'photo-id,phone-call', 0, 'pending', now() + interval '3 days')" > /dev/null
+need "a verified address, a live code and an open recovery exist before the backup" "$(sql "select (select count(*) from accounts_user where id = $WID and email_verified_at is not null) || ' ' || (select count(*) from accounts_emailrequest where user_id = $WID and state = 'live') || ' ' || (select count(*) from accounts_accountrecovery where user_id = $WID and status = 'pending')")" "1 1 1"
 need "W's access token works" "$(code -H "Authorization: Bearer $WA" "$BASE/api/auth/me/")" 200
 need "X's access token works" "$(code -H "Authorization: Bearer $XA" "$BASE/api/auth/me/")" 200
 ACCOUNTS=$(sql "select count(*) from accounts_user"); AUDIT=$(sql "select count(*) from accounts_auditlog")
@@ -267,9 +274,13 @@ worker_stays_down "after a refused reopen and up"
 OLDKEY_CHECK="from rest_framework.test import APIClient; import os; print(APIClient().get('/api/auth/me/', HTTP_AUTHORIZATION='Bearer ' + os.environ['TOKEN'], HTTP_HOST='localhost', secure=True).status_code)"
 echo "   (the old key is still in force; one request is made inside a container, with nothing listening)"
 echo "   X was suspended after the backup; its old token works again: HTTP $(compose run --rm -T -e TOKEN="$XA" cli python manage.py shell -c "$OLDKEY_CHECK" 2>/dev/null | tail -1)"
+need "the restored set holds that email state again" "$(sql "select (select count(*) from accounts_user where id = $WID and email_verified_at is not null) || ' ' || (select count(*) from accounts_emailrequest) || ' ' || (select count(*) from accounts_accountrecovery where status = 'pending')")" "1 1 1"
+CODE_KEY_BEFORE=${DJANGO_EMAIL_CODE_KEY:-}
 dk rotate-key
 load
 need "the key is recorded as replaced" "$RECOVERY_PENDING" "reconcile"
+need "there is a new key for emailed codes" "$([ -n "${DJANGO_EMAIL_CODE_KEY:-}" ] && [ "$DJANGO_EMAIL_CODE_KEY" != "$CODE_KEY_BEFORE" ] && echo yes || echo no)" yes
+need "no emailed code or queued email survives, no address is verified, no recovery is open" "$(sql "select (select count(*) from accounts_emailrequest) || ' ' || (select count(*) from accounts_user where email_verified_at is not null) || ' ' || (select count(*) from accounts_accountrecovery where status in ('pending', 'disputed'))")" "0 0 0"
 need "no push registration or unsent push survives the new key" "$(sql "select (select count(*) from push_device) + (select count(*) from push_outbox) + (select count(*) from push_delivery)")" 0
 worker_stays_down "after rotate-key"
 need "the same token is now refused" "$(compose run --rm -T -e TOKEN="$XA" cli python manage.py shell -c "$OLDKEY_CHECK" 2>/dev/null | tail -1)" 401

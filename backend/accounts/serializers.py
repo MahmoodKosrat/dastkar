@@ -54,6 +54,18 @@ class ProfileSerializer(serializers.ModelSerializer):
         return services.admin_permissions(user)
 
 
+class OwnProfileSerializer(ProfileSerializer):
+    """What people see about themselves: also whether their address is verified and whether a recovery of the account
+    is open, which Admins are not shown."""
+
+    email_status = serializers.ReadOnlyField()
+    recovery_open = serializers.ReadOnlyField()
+
+    class Meta(ProfileSerializer.Meta):
+        fields = ProfileSerializer.Meta.fields + ["email_status", "recovery_open"]
+        read_only_fields = fields
+
+
 class LowercaseEmailField(serializers.EmailField):
     def to_internal_value(self, data):
         return super().to_internal_value(data).lower()
@@ -169,6 +181,23 @@ class PasswordChangeSerializer(CurrentPasswordSerializer):
     )
 
 
+class ForgotSerializer(StrictSerializer):
+    email = LowercaseEmailField(max_length=254)
+
+
+class EmailedCodeSerializer(StrictSerializer):
+    code = serializers.RegexField(r"^[0-9]{8}$", max_length=8)
+
+
+class ResetSerializer(EmailedCodeSerializer):
+    request = serializers.CharField(max_length=100)
+    new_password = PasswordField(trim_whitespace=False, max_length=PASSWORD_MAX_LENGTH)
+
+
+class VerifyEmailSerializer(EmailedCodeSerializer):
+    current_password = PasswordField(trim_whitespace=False, max_length=4096)
+
+
 class AccountSerializer(ProfileSerializer):
     """What admins see about an account."""
 
@@ -185,16 +214,22 @@ class AccountSerializer(ProfileSerializer):
 
 
 class AccountCreateSerializer(RegisterSerializer):
-    """An ordinary account made by an admin. Admins are made on /admins/."""
+    """An ordinary account made by an admin. Admins are made on /admins/. No password: the holder sets the first one
+    by proving the address is theirs (`email_flows`), so nobody else ever knows it."""
 
+    password = None  # not a field here
     is_artisan = serializers.BooleanField(required=False)
     is_driver = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        return attrs
 
     def create(self, validated_data):
         actor = validated_data.pop("actor")
         with transaction.atomic():
-            user = super().create(validated_data)
+            user = super().create(validated_data | {"password": None, "email_claim": User.EmailClaim.INVITED})
             services.log_creation(actor, user)
+            services.invite(user)
             return user
 
 
@@ -234,7 +269,8 @@ class AdminCreateSerializer(RegisterSerializer):
         actor = validated_data.pop("actor")
         permissions = validated_data.pop("permissions")
         with transaction.atomic():
-            user = super().create(validated_data)
+            # Issued by staff: if the role is ever removed, the owner checks who holds it before email is trusted.
+            user = super().create(validated_data | {"email_claim": User.EmailClaim.UNCHECKED})
             return services.change_account(
                 actor,
                 user.pk,
@@ -307,7 +343,7 @@ class LoginSerializer(TokenObtainPairSerializer):
             raise AuthenticationFailed(
                 "Invalid email or password.", "invalid_credentials"
             )
-        return {"user": ProfileSerializer(self.user).data, **tokens}
+        return {"user": OwnProfileSerializer(self.user).data, **tokens}
 
 
 class LogoutSerializer(TokenBlacklistSerializer):
