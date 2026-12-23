@@ -53,6 +53,9 @@ class PushServer {
     }
     if (down) throw http.ClientException('offline');
     if (path == 'auth/logout/') return http.Response('', 204);
+    if (path == 'auth/password/' || path == 'auth/logout-others/') {
+      return json({'access': 'a$id-2', 'refresh': 'r$id-2', 'user': account(id: id, roles: roles)});
+    }
     if (path == 'push/devices/') {
       final answer = registration; // the server judged the account at the time of the request
       if (gate case final held?) await held.future;
@@ -96,6 +99,18 @@ void main() {
         expect(server.calls, isEmpty);
       });
     }
+
+    test('changing the password or signing out elsewhere neither releases nor re-registers this phone', () async {
+      final server = PushServer();
+      final fake = FakePush(granted: true);
+      final session = await open(server, signedInStore(on: true), fake);
+      expect(server.calls, ['push/devices/']);
+      await run(session.changePassword('old', 'new'));
+      await run(session.signOutOthers('new'));
+      // The server moves the registration to the new sign-in itself.
+      expect(server.calls, ['push/devices/']);
+      expect((fake.registrations, fake.unregistrations, session.push.on), (1, 0, true));
+    });
 
     test('staff are never asked and never registered', () async {
       final server = PushServer()..roles = ['admin'];

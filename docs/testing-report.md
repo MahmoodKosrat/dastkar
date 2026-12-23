@@ -2003,3 +2003,32 @@ Throwaway PostgreSQL and media folders only; the real development database and m
 **Not tested:** the Flutter app (no app file changed, and it has no screens for this yet); `rehearse.sh push drill` (the queue, worker and recovery code did not change); the other live `e2e` scripts.
 
 **Limits:** a name typed into the database from a server shell is not audited, so it shows on old orders too. A restored backup brings back old passwords; the off-server record now says which accounts changed theirs.
+
+## Phase A, Stage A.3: account screens in the app (23 December 2026)
+
+Flutter only: no backend file changed and no migration. The server ran on a throwaway database in a PostgreSQL container of its own, with throwaway media; the development database container stayed stopped.
+
+| What | Result |
+|---|---|
+| New `test/token_replacement_test.dart` (26: requests running into a change of tokens, lost replies, sign-out while one is in flight, the session) | passed. Run first against a naive version, where they showed the phone signed out by its own change, a change sent without waiting for a running refresh, an orphaned session and a retry under another account |
+| New `test/account_test.dart` (19: who sees what, validation, loading, errors, three languages, a narrow phone) and one case in `test/push_test.dart` | passed |
+| `flutter analyze` | no issues |
+| The whole Flutter suite | **669 passed**, 6 skipped (the live tests), none failed |
+| New `test/live_account_test.dart` against a disposable server | passed: the real `password_changed` and `token_not_valid` refusals are retried, other sessions end, requests running across a change succeed, a lost answer signs out and the new password works |
+| New `integration_test/account_emulator_test.dart` on the Android emulator, one run per language | passed in English, Kurdish and Arabic, including opening the session again from the phone's secure storage (not a process restart); screenshots checked for right-to-left layout |
+
+A last review found two gaps, each fixed with a test seen failing first: a lost reply arriving after someone else had signed in touched that new session, and a refused password stayed in its field. The live test and the emulator runs came before these two fixes; the analyzer and the whole suite ran after them.
+
+The first English emulator run failed in the journey script, not the app (typing again into the same field after the keyboard closed does nothing); the script now taps the field first.
+
+**Final device check** on the finished code, English: the real app (`flutter build apk --debug`, not a test harness) on the Android emulator, driven through `adb` against a fresh throwaway database. No app code changed, so the suite above was not repeated.
+
+| Step | Result |
+|---|---|
+| Change the password with a wrong current password | refused (`400`); all three password fields empty |
+| Change it with the right one | changed, the app stayed signed in; the server raised the session version and ended both earlier refresh tokens |
+| `am force-stop` (no `dastkar` process left), then launch with the app's data untouched | a new process, opened signed in; no sign-in recorded and no new token issued |
+| Stopped again, launched after the 15-minute access token had expired | one `401`, the stored refresh token was exchanged, opened signed in; no sign-in recorded |
+| Sign in through the API with each password | old refused (`401`), new accepted |
+
+**Not tested:** real push delivery after a password change (no live Firebase; the server's move of the registration was rehearsed in A.2), iPhone, a physical phone, the web build, and the lost-reply message on a device (covered by the unit and live tests). The backend suite was not run again.

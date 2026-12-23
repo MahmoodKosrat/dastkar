@@ -69,10 +69,12 @@ String errorText(BuildContext context, ApiError error) {
   if (error.fieldCodes['accept_work_phone'] != null) return context.tr(T.errPhoneShare);
   return switch (error.code) {
     'invalid_credentials' => context.tr(T.badLogin),
-    'throttled' =>
-      error.retryAfter == null
-          ? context.tr(T.throttledLater)
-          : context.tr(T.throttled, error.retryAfter),
+    'throttled' => switch (error.retryAfter) {
+      null => context.tr(T.throttledLater),
+      // The hourly limits: a count of seconds would mean nothing.
+      final seconds when seconds >= 120 => context.tr(T.throttledMinutes, (seconds / 60).ceil()),
+      final seconds => context.tr(T.throttled, seconds),
+    },
     'permission_denied' => context.tr(T.noPermission),
     'not_found' => context.tr(T.notFound),
     ApiError.network => context.tr(T.offline),
@@ -176,7 +178,9 @@ String? fieldError(BuildContext context, ApiError? error, String field) {
       code == 'unique'
           ? context.tr(T.phoneTaken)
           : context.tr(T.phoneInvalid, phoneExample),
-    'password' => context.tr(switch (code) {
+    'current_password' => context.tr(code == 'wrong_password' ? T.accWrongPassword : T.fieldInvalid),
+    'password' || 'new_password' => context.tr(switch (code) {
+      'password_unchanged' => T.accSamePassword,
       'password_too_short' => T.passwordShort,
       'password_too_common' => T.passwordCommon,
       'password_entirely_numeric' => T.passwordNumeric,

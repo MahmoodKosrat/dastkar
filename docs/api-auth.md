@@ -173,6 +173,8 @@ The new password follows the registration rules and differs from the current one
 
 A wrong current password is `400` with `codes.current_password` `["wrong_password"]`, never `401`, so a typing mistake signs nobody out. A request whose session ended while it was on its way is `401`.
 
+An access token from before is then refused with `401` `password_changed` after a password change, and `token_not_valid` after signing out everywhere else. A client with requests in flight must treat both the same way. The app holds its other requests while the tokens are replaced, never sends the change a second time, and signs out with its own message when it cannot tell whether a password changed.
+
 ## Errors
 
 All errors from these endpoints share this shape (`/health/` keeps its own `{"status": "error"}` response). `fields` appears only for `validation_error`; errors not tied to one field are under `non_field_errors`.
@@ -238,7 +240,7 @@ Before production: serve over HTTPS only and use a strong, private `DJANGO_SECRE
 
 ## Not included yet
 
-Email or phone verification, password reset (by email, once delivery and verification exist), a list of signed-in devices, deleting your own account, and the app screens for the changes above. After `manage.py changepassword`, old access tokens are rejected, including any obtained by refreshing an old refresh token. The Super Admin recovery command also revokes refresh tokens ([details](user-management.md#password-recovery)).
+Email or phone verification, password reset (by email, once delivery and verification exist), a list of signed-in devices, and deleting your own account. After `manage.py changepassword`, old access tokens are rejected, including any obtained by refreshing an old refresh token. The Super Admin recovery command also revokes refresh tokens ([details](user-management.md#password-recovery)).
 
 ## Tests
 

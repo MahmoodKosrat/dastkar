@@ -283,9 +283,9 @@ enum T {
   // Profile and logout
   memberSince('Member since', 'ئەندام لە', 'عضو منذ'),
   profileReadOnly(
-    'To change these details, contact an administrator.',
-    'بۆ گۆڕینی ئەم زانیارییانە پەیوەندی بە بەڕێوەبەرەوە بکە.',
-    'لتغيير هذه البيانات تواصل مع المشرف.',
+    'The Super Admin changes your name, email and phone number.',
+    'بەڕێوەبەری باڵا ناو و ئیمەیڵ و ژمارەی مۆبایلەکەت دەگۆڕێت.',
+    'المشرف العام هو من يغيّر اسمك وبريدك الإلكتروني ورقم هاتفك.',
   ),
   languageSaving(
     'Saving your language…',
@@ -473,9 +473,9 @@ enum T {
     'كلمة المرور الأولية',
   ),
   passwordHandover(
-    'Give the password to the person securely. Password change is not available yet.',
-    'وشەی نهێنییەکە بە پارێزراوی بدە بە کەسەکە. گۆڕینی وشەی نهێنی هێشتا بەردەست نییە.',
-    'سلّم كلمة المرور بطريقة آمنة. تغييرها غير متاح بعد.',
+    'Give the password to the person securely. They can change it under Profile.',
+    'وشەی نهێنییەکە بە پارێزراوی بدە بە کەسەکە. دەتوانێت لە پرۆفایلەکەیەوە بیگۆڕێت.',
+    'سلّم كلمة المرور بطريقة آمنة. يمكن لصاحبها تغييرها من «حسابي».',
   ),
   customerAlways('Customer (always)', 'کڕیار (هەمیشە)', 'زبون (دائماً)'),
   noPasswordEdit(
@@ -1975,6 +1975,97 @@ enum T {
     'This review has an open report. It can be published again when the report is closed.',
     'ئەم هەڵسەنگاندنە ڕاپۆرتێکی کراوەی هەیە. دوای داخستنی ڕاپۆرتەکە دەتوانرێت دووبارە بڵاوبکرێتەوە.',
     'لهذا التقييم بلاغ مفتوح. يمكن نشره من جديد عند إغلاق البلاغ.',
+  ),
+  // Account (Phase A.3)
+  accEdit(
+    'Edit your details',
+    'دەستکاری زانیارییەکانت',
+    'تعديل بياناتك',
+  ),
+  accPassword(
+    'Change password',
+    'گۆڕینی وشەی نهێنی',
+    'تغيير كلمة المرور',
+  ),
+  accSignOutOthers(
+    'Sign out other devices',
+    'چوونەدەرەوە لە ئامێرەکانی تر',
+    'تسجيل الخروج من الأجهزة الأخرى',
+  ),
+  accCurrentPassword(
+    'Current password',
+    'وشەی نهێنی ئێستا',
+    'كلمة المرور الحالية',
+  ),
+  accCurrentForDetails(
+    'Enter your current password to change your email or phone number.',
+    'بۆ گۆڕینی ئیمەیڵ یان ژمارەی مۆبایل، وشەی نهێنی ئێستات بنووسە.',
+    'أدخل كلمة المرور الحالية لتغيير البريد الإلكتروني أو رقم الهاتف.',
+  ),
+  accPastOrders(
+    'Past orders and deliveries keep the name used when they were made.',
+    'داواکاری و گەیاندنە کۆنەکان ئەو ناوە دەهێڵنەوە کە ئەو کاتە بەکارهاتووە.',
+    'تحتفظ الطلبات وعمليات التوصيل السابقة بالاسم المستخدم وقتها.',
+  ),
+  accNewPassword(
+    'New password',
+    'وشەی نهێنی نوێ',
+    'كلمة المرور الجديدة',
+  ),
+  accRepeatPassword(
+    'Repeat the new password',
+    'وشەی نهێنی نوێ دووبارە بنووسەوە',
+    'أعد كتابة كلمة المرور الجديدة',
+  ),
+  accMismatch(
+    'The two new passwords are not the same.',
+    'دوو وشە نهێنییە نوێیەکە وەک یەک نین.',
+    'كلمتا المرور الجديدتان غير متطابقتين.',
+  ),
+  accSamePassword(
+    'Choose a password different from the current one.',
+    'وشەی نهێنییەک هەڵبژێرە کە جیاواز بێت لەوەی ئێستا.',
+    'اختر كلمة مرور مختلفة عن الحالية.',
+  ),
+  accWrongPassword(
+    'The current password is not correct.',
+    'وشەی نهێنی ئێستا دروست نییە.',
+    'كلمة المرور الحالية غير صحيحة.',
+  ),
+  accPasswordExplain(
+    'You stay signed in on this device. Every other device is signed out.',
+    'لەم ئامێرەدا لە هەژمارەکەت دەمێنیتەوە. لە هەموو ئامێرەکانی تر دەچیتە دەرەوە.',
+    'تبقى مسجّلاً على هذا الجهاز، ويُسجَّل خروج كل الأجهزة الأخرى.',
+  ),
+  accPasswordChanged(
+    'Your password was changed.',
+    'وشەی نهێنییەکەت گۆڕدرا.',
+    'تم تغيير كلمة المرور.',
+  ),
+  accOthersExplain(
+    'Every other phone or browser signed in to your account is signed out. You stay signed in here.',
+    'هەر مۆبایل یان وێبگەڕێکی تر کە چووەتە ناو هەژمارەکەت دەچێتە دەرەوە. تۆ لێرە دەمێنیتەوە.',
+    'يُسجَّل خروج كل هاتف أو متصفح آخر دخل إلى حسابك، وتبقى أنت مسجّلاً هنا.',
+  ),
+  accOthersDone(
+    'Your other devices were signed out.',
+    'لە ئامێرەکانی ترت چوویتە دەرەوە.',
+    'تم تسجيل خروج أجهزتك الأخرى.',
+  ),
+  accUnconfirmed(
+    'We couldn’t confirm the change. Check your connection and try again.',
+    'نەمانتوانی گۆڕانکارییەکە پشتڕاست بکەینەوە. پەیوەندییەکەت بپشکنە و دووبارە هەوڵ بدەرەوە.',
+    'تعذّر تأكيد التغيير. تحقق من اتصالك وحاول مرة أخرى.',
+  ),
+  passwordUncertain(
+    'We couldn’t confirm your password change, so you were signed out. Sign in with your new password; if it is refused, use the old one.',
+    'نەمانتوانی گۆڕینی وشەی نهێنییەکەت پشتڕاست بکەینەوە، بۆیە لە هەژمارەکەت چوویتە دەرەوە. بە وشەی نهێنی نوێ بچۆ ژوورەوە؛ ئەگەر ڕەتکرایەوە، کۆنەکە بەکاربهێنە.',
+    'تعذّر تأكيد تغيير كلمة المرور، لذلك سُجِّل خروجك. سجّل الدخول بكلمة المرور الجديدة، وإن رُفضت فاستخدم القديمة.',
+  ),
+  throttledMinutes(
+    'Too many tries. Please wait {n} minutes.',
+    'هەوڵی زۆر درا. تکایە {n} خولەک چاوەڕێ بکە.',
+    'محاولات كثيرة. مدة الانتظار بالدقائق: {n}.',
   );
 
   const T(this.en, this.ckb, this.ar);

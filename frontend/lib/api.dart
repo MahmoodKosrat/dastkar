@@ -56,6 +56,9 @@ class ApiError implements Exception {
   /// report for a refused resolution (only those accounts ever receive it).
   final Map<String, dynamic>? report;
 
+  /// The server answered with a refusal, so nothing happened. A lost answer or a server failure leaves that open.
+  bool get refused => status != null && status! >= 400 && status! < 500;
+
   @override
   String toString() => 'ApiError($status, $code, $fieldCodes)';
 }
@@ -73,6 +76,8 @@ class ApiClient {
   String? _access;
   String? _refresh;
   Future<void>? _refreshing;
+  Future<void>? _replacing; // a change of tokens in flight: see [_newTokens]
+  bool _passwordUncertain = false;
   Future<void> _storing = Future.value();
   int _generation = 0; // changes whenever the signed-in session changes
 
@@ -94,6 +99,7 @@ class ApiClient {
   Future<Account> _signIn(String path, Map<String, Object?> body) async {
     final json = await _send('POST', path, body: body, auth: false);
     _generation++;
+    _passwordUncertain = false;
     await _saveTokens(json['access'] as String, json['refresh'] as String);
     return Account.fromJson(json['user'] as Map<String, dynamic>);
   }
@@ -123,6 +129,67 @@ class ApiClient {
   Future<Account> saveLanguage(String code) async => _account(
     await _send('PATCH', 'auth/me/', body: {'preferred_language': code}),
   );
+
+  /// The caller's own name, email and phone. Send only what changed: each sensitive field counts against the limit
+  /// on password checks.
+  Future<Account> updateMe(Map<String, Object?> changes) async =>
+      _account(await _send('PATCH', 'auth/me/', body: changes));
+
+  Future<Account> changePassword(String current, String next) =>
+      _newTokens('auth/password/', {'current_password': current, 'new_password': next});
+
+  Future<Account> signOutOthers(String current) =>
+      _newTokens('auth/logout-others/', {'current_password': current});
+
+  /// The server ends every token of the account and answers with new ones. While that runs no other signed-in
+  /// request is sent, and one refused on an old token is sent again instead of ending the session. It is not a new
+  /// sign-in: the generation stays, so answers already on their way are still applied.
+  Future<Account> _newTokens(String path, Map<String, Object?> body) async {
+    final generation = _generation;
+    while (_replacing != null) {
+      await _replacing; // inline: nothing may run between this check and closing below
+    }
+    final done = Completer<void>();
+    _replacing = done.future; // closed before waiting, so that no refresh starts after the running one
+    try {
+      try {
+        await _refreshing; // its answer must not arrive after the new tokens
+      } on ApiError {
+        // It has dealt with the session itself.
+      }
+      if (generation != _generation) throw const ApiError('session_expired', status: 401);
+      final Map<String, dynamic> json;
+      try {
+        json = await _send('POST', path, body: body, replacing: true);
+      } on ApiError catch (error) {
+        // Never sent again. Without a clear refusal the tokens may already be replaced: asking with the old one
+        // settles it, and ends the session if so. Not for a session that has ended: a later one is not touched.
+        if (!error.refused && generation == _generation) {
+          if (body.containsKey('new_password')) _passwordUncertain = true;
+          try {
+            await _send('GET', 'auth/me/', replacing: true);
+          } on ApiError {
+            // The session ended, or the server cannot be reached.
+          }
+        }
+        rethrow;
+      }
+      if (generation != _generation) {
+        // Signed out meanwhile: the new session must not stay usable.
+        await _revoke(json['refresh'] as String);
+        throw const ApiError('session_expired', status: 401);
+      }
+      _passwordUncertain = false;
+      await _saveTokens(json['access'] as String, json['refresh'] as String);
+      return Account.fromJson(json['user'] as Map<String, dynamic>);
+    } finally {
+      _replacing = null;
+      done.complete();
+    }
+  }
+
+  /// A password change got no clear answer: if the session now ends, the password may already be the new one.
+  bool get passwordUncertain => _passwordUncertain;
 
   // --- Administration -------------------------------------------------------
 
@@ -241,6 +308,9 @@ class ApiClient {
 
   /// Headers for private pictures. Refreshes the sign-in first if it has expired.
   Future<Map<String, String>> imageHeaders() async {
+    while (_replacing != null) {
+      await _replacing;
+    }
     final fresh = _headersAt;
     if (fresh == null ||
         DateTime.now().difference(fresh) > const Duration(minutes: 10)) {
@@ -1391,9 +1461,17 @@ class ApiClient {
     Map<String, String>? headers,
     bool auth = true,
     bool retried = false,
+    bool replacing = false, // part of a change of tokens: it does not wait for one
   }) async {
     final generation = _generation;
-    if (auth && _access == null) await _refreshTokens();
+    if (auth) {
+      while (!replacing && _replacing != null) {
+        await _replacing;
+      }
+      if (_access == null) await _refreshTokens();
+      // Signed out, or someone else signed in, while this waited: it is not theirs to send.
+      if (generation != _generation) throw const ApiError('session_expired', status: 401);
+    }
     final sentToken = _access;
 
     var uri = Uri.parse('$apiBaseUrl/$path');
@@ -1431,8 +1509,8 @@ class ApiClient {
     } on Exception {
       throw const ApiError(ApiError.network);
     }
-    // An answer for an earlier session must not be applied to the current one.
-    if (auth && generation != _generation) {
+    // An answer for an earlier session must not be applied to the current one. ([_newTokens] checks its own.)
+    if (auth && !replacing && generation != _generation) {
       throw const ApiError('session_expired', status: 401);
     }
 
@@ -1441,10 +1519,18 @@ class ApiClient {
       return json ?? const {};
     }
     final error = _error(response, json);
+    // Refused before the server did anything, so sending it again repeats nothing.
     if (auth && response.statusCode == 401) {
-      if (error.code == 'token_not_valid' && !retried) {
-        // Another request may already have replaced the expired token.
-        if (sentToken == _access) await _refreshTokens();
+      // The old tokens end when the server makes new ones, which may be before its answer arrives.
+      while (!replacing && _replacing != null) {
+        await _replacing;
+      }
+      if (generation != _generation) throw const ApiError('session_expired', status: 401);
+      // Another request or a change may already have replaced the token, whatever code the old one now gets.
+      final replaced = sentToken != _access;
+      if (replaced || (error.code == 'token_not_valid' && !retried)) {
+        if (!replaced) await _refreshTokens();
+        if (generation != _generation) throw const ApiError('session_expired', status: 401);
         return _send(
           method,
           path,
@@ -1453,7 +1539,9 @@ class ApiClient {
           upload: upload,
           fields: fields,
           headers: headers,
-          retried: true,
+          auth: auth,
+          retried: retried || !replaced,
+          replacing: replacing,
         );
       }
       await _endSession();

@@ -20,7 +20,7 @@ enum SessionStatus { loading, signedOut, signedIn, offline }
 /// Who is using the app, and in which language.
 class Session extends ChangeNotifier {
   Session(this.api, this._store, {PushProvider push = const NoPush()}) : _phone = push {
-    api.onSessionEnded = () => _signedOut(T.sessionEnded);
+    api.onSessionEnded = () => _signedOut(api.passwordUncertain ? T.passwordUncertain : T.sessionEnded);
   }
 
   final ApiClient api;
@@ -41,6 +41,7 @@ class Session extends ChangeNotifier {
 
   SessionStatus status = SessionStatus.loading;
   Account? user;
+  int _edits = 0; // changes to the account made here: a reload read before one must not undo it
   AppLanguage language = AppLanguage.en;
 
   /// Why a saved session could not be checked at start-up.
@@ -108,7 +109,11 @@ class Session extends ChangeNotifier {
     try {
       final wasArtisan = user!.isArtisan;
       final wasDriver = user!.isDriver;
+      final generation = api.generation;
+      final edits = _edits;
+      bool overtaken() => generation != api.generation || edits != _edits;
       final account = await api.me();
+      if (overtaken()) return;
       if (wasArtisan && !account.isArtisan) messaging.dropShop();
       if (wasArtisan != account.isArtisan || wasDriver != account.isDriver) notices.rolesChanged();
       if (account.isAdmin != user!.isAdmin || account.isSuperAdmin != user!.isSuperAdmin) {
@@ -121,6 +126,7 @@ class Session extends ChangeNotifier {
             : await messaging.restore(account.id, artisan: account.isArtisan);
         unawaited(push.signedIn(account));
       }
+      if (overtaken()) return;
       user = account;
       notifyListeners();
     } on ApiError {
@@ -136,6 +142,7 @@ class Session extends ChangeNotifier {
     if (user != null) {
       try {
         final updated = await api.saveLanguage(value.code);
+        _edits++;
         user = updated;
       } on ApiError {
         language = previous;
@@ -144,6 +151,24 @@ class Session extends ChangeNotifier {
       }
     }
     await _store.write('language', value.code);
+    notifyListeners();
+  }
+
+  /// The caller's own name, email and phone; only what changed is sent.
+  Future<void> updateProfile(Map<String, Object?> changes) => _edit(() => api.updateMe(changes));
+
+  /// This device stays signed in and every other session ends. Not a sign-in: nothing is reloaded or re-registered.
+  Future<void> changePassword(String current, String next) => _edit(() => api.changePassword(current, next));
+
+  Future<void> signOutOthers(String current) => _edit(() => api.signOutOthers(current));
+
+  Future<void> _edit(Future<Account> Function() change) async {
+    final generation = api.generation;
+    final account = await change();
+    // The session may have ended while the answer was being saved: nothing is restored.
+    if (generation != api.generation || user == null) return;
+    _edits++;
+    user = account;
     notifyListeners();
   }
 

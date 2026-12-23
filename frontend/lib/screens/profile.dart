@@ -6,6 +6,7 @@ import '../push.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'account.dart';
 import 'addresses.dart';
 import 'custom_requests.dart' show openCustomRequests;
 import 'orders.dart';
@@ -76,8 +77,20 @@ class _ProfileViewState extends State<ProfileView> {
     );
   }
 
+  Widget _open(BuildContext context, IconData icon, T label, Widget screen) => OutlinedButton.icon(
+    onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => screen)),
+    icon: Icon(icon),
+    label: Text(context.tr(label)),
+  );
+
+  /// Redrawn after a change to the account, also where this is a page of its own (from the notification centre).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.session,
+    builder: (context, _) => widget.session.user == null ? const SizedBox.shrink() : _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final user = widget.session.user!;
     final styles = Theme.of(context).textTheme;
     Widget detail(IconData icon, String value) => Row(
@@ -121,12 +134,18 @@ class _ProfileViewState extends State<ProfileView> {
                   ),
                 ],
               ),
-              Text(
-                context.tr(
-                  user.isSuperAdmin ? T.profileServer : T.profileReadOnly,
+              if (user.isAdmin)
+                Text(
+                  context.tr(user.isSuperAdmin ? T.profileServer : T.profileReadOnly),
+                  style: styles.bodySmall,
                 ),
-                style: styles.bodySmall,
-              ),
+              // Left out where the server would refuse.
+              if (!user.isAdmin)
+                _open(context, Icons.edit_outlined, T.accEdit, EditDetailsScreen(session: widget.session)),
+              if (!user.isSuperAdmin) ...[
+                _open(context, Icons.lock_reset, T.accPassword, ChangePasswordScreen(session: widget.session)),
+                _open(context, Icons.devices_outlined, T.accSignOutOthers, SignOutOthersScreen(session: widget.session)),
+              ],
               Text(context.tr(T.language), style: styles.titleMedium),
               LanguagePicker(
                 value: widget.session.language,
