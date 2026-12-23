@@ -1948,7 +1948,7 @@ A review then found three gaps the simulated service had hidden: a registration 
 
 **Closing checks (22 December 2026).** The owner asked whether a pending offline unregistration could remove the next account's registration. It could: the adapter stopped waiting for Firebase's `unregister` after 30 seconds, and the SDK (26.0.3, read in its bytecode) runs it apart from `register`, so a late one could take the next account's registration while its switch still said on. The app now keeps the running call and registers nothing until it has ended. The new test fails when that wait is removed. After this change the analyzer, both test rows, the live contract test and the debug build were run again; the release build and adapter test ran before it. The minimum Android version is unchanged: SDK 24 (7.0), Flutter's default; building now also needs SDK Platform 34.
 
-**Approval.** The owner accepted Stage 13.1B on 22 December 2026 on these conditions and authorized its commit and push. Open: a live test with real Firebase, and a new iOS compile check.
+**Approval.** The owner accepted Stage 13.1B on 22 December 2026 on these conditions and authorized its commit and push. Open: a live test with real Firebase, and a new iOS compile check (passed later, see Stage 13.6).
 
 Not tested: a real Firebase project, registration or delivery; a tap on a real notification; the system permission question; the signed-in app with push on a device; iOS, including whether it still compiles with the new packages. The full Flutter and Django suites were not rerun; no backend file changed. The Kurdish and Arabic texts are drafts.
 
@@ -1965,10 +1965,24 @@ On Windows only, before the commit: no CI run, no iPhone, no Firebase registrati
 | Before the commit (23 December): the whole Flutter suite | **623 passed**, 5 skipped |
 | `flutter build web` (the store now imports `dart:io`) and `flutter build apk --debug` | both succeeded |
 
-**Firebase on iOS, on inspection and not by compiling:** `firebase_core` 5.3.0 and `firebase_messaging` 17.2.0 ask for iOS 15.0, the project's own minimum and Flutter's. On a Mac with Xcode, Flutter uses Swift Package Manager by default (it reads as off on Windows only because Xcode is absent), and they take Firebase 13.3.0, which needs Xcode 26.2 or later; the Stage 13.4 runner had 26.6. That Stage 13.4 went the same way is inferred: there is no Podfile and the build left no changed file. Without a Firebase configuration the messaging plugin still hooks the app delegate at launch but does not register with Apple's push service; the app has no push entitlement or background mode and never starts Firebase on iPhone.
+**The iOS build (23 December 2026), after the commit.** One manual run of [`ios-build.yml`](../.github/workflows/ios-build.yml): [run 51173360426](https://github.com/MahmoodKosrat/dastkar/actions/runs/51173360426), commit `9e25d1f`, first attempt, no retry.
+
+| What | Result |
+|---|---|
+| Runner | `macos-26`, Xcode 26.6, Flutter 3.50.1 (archive checksum verified) |
+| `flutter pub get --enforce-lockfile` | passed |
+| `flutter build ios --release --no-codesign` | **succeeded**: `Runner.app`, 24.9 MB, unsigned; Firebase fetched through Swift Package Manager |
+| The three permission texts inside the built app | present (`en`, `ar`, `ckb`) |
+| Files in the checkout changed by the build | two untracked `swiftpm` folders made by Xcode's package manager on the runner; no tracked file changed |
+| Duration | job 4 min 8 s |
+| Build warnings | only that code signing is disabled |
+
+The log does not print the Firebase version. The run kept no artifact, so there is no app to install. **This shows compilation and bundling only.**
+
+**Firebase on iOS, as inspected before the build:** `firebase_core` 5.3.0 and `firebase_messaging` 17.2.0 ask for iOS 15.0, the project's own minimum and Flutter's. On a Mac with Xcode, Flutter uses Swift Package Manager by default (it reads as off on Windows only because Xcode is absent), and they take Firebase 13.3.0, which needs Xcode 26.2 or later; the Stage 13.4 runner had 26.6. That Stage 13.4 went the same way is inferred: there is no Podfile and the build left no changed file. Without a Firebase configuration the messaging plugin still hooks the app delegate at launch but does not register with Apple's push service; the app has no push entitlement or background mode and never starts Firebase on iPhone.
 
 **Found:** on iOS 15 and later the app's photo picker is the system one, which asks for no permission, so the photo permission text may never be shown. It stays because Apple expects it of an app that links the photo library. Whether an iPhone offers Kurdish Sorani as a language for it was not established.
 
-**Not tested:** an iOS compile (the Stage 13.4 result predates the Firebase packages and these files); anything on an iPhone, including the Keychain removal against the real Keychain. The Django suite (no backend file changed) and the emulator tests were not run (in the emulator tests only `const` became `final`).
+**Not tested:** anything on an iPhone, including the Keychain removal against the real Keychain and whether the permission texts are ever shown. The Django suite (no backend file changed) and the emulator tests were not run (in the emulator tests only `const` became `final`).
 
-**For the physical iPhone test** (both installs signed by the same team with the same bundle identifier, or the welcome screen appears without proving anything): sign in; delete the app and install it again, expect the welcome screen; sign in, close and reopen, expect to stay signed in; install a newer build over it, expect to stay signed in.
+**Deferred by the owner, the physical iPhone test** (both installs signed by the same team with the same bundle identifier, or the welcome screen appears without proving anything): sign in; delete the app and install it again, expect the welcome screen; sign in, close and reopen, expect to stay signed in; install a newer build over it, expect to stay signed in.
