@@ -335,10 +335,9 @@ class _RequestSpecialtiesScreenState extends State<RequestSpecialtiesScreen> {
       _busy = true;
       _error = null;
     });
-    final navigator = Navigator.of(context);
     try {
       await widget.session.api.requestSpecialties(_chosen.toList());
-      navigator.pop(true);
+      if (mounted) closePage(context, true);
     } on ApiError catch (error) {
       if (mounted) {
         setState(() {

@@ -88,12 +88,13 @@ class _UserFormScreenState extends State<UserFormScreen> {
           'full_name': _name.text.trim(),
           'email': _email.text.trim(),
           'phone_number': _phone.text.trim(),
-          'password': _password.text,
           'preferred_language': _language,
         };
+        // An ordinary account gets no password from an Admin: its holder chooses one by proving the address is theirs.
         result = widget.asAdmin
             ? await api.createAdmin({
                 ...fields,
+                'password': _password.text,
                 'permissions': _permissions.toList()..sort(),
               })
             : await api.createUser({
@@ -169,7 +170,7 @@ class _UserFormScreenState extends State<UserFormScreen> {
               ),
               if (_editing)
                 Notice(context.tr(T.noPasswordEdit))
-              else ...[
+              else if (widget.asAdmin) ...[
                 AppField(
                   label: context.tr(T.initialPassword),
                   controller: _password,
@@ -184,19 +185,19 @@ class _UserFormScreenState extends State<UserFormScreen> {
                   context.tr(T.passwordHandover),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-                if (widget.asAdmin)
-                  PermissionBoxes(
-                    value: _permissions,
-                    onChanged: (v) => setState(() => _permissions = v),
-                  )
-                else
-                  MarketRoleBoxes(
-                    me: me,
-                    artisan: _artisan,
-                    driver: _driver,
-                    onArtisan: (v) => setState(() => _artisan = v),
-                    onDriver: (v) => setState(() => _driver = v),
-                  ),
+                PermissionBoxes(
+                  value: _permissions,
+                  onChanged: (v) => setState(() => _permissions = v),
+                ),
+              ] else ...[
+                Notice(context.tr(T.inviteExplain)),
+                MarketRoleBoxes(
+                  me: me,
+                  artisan: _artisan,
+                  driver: _driver,
+                  onArtisan: (v) => setState(() => _artisan = v),
+                  onDriver: (v) => setState(() => _driver = v),
+                ),
               ],
               BusyButton(
                 label: context.tr(_editing ? T.save : title),

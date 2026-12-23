@@ -399,14 +399,14 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
     setState(() => _busy = true);
     try {
       await session.api.deleteCustomRequest(widget.id);
-      if (mounted && session.user?.id == _user) Navigator.of(context).pop();
+      if (mounted && session.user?.id == _user) closePage(context);
     } on ApiError catch (error) {
       if (!mounted || session.user?.id != _user) return;
       setState(() {
         _busy = false;
         _message = error.status == 404 ? null : customError(context, error);
       });
-      if (error.status == 404) Navigator.of(context).pop(); // already gone
+      if (error.status == 404) closePage(context); // already gone
     }
   }
 

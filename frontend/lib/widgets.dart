@@ -897,6 +897,7 @@ class AppField extends StatefulWidget {
     this.hint,
     this.latin = false,
     this.secret = false,
+    this.westernDigits = false,
     this.keyboard,
     this.autofill,
     this.onChanged,
@@ -914,6 +915,9 @@ class AppField extends StatefulWidget {
   final String? hint;
   final bool latin;
   final bool secret;
+
+  /// Arabic-Indic digits become Western ones as they are typed, as in a phone number.
+  final bool westernDigits;
   final TextInputType? keyboard;
   final Iterable<String>? autofill;
   final ValueChanged<String>? onChanged;
@@ -953,7 +957,7 @@ class _AppFieldState extends State<AppField> {
             minLines: widget.maxLines > 1 ? (widget.maxLines < 3 ? widget.maxLines : 3) : null,
             maxLines: widget.secret ? 1 : widget.maxLines,
             autofillHints: widget.autofill,
-            inputFormatters: widget.keyboard == TextInputType.phone
+            inputFormatters: widget.westernDigits || widget.keyboard == TextInputType.phone
                 ? const [WesternDigits()]
                 : null,
             textDirection: widget.latin ? TextDirection.ltr : null,
@@ -985,6 +989,49 @@ class _AppFieldState extends State<AppField> {
       ],
     );
   }
+}
+
+/// Closes the page [context] is on, also when another page was opened over it while it waited (the recovery warning
+/// offers one from every page): a plain pop would close that one and leave this page stuck. For every close that
+/// follows an `await`.
+void closePage<T extends Object?>(BuildContext context, [T? result]) {
+  final route = ModalRoute.of(context)!;
+  final navigator = Navigator.of(context);
+  route.isCurrent ? navigator.pop(result) : navigator.removeRoute(route, result);
+}
+
+/// [next] in the place of the page [context] is on, with the same care as [closePage].
+Future<T?> replacePage<T extends Object?>(BuildContext context, Route<T> next) {
+  final route = ModalRoute.of(context)!;
+  final navigator = Navigator.of(context);
+  if (route.isCurrent) return navigator.pushReplacement<T, Object?>(next);
+  navigator.replace(oldRoute: route, newRoute: next);
+  return next.popped;
+}
+
+/// The 8 digits of an emailed code, typed in any digits, with spaces or without.
+class CodeField extends StatelessWidget {
+  const CodeField({super.key, required this.controller, this.errorText});
+
+  final TextEditingController controller;
+  final String? errorText;
+
+  /// What the server takes: the field's text in Western digits.
+  static String digits(String text) => WesternDigits.convert(text).replaceAll(RegExp(r'\s'), '');
+
+  @override
+  Widget build(BuildContext context) => AppField(
+    label: context.tr(T.codeLabel),
+    controller: controller,
+    icon: Icons.pin_outlined,
+    latin: true,
+    westernDigits: true,
+    keyboard: TextInputType.number,
+    autofill: const [AutofillHints.oneTimeCode],
+    helper: context.tr(T.codeHelp),
+    validator: (v) => RegExp(r'^[0-9]{8}$').hasMatch(digits(v ?? '')) ? null : context.tr(T.codeFormat),
+    errorText: errorText,
+  );
 }
 
 class LanguagePicker extends StatelessWidget {

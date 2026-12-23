@@ -107,7 +107,7 @@ class _AcceptQuoteScreenState extends State<AcceptQuoteScreen> {
 
   /// The quotation is no longer on offer (or already became an order): back to the request, which
   /// shows its current state.
-  void _leave(ApiError error) => Navigator.of(context).pop(customError(context, error));
+  void _leave(ApiError error) => closePage(context, customError(context, error));
 
   Future<void> _confirm() async {
     final review = _review!;
@@ -136,7 +136,6 @@ class _AcceptQuoteScreenState extends State<AcceptQuoteScreen> {
 
   Future<void> _send(Map<String, Object?> body) async {
     if (_sending) return;
-    final navigator = Navigator.of(context);
     setState(() {
       _sending = true;
       _message = null;
@@ -144,8 +143,9 @@ class _AcceptQuoteScreenState extends State<AcceptQuoteScreen> {
     });
     try {
       final order = await session.api.acceptQuote(widget.request.id, widget.quote.id, body);
-      if (!_mine) return;
-      await navigator.pushReplacement<void, String>(
+      if (!mounted || !_mine) return;
+      await replacePage<void>(
+        context,
         MaterialPageRoute(builder: (_) => OrderScreen(session: session, id: order.id!, placed: order)),
       );
     } on ApiError catch (error) {
@@ -165,7 +165,6 @@ class _AcceptQuoteScreenState extends State<AcceptQuoteScreen> {
   /// Reads the request: once it is ordered, its order is opened. Creates nothing.
   Future<void> _check() async {
     if (_sending) return;
-    final navigator = Navigator.of(context);
     final changed = context.tr(T.crErrChanged);
     setState(() {
       _sending = true;
@@ -173,15 +172,16 @@ class _AcceptQuoteScreenState extends State<AcceptQuoteScreen> {
     });
     try {
       final request = await session.api.customRequest(widget.request.id);
-      if (!_mine) return;
+      if (!mounted || !_mine) return;
       if (request.orderId != null) {
-        await navigator.pushReplacement<void, String>(
+        await replacePage<void>(
+          context,
           MaterialPageRoute(builder: (_) => OrderScreen(session: session, id: request.orderId!)),
         );
         return;
       }
       if (!request.actions.contains('accept_quote')) {
-        navigator.pop(changed);
+        closePage(context, changed);
         return;
       }
       setState(() {

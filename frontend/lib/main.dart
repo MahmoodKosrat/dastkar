@@ -63,7 +63,7 @@ class _DastkarAppState extends State<DastkarApp> {
         locale: session.language.locale,
         supportedLocales: [for (final l in AppLanguage.values) l.locale],
         localizationsDelegates: appLocalizationsDelegates,
-        theme: appTheme(warm: !(user?.isAdmin ?? false)),
+        theme: appTheme(warm: !(user?.isAdmin ?? false)).copyWith(pageTransitionsTheme: RecoveryWarningPages(session)),
         home: switch (session.status) {
           SessionStatus.loading => const _Splash(),
           SessionStatus.offline => _Offline(session: session),

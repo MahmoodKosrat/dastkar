@@ -3,7 +3,7 @@
 /// Skipped unless a Super Admin of a *disposable* database is supplied:
 /// `flutter test test/live_api_test.dart --dart-define=LIVE_EMAIL=...
 /// --dart-define=LIVE_PASSWORD=... --dart-define=API_URL=http://127.0.0.1:8000/api`.
-/// It creates accounts.
+/// It creates accounts, and the server must have email on (an Admin can make accounts only then).
 library;
 
 import 'package:dastkar/api.dart';
@@ -99,14 +99,27 @@ void main() {
       expect(me.isSuperAdmin, isTrue);
       expect(me.permissions, hasLength(4));
 
-      final created = await root.createUser({
+      // An account made here has no password: only its holder can set one (`live_email_test.dart` does).
+      final invited = await root.createUser({
+        'full_name': 'Live Invited',
+        'email': 'invited$stamp@example.test',
+        'phone_number': phone(4),
+        'preferred_language': 'en',
+      });
+      await expectLater(
+        ApiClient(store: MemoryStore()).login(invited.email, _password),
+        apiError('invalid_credentials'),
+      );
+
+      // The rest needs an account that can sign in.
+      final managedId = (await ApiClient(store: MemoryStore()).register({
         'full_name': 'Live Managed',
         'email': 'managed$stamp@example.test',
         'phone_number': phone(2),
         'password': _password,
         'preferred_language': 'en',
-        'is_artisan': true,
-      });
+      })).id;
+      final created = await root.updateUser(managedId, {'is_artisan': true});
       expect(created.roles, ['customer', 'artisan']);
       expect(created.status, 'active');
       final found = await root.users(search: 'managed$stamp', role: 'artisan');

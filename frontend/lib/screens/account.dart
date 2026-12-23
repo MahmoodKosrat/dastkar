@@ -212,6 +212,155 @@ class _SignOutOthersScreenState extends State<SignOutOthersScreen> {
   );
 }
 
+/// The emailed code and the current password. The code can be entered without asking for one again, so an app the
+/// phone closed while the person read the email is not a dead end.
+class VerifyEmailScreen extends StatefulWidget {
+  const VerifyEmailScreen({super.key, required this.session});
+
+  final Session session;
+
+  @override
+  State<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
+}
+
+class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _save() async {
+    final session = widget.session;
+    try {
+      await session.verifyEmail(CodeField.digits(_code.text), _password.text);
+    } on ApiError catch (error) {
+      // It may be done already, or by this request whose answer was lost: the profile says.
+      final done = error.fieldCodes['non_field_errors']?.contains('already_verified') ?? false;
+      if (!error.refused || done || error.code == 'recovery_required') {
+        await session.refreshUser();
+        if (session.user?.emailStatus == 'verified') return true;
+      }
+      rethrow;
+    } finally {
+      if (mounted) _password.clear();
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) => _AccountForm(
+    session: widget.session,
+    title: T.verifyEmail,
+    action: T.verifyEmail,
+    done: T.verifyDone,
+    save: _save,
+    fields: (context, error) => [
+      Notice(context.tr(T.verifyExplain)),
+      _SendCode(session: widget.session),
+      CodeField(controller: _code, errorText: fieldError(context, error, 'code')),
+      _CurrentPassword(controller: _password, error: error),
+    ],
+  );
+}
+
+/// Asks for a verification code. Apart from the form, so that a limit here does not stop a code already received.
+class _SendCode extends StatefulWidget {
+  const _SendCode({required this.session});
+
+  final Session session;
+
+  @override
+  State<_SendCode> createState() => _SendCodeState();
+}
+
+class _SendCodeState extends State<_SendCode> {
+  bool _busy = false;
+  bool _asked = false;
+  ApiError? _error;
+
+  Future<void> _send() async {
+    setState(() {
+      _busy = true;
+      _asked = false;
+      _error = null;
+    });
+    try {
+      await widget.session.api.sendEmailCode();
+      if (mounted) setState(() => _asked = true);
+    } on ApiError catch (error) {
+      if (mounted) setState(() => _error = error);
+      // Verified meanwhile, or not to be: the profile catches up.
+      if (error.refused && error.status != 429) await widget.session.refreshUser();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 10,
+    children: [
+      OutlinedButton(onPressed: _busy ? null : _send, child: Text(context.tr(T.resetSendCode))),
+      if (_asked) Notice(context.tr(T.verifyMaybeSent, widget.session.user?.email)),
+      if (_error case final error?) Notice.error(errorText(context, error)),
+    ],
+  );
+}
+
+/// Objecting to a recovery of one's own account: a deliberate act, with the password.
+class DisputeRecoveryScreen extends StatefulWidget {
+  const DisputeRecoveryScreen({super.key, required this.session});
+
+  /// The route's name: the recovery warning offers no objection over this screen.
+  static const route = 'recovery-dispute';
+
+  final Session session;
+
+  @override
+  State<DisputeRecoveryScreen> createState() => _DisputeRecoveryScreenState();
+}
+
+class _DisputeRecoveryScreenState extends State<DisputeRecoveryScreen> {
+  final _current = TextEditingController();
+
+  @override
+  void dispose() {
+    _current.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final none = context.tr(T.recoveryNone);
+    try {
+      final found = await widget.session.disputeRecovery(_current.text);
+      if (!found) messenger.showSnackBar(SnackBar(content: Text(none)));
+      return found;
+    } finally {
+      if (mounted) _current.clear();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _AccountForm(
+    session: widget.session,
+    title: T.recoveryObject,
+    action: T.recoveryObject,
+    done: T.recoveryObjected,
+    save: _save,
+    fields: (context, error) => [
+      Notice(context.tr(T.recoveryExplain)),
+      _CurrentPassword(controller: _current, error: error),
+    ],
+  );
+}
+
 class _CurrentPassword extends StatelessWidget {
   const _CurrentPassword({required this.controller, this.error, this.helper});
 
@@ -268,13 +417,12 @@ class _AccountFormState extends State<_AccountForm> {
       _busy = true;
       _error = null;
     });
-    final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final done = context.tr(widget.done);
     try {
       final sent = await widget.save();
       if (!mounted) return; // the session ended, and every screen with it
-      navigator.pop();
+      closePage(context);
       if (sent) messenger.showSnackBar(SnackBar(content: Text(done)));
     } on ApiError catch (error) {
       if (!mounted) return;

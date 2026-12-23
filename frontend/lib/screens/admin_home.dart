@@ -78,7 +78,7 @@ class _AdminHomeState extends State<AdminHome> {
         builder: (_) => UserDetailScreen(
           session: widget.session,
           userId: created.id,
-          notice: T.userCreated,
+          notice: admin ? T.userCreated : T.userInvited,
         ),
       ),
     );

@@ -225,7 +225,8 @@ class _ProductScreenState extends State<ProductScreen> {
       final product = await _api.productAction(widget.id, action); // success is what the server answers
       if (!mounted) return;
       if (action == 'duplicate') {
-        await Navigator.of(context).pushReplacement<void, void>(
+        await replacePage<void>(
+          context,
           MaterialPageRoute(builder: (_) => ProductScreen(session: widget.session, id: product.id, notice: done)),
         );
         return;
@@ -561,7 +562,7 @@ class _ProductEditorState extends State<ProductEditor> {
 
   Future<void> _saveAndLeave() async {
     if (_busy) return;
-    if (await _save(_step) && mounted) Navigator.of(context).pop();
+    if (await _save(_step) && mounted) closePage(context);
   }
 
   Future<void> _publish() async {
@@ -584,7 +585,8 @@ class _ProductEditorState extends State<ProductEditor> {
     try {
       await _api.productAction(_product!.id, 'publish');
       if (!mounted) return;
-      await Navigator.of(context).pushReplacement<void, void>(
+      await replacePage<void>(
+        context,
         MaterialPageRoute(
           builder: (_) => ProductScreen(session: widget.session, id: _product!.id, notice: T.prodDonePublished),
         ),

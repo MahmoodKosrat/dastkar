@@ -110,11 +110,8 @@ enum T {
   password('Password', 'وشەی نهێنی', 'كلمة المرور'),
   showPassword('Show password', 'پیشاندانی وشەی نهێنی', 'إظهار كلمة المرور'),
   hidePassword('Hide password', 'شاردنەوەی وشەی نهێنی', 'إخفاء كلمة المرور'),
-  forgot(
-    'Forgot your password? Reset is not available yet. Contact Dastkar support.',
-    'وشەی نهێنیت بیرچووە؟ گەڕاندنەوە هێشتا بەردەست نییە. پەیوەندی بە پشتگیرییەوە بکە.',
-    'نسيت كلمة المرور؟ الاستعادة غير متاحة بعد. تواصل مع الدعم.',
-  ),
+  // The invitation and recovery emails tell people to choose these exact words (`accounts/mail_text.py`).
+  forgotPassword('Forgot password', 'وشەی نهێنیم بیرچووە', 'نسيت كلمة المرور'),
   noAccount(
     'New here? Create account',
     'هەژمارت نییە؟ دروستی بکە',
@@ -2066,6 +2063,153 @@ enum T {
     'Too many tries. Please wait {n} minutes.',
     'هەوڵی زۆر درا. تکایە {n} خولەک چاوەڕێ بکە.',
     'محاولات كثيرة. مدة الانتظار بالدقائق: {n}.',
+  ),
+  throttledHours(
+    'Too many tries. Please wait {n} hours.',
+    'هەوڵی زۆر درا. تکایە {n} کاتژمێر چاوەڕێ بکە.',
+    'محاولات كثيرة. مدة الانتظار بالساعات: {n}.',
+  ),
+
+  // Email, forgotten passwords and activation (Phase A.4b)
+  emailUnavailable(
+    'Email is not available on this server yet.',
+    'ئیمەیڵ هێشتا لەم سێرڤەرەدا بەردەست نییە.',
+    'البريد الإلكتروني غير متاح على هذا الخادم بعد.',
+  ),
+  resetExplain(
+    'Enter your email address to ask for a code. This is also how you choose the first password of an account made for you.',
+    'ئیمەیڵەکەت بنووسە بۆ داواکردنی کۆدێک. هەر بەم ڕێگەیە یەکەم وشەی نهێنی هەژمارێک هەڵدەبژێریت کە بۆت دروستکراوە.',
+    'أدخل بريدك الإلكتروني لطلب رمز. وبهذه الطريقة أيضاً تختار أول كلمة مرور لحساب أُنشئ لك.',
+  ),
+  resetSendCode('Ask for a code', 'داوای کۆدێک بکە', 'اطلب رمزاً'),
+  resetMaybeSent(
+    'If {n} can receive a code, one may arrive by email. Codes go only to a verified address, or to an account made for you that has no password yet. Use the one from the newest email. If none arrives, ask again later.',
+    'ئەگەر {n} بتوانێت کۆد وەربگرێت، لەوانەیە کۆدێک بە ئیمەیڵ بگات. کۆد تەنها دەنێردرێت بۆ ئیمەیڵی پشتڕاستکراوە، یان بۆ هەژمارێک کە بۆت دروستکراوە و هێشتا وشەی نهێنی نییە. کۆدی دوایین ئیمەیڵ بەکاربهێنە. ئەگەر هیچ نەگەیشت، دواتر دووبارە داوا بکە.',
+    'إن كان بإمكان {n} استلام رمز فقد يصله بالبريد. تُرسل الرموز إلى بريد موثّق فقط، أو إلى حساب أُنشئ لك وليست له كلمة مرور بعد. استخدم الرمز من أحدث رسالة. وإن لم يصل شيء، فاطلب مرة أخرى لاحقاً.',
+  ),
+  codeLabel('Code', 'کۆد', 'الرمز'),
+  codeHelp(
+    '8 digits from the email. It works for 15 minutes and allows 5 tries.',
+    '8 ژمارەی ناو ئیمەیڵەکە. بۆ ماوەی 15 خولەک کاردەکات و 5 هەوڵت هەیە.',
+    'الأرقام الـ 8 من الرسالة. يعمل لمدة 15 دقيقة ويسمح بـ 5 محاولات.',
+  ),
+  codeFormat('Enter the 8 digits.', 'هەر 8 ژمارەکە بنووسە.', 'أدخل الأرقام الـ 8.'),
+  errCode(
+    'That code did not work. Check the newest email, or ask for a new code.',
+    'ئەم کۆدە کاری نەکرد. دوایین ئیمەیڵ بپشکنە، یان داوای کۆدێکی نوێ بکە.',
+    'لم ينجح هذا الرمز. راجع أحدث رسالة أو اطلب رمزاً جديداً.',
+  ),
+  resetSubmit('Set new password', 'وشەی نهێنی نوێ دابنێ', 'تعيين كلمة المرور الجديدة'),
+  resetNewCode('Ask for a new code', 'داوای کۆدێکی نوێ بکە', 'اطلب رمزاً جديداً'),
+  resetHaveCode('I already have a code', 'کۆدم پێیە', 'لديّ رمز بالفعل'),
+  resetDone(
+    'Your password is set. Sign in with it.',
+    'وشەی نهێنییەکەت دانرا. پێی بچۆ ژوورەوە.',
+    'تم تعيين كلمة المرور. سجّل الدخول بها.',
+  ),
+  resetAskAgain(
+    'No answer came back. Ask again; if a code arrives, use the one from the newest email.',
+    'هیچ وەڵامێک نەگەڕایەوە. دووبارە داوا بکە؛ ئەگەر کۆدێک گەیشت، کۆدی دوایین ئیمەیڵ بەکاربهێنە.',
+    'لم يصل أي رد. اطلب مرة أخرى، وإن وصل رمز فاستخدم الذي في أحدث رسالة.',
+  ),
+  resetUnconfirmed(
+    'No answer came back, so your password may already be changed. Try signing in with the new one; if it is refused, ask for a new code.',
+    'هیچ وەڵامێک نەگەڕایەوە، بۆیە لەوانەیە وشەی نهێنییەکەت گۆڕابێت. بە وشەی نهێنی نوێ تاقی بکەرەوە بچۆ ژوورەوە؛ ئەگەر ڕەتکرایەوە، داوای کۆدێکی نوێ بکە.',
+    'لم يصل أي رد، فربما تغيّرت كلمة المرور بالفعل. جرّب الدخول بالجديدة، وإن رُفضت فاطلب رمزاً جديداً.',
+  ),
+  emailVerified('Email verified', 'ئیمەیڵ پشتڕاستکراوەتەوە', 'البريد الإلكتروني موثّق'),
+  emailUnverified(
+    'Your email is not verified, so a forgotten password cannot be reset.',
+    'ئیمەیڵەکەت پشتڕاست نەکراوەتەوە، بۆیە ئەگەر وشەی نهێنیت بیرچووبێت ناتوانیت دایبنێیتەوە.',
+    'بريدك غير موثّق، لذلك لا يمكن إعادة تعيين كلمة المرور إن نسيتها.',
+  ),
+  verifyEmail('Verify email', 'پشتڕاستکردنەوەی ئیمەیڵ', 'توثيق البريد الإلكتروني'),
+  verifyExplain(
+    'Ask for a code, then enter it with your current password. Asking again ends the earlier code.',
+    'داوای کۆدێک بکە، پاشان لەگەڵ وشەی نهێنی ئێستات بینووسە. داواکردنەوە کۆدی پێشوو هەڵدەوەشێنێتەوە.',
+    'اطلب رمزاً ثم أدخله مع كلمة المرور الحالية. وطلب رمز من جديد يُلغي السابق.',
+  ),
+  verifyMaybeSent(
+    'Your request was received. A code may arrive at {n}; if none does, ask again later.',
+    'داواکەت وەرگیرا. لەوانەیە کۆدێک بگات بە {n}؛ ئەگەر نەگەیشت، دواتر دووبارە داوا بکە.',
+    'تم استلام طلبك. قد يصل رمز إلى {n}، وإن لم يصل فاطلب مرة أخرى لاحقاً.',
+  ),
+  verifyDone('Your email is verified.', 'ئیمەیڵەکەت پشتڕاستکرایەوە.', 'تم توثيق بريدك الإلكتروني.'),
+  errAlreadyVerified(
+    'This address is already verified.',
+    'ئەم ئیمەیڵە پێشتر پشتڕاستکراوەتەوە.',
+    'هذا العنوان موثّق بالفعل.',
+  ),
+  errOwnerCheck(
+    'The owner must check who holds this account before its email can be verified. Contact Dastkar support.',
+    'پێش پشتڕاستکردنەوەی ئیمەیڵ، دەبێت خاوەنی دەستکار دڵنیا بێتەوە کێ خاوەنی ئەم هەژمارەیە. پەیوەندی بە پشتگیری دەستکارەوە بکە.',
+    'على مالك دستكار التحقق من صاحب هذا الحساب قبل توثيق بريده. تواصل مع دعم دستكار.',
+  ),
+  errRecoveryPending(
+    'The holder has not activated this account yet, so its email cannot be changed.',
+    'خاوەنی هەژمارەکە هێشتا چالاکی نەکردووە، بۆیە ئیمەیڵەکەی ناگۆڕدرێت.',
+    'لم يفعّل صاحب الحساب حسابه بعد، لذلك لا يمكن تغيير بريده.',
+  ),
+  errActivation(
+    'The holder has to activate this account first.',
+    'پێویستە خاوەنی هەژمارەکە سەرەتا چالاکی بکات.',
+    'على صاحب الحساب تفعيله أولاً.',
+  ),
+  recoveryBanner(
+    'A recovery of your account was requested. If you did not ask for it, object now. If you already have, it stays on hold until the owner reviews it.',
+    'داوای گەڕاندنەوەی هەژمارەکەت کراوە. ئەگەر تۆ داوات نەکردووە، ئێستا ناڕەزایی دەربڕە. ئەگەر پێشتر ناڕەزاییت دەربڕیوە، ڕاگیراوە تا خاوەنی دەستکار پێیدا دەچێتەوە.',
+    'طُلب استرداد حسابك. إن لم تكن أنت من طلبه فاعترض الآن. وإن كنت قد اعترضت فسيبقى معلّقاً حتى يراجعه مالك دستكار.',
+  ),
+  recoveryObject('Object to this recovery', 'ناڕەزایی لەم گەڕاندنەوەیە دەربڕە', 'اعترض على هذا الاسترداد'),
+  recoveryExplain(
+    'Do this if you did not ask for the recovery, or no longer want it. Enter your current password to confirm.',
+    'ئەمە بکە ئەگەر داوای گەڕاندنەوەکەت نەکردووە، یان چیتر ناتەوێت. بۆ دڵنیاکردنەوە وشەی نهێنی ئێستات بنووسە.',
+    'افعل هذا إن لم تطلب الاسترداد، أو لم تعد تريده. أدخل كلمة المرور الحالية للتأكيد.',
+  ),
+  recoveryObjected(
+    'Your objection is recorded. The recovery is on hold until the owner reviews it.',
+    'ناڕەزاییەکەت تۆمارکرا. گەڕاندنەوەکە ڕاگیراوە تا خاوەنی دەستکار پێیدا دەچێتەوە.',
+    'سُجّل اعتراضك. الاسترداد معلّق حتى يراجعه مالك دستكار.',
+  ),
+  recoveryNone(
+    'There is no open recovery any more.',
+    'هیچ گەڕاندنەوەیەکی کراوە نەماوە.',
+    'لم يعد هناك استرداد مفتوح.',
+  ),
+  inviteExplain(
+    'You set no password. The person chooses one with “Forgot password” on the sign-in screen, using this email address.',
+    'تۆ وشەی نهێنی دانانێیت. کەسەکە خۆی لە شاشەی چوونەژوورەوە «وشەی نهێنیم بیرچووە» هەڵدەبژێرێت و بەم ئیمەیڵە وشەی نهێنی دادەنێت.',
+    'لا تعيّن كلمة مرور. يختارها صاحب الحساب من «نسيت كلمة المرور» في شاشة الدخول باستخدام هذا البريد.',
+  ),
+  userInvited(
+    'The account was created. They choose a password with “Forgot password”.',
+    'هەژمارەکە دروستکرا. خاوەنەکەی بە «وشەی نهێنیم بیرچووە» وشەی نهێنی هەڵدەبژێرێت.',
+    'تم إنشاء الحساب. يختار صاحبه كلمة مروره من «نسيت كلمة المرور».',
+  ),
+
+  // Audit history of account recovery and verification (Phase A.4b)
+  auditRecovery('Account recovery', 'گەڕاندنەوەی هەژمار', 'استرداد الحساب'),
+  auditRecoveryStarted('Account recovery started', 'گەڕاندنەوەی هەژمار دەستی پێکرد', 'بدأ استرداد الحساب'),
+  auditRecoveryDisputed(
+    'Account recovery objected to',
+    'ناڕەزایی لە گەڕاندنەوەی هەژمار دەربڕدرا',
+    'اعتُرض على استرداد الحساب',
+  ),
+  auditRecoveryCancelled('Account recovery cancelled', 'گەڕاندنەوەی هەژمار هەڵوەشێنرایەوە', 'أُلغي استرداد الحساب'),
+  auditRecoveryFinished('Account recovery finished', 'گەڕاندنەوەی هەژمار تەواو بوو', 'اكتمل استرداد الحساب'),
+  auditChecks('Identity checks', 'پشکنینەکانی ناسنامە', 'التحقق من الهوية'),
+  auditPhotoId('Photo ID', 'ناسنامەی وێنەدار', 'هوية بصورة'),
+  auditPhoneCall('Phone call', 'پەیوەندی تەلەفۆنی', 'مكالمة هاتفية'),
+  auditOrderFacts('Order details', 'وردەکاری داواکارییەکان', 'تفاصيل الطلبات'),
+  auditNoWarning(
+    'No verified address, so no warning was emailed',
+    'ئیمەیڵی پشتڕاستکراوە نەبوو، بۆیە هیچ ئاگادارییەک بە ئیمەیڵ نەنێردرا',
+    'لا يوجد بريد موثّق، فلم يُرسل أي تنبيه بالبريد',
+  ),
+  auditCheckedAgain(
+    'The objection or account change was checked again before finishing',
+    'پێش تەواوکردن، ناڕەزاییەکە یان گۆڕانکارییەکەی هەژمارەکە دووبارە پشکنرا',
+    'أُعيد التحقق من الاعتراض أو تغيّر الحساب قبل الإكمال',
   );
 
   const T(this.en, this.ckb, this.ar);

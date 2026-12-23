@@ -1,7 +1,7 @@
 /// The real screens against a real server: only the token storage is faked.
 ///
 /// Skipped unless a Super Admin of a *disposable* database is supplied, with the
-/// same `--dart-define` values as `live_api_test.dart`. It creates accounts.
+/// same `--dart-define` values as `live_api_test.dart`. It creates accounts, and the server must have email on.
 library;
 
 import 'dart:io';
@@ -151,16 +151,15 @@ void main() {
       // Create, edit, assign a role, suspend, activate and delete.
       await tap(tester, menu('Users'));
       await tap(tester, find.text('Create user'));
-      await until(tester, find.text('Initial password'));
+      await until(tester, find.textContaining('You set no password'));
       await fill(tester, [
         'UI Made',
         made,
         '07$digits'
             '2',
-        _password,
       ]);
       await tap(tester, button<FilledButton>('Create user'));
-      await until(tester, find.text('The account was created.'));
+      await until(tester, find.textContaining('They choose a password'));
 
       await tap(tester, find.text('Edit'));
       await until(tester, find.text('Edit user'));

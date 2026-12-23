@@ -193,6 +193,8 @@ Email is off unless the server sets `DJANGO_EMAIL_DELIVERY=smtp`; then every end
 - **Activation** is the same two steps, for an account an Admin created (it has no password until then) or one the owner recovered; succeeding also verifies the address.
 - **Recovery dispute:** `POST /auth/recovery/dispute/` with `current_password` puts an open [account recovery](user-management.md#account-recovery) on hold. Staff get `403` before the password is looked at.
 
+**In the app** (Stage A.4b): "Forgot password" on the sign-in screen does both the reset and the activation; verification is in Profile only; while `recovery_open` is true a warning on every signed-in page, which cannot be dismissed, offers the objection, also after one was made: the profile does not say which recovery is open. An unfinished reset keeps the address, the `request` id and the time in the phone's secure storage for 15 minutes, never a code or a password, and no request without an answer is sent again by itself.
+
 ## Errors
 
 All errors from these endpoints share this shape (`/health/` keeps its own `{"status": "error"}` response). `fields` appears only for `validation_error`; errors not tied to one field are under `non_field_errors`.
@@ -281,7 +283,7 @@ Before production: serve over HTTPS only and use a strong, private `DJANGO_SECRE
 
 ## Not included yet
 
-Phone verification, a list of signed-in devices, deleting your own account, and the app screens for email verification and password reset (Stage A.4b). After `manage.py changepassword`, old access tokens are rejected, including any obtained by refreshing an old refresh token. The Super Admin recovery command also revokes refresh tokens ([details](user-management.md#password-recovery)).
+Phone verification, a list of signed-in devices and deleting your own account. After `manage.py changepassword`, old access tokens are rejected, including any obtained by refreshing an old refresh token. The Super Admin recovery command also revokes refresh tokens ([details](user-management.md#password-recovery)).
 
 ## Tests
 

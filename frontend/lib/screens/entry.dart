@@ -210,6 +210,7 @@ class _LoginScreenState extends State<LoginScreen> with _Throttle {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  bool _passwordSet = false; // back from setting a new one
   ApiError? _error;
 
   @override
@@ -236,6 +237,19 @@ class _LoginScreenState extends State<LoginScreen> with _Throttle {
         startWait(error);
       });
     }
+  }
+
+  Future<void> _forgot() async {
+    final email = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => ForgotPasswordScreen(session: widget.session, email: _email.text.trim())),
+    );
+    if (email == null || !mounted) return;
+    setState(() {
+      _email.text = email;
+      _password.clear();
+      _passwordSet = true;
+      _error = null;
+    });
   }
 
   @override
@@ -265,6 +279,7 @@ class _LoginScreenState extends State<LoginScreen> with _Throttle {
                 child: PageBody(
                   maxWidth: 440,
                   children: [
+                    if (_passwordSet) Notice.success(context.tr(T.resetDone)),
                     if (_error != null) Notice.error(throttleText(_error!)),
                     AppField(
                       label: context.tr(T.email),
@@ -291,7 +306,7 @@ class _LoginScreenState extends State<LoginScreen> with _Throttle {
                       busy: _busy,
                       onPressed: isWaiting ? null : _submit,
                     ),
-                    Notice(context.tr(T.forgot)),
+                    TextButton(onPressed: _busy ? null : _forgot, child: Text(context.tr(T.forgotPassword))),
                     TextButton(
                       onPressed: () => _switchTo(
                         context,
@@ -315,6 +330,168 @@ class _LoginScreenState extends State<LoginScreen> with _Throttle {
       ),
     );
   }
+}
+
+/// A forgotten password, and the first password of an account made by an Admin or recovered by the owner: ask for a
+/// code, then use it. The server answers the same for every address, so this never says that a code was sent.
+class ForgotPasswordScreen extends StatefulWidget {
+  const ForgotPasswordScreen({super.key, required this.session, this.email = ''});
+
+  final Session session;
+  final String email;
+
+  @override
+  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+}
+
+class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> with _Throttle {
+  final _form = GlobalKey<FormState>();
+  late final _email = TextEditingController(text: widget.email);
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  final _again = TextEditingController();
+  PendingReset? _pending;
+  bool _asking = true; // the first step, also when asking again while a code is still usable
+  bool _loading = true;
+  bool _busy = false;
+  bool _unconfirmed = false; // a reset got no answer: the new password may already work
+  ApiError? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.pendingReset().then((pending) {
+      if (!mounted) return;
+      setState(() {
+        _pending = pending;
+        if (pending != null) _email.text = pending.email;
+        _asking = pending == null;
+        _loading = false;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_email, _code, _password, _again]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Changing step leaves the other step's complaint and wait behind: the server holds its own limits.
+  void _step(bool asking) => setState(() {
+    _asking = asking;
+    _error = null;
+    _timer?.cancel();
+    waitSeconds = 0;
+  });
+
+  Future<void> _run(Future<void> Function() send, void Function(ApiError) failed) async {
+    if (_busy || isWaiting || !_form.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await send();
+    } on ApiError catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error;
+        failed(error);
+        startWait(error);
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _ask() => _run(() async {
+    final pending = await widget.session.askReset(_email.text.trim().toLowerCase());
+    if (!mounted) return;
+    setState(() {
+      _pending = pending;
+      _asking = false;
+      _unconfirmed = false;
+      _code.clear();
+    });
+  }, (_) {});
+
+  Future<void> _reset() => _run(() async {
+    final pending = _pending!;
+    await widget.session.finishReset(pending.request, CodeField.digits(_code.text), _password.text);
+    if (mounted) Navigator.of(context).pop(pending.email);
+  }, (error) {
+    if (!error.refused) _unconfirmed = true; // never sent again by itself
+  });
+
+  String _message(ApiError error) {
+    if (error.refused) return throttleText(error);
+    return context.tr(T.resetAskAgain);
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy,
+    child: Scaffold(
+      appBar: AppBar(title: Text(context.tr(T.forgotPassword)), bottom: const KilimBand()),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Form(
+              key: _form,
+              child: AutofillGroup(child: PageBody(maxWidth: 440, children: _asking ? _askFields() : _codeFields())),
+            ),
+    ),
+  );
+
+  List<Widget> _askFields() => [
+    Text(context.tr(T.resetExplain)),
+    if (_error case final error?) Notice.error(_message(error)),
+    AppField(
+      key: const ValueKey('reset-email'),
+      label: context.tr(T.email),
+      controller: _email,
+      icon: Icons.mail_outline,
+      latin: true,
+      keyboard: TextInputType.emailAddress,
+      autofill: const [AutofillHints.email],
+      validator: (v) => validateEmail(context, v),
+      errorText: fieldError(context, _error, 'email'),
+      onSubmitted: _ask,
+    ),
+    BusyButton(label: context.tr(T.resetSendCode), busy: _busy, onPressed: isWaiting ? null : _ask),
+    if (_pending != null) TextButton(onPressed: _busy ? null : () => _step(false), child: Text(context.tr(T.resetHaveCode))),
+  ];
+
+  List<Widget> _codeFields() => [
+    Notice(context.tr(T.resetMaybeSent, _pending!.email)),
+    if (_unconfirmed) Notice.error(context.tr(T.resetUnconfirmed)),
+    if (_error case final error? when error.refused) Notice.error(throttleText(error)),
+    CodeField(key: const ValueKey('reset-code'), controller: _code, errorText: fieldError(context, _error, 'code')),
+    AppField(
+      label: context.tr(T.accNewPassword),
+      controller: _password,
+      icon: Icons.lock_reset,
+      latin: true,
+      secret: true,
+      autofill: const [AutofillHints.newPassword],
+      helper: context.tr(T.passwordHelp),
+      validator: (v) => validateNewPassword(context, v),
+      errorText: fieldError(context, _error, 'new_password'),
+    ),
+    AppField(
+      label: context.tr(T.accRepeatPassword),
+      controller: _again,
+      icon: Icons.lock_reset,
+      latin: true,
+      secret: true,
+      autofill: const [AutofillHints.newPassword],
+      validator: (v) => validateRequired(context, v) ?? (v == _password.text ? null : context.tr(T.accMismatch)),
+    ),
+    BusyButton(label: context.tr(T.resetSubmit), busy: _busy, onPressed: isWaiting ? null : _reset),
+    TextButton(onPressed: _busy ? null : () => _step(true), child: Text(context.tr(T.resetNewCode))),
+  ];
 }
 
 class RegisterScreen extends StatefulWidget {

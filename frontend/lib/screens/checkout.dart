@@ -122,16 +122,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// Runs one step towards an order and shows whatever came of it.
   Future<void> _run(Future<OrderSummary?> Function() step, {bool checking = false, bool giveUp = false}) async {
-    final navigator = Navigator.of(context);
     setState(() {
       _message = null;
       _notFound = false;
     });
     try {
       final order = await step();
-      if (!_mine) return;
+      if (!mounted || !_mine) return;
       if (order != null) {
-        await navigator.pushReplacement<void, void>(
+        await replacePage<void>(
+          context,
           MaterialPageRoute(builder: (_) => OrderScreen(session: session, id: order.id!, placed: order)),
         );
       } else if (checking) {

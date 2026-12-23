@@ -2098,3 +2098,43 @@ One earlier test was changed on purpose: the live-code test now expects every co
 **Limits:** two client networks, or someone on the owner's public address, can use up an address's day, so no new code is sent until it passes; about 8 accounts can use up the day's reset emails, and 7 the verification and activation ones; notices can wait days while their budget stays used up; an ordinary notice is still given up after three failed sends; failed sends count against an account's daily codes; a warning the mail server always refuses, or a notices budget of 0, means that recovery never finishes.
 
 **Approved** by the owner on 23 December 2026, subject to the last mail rehearsal, which passed.
+
+## Phase A, Stage A.4b: email screens in the app (23 December 2026)
+
+Flutter only: no backend, deployment or package change. A disposable database in a scratch PostgreSQL container, scratch media, Mailpit, the mail worker and an Android emulator. No real email provider.
+
+**Built:** "Forgot password" on the sign-in screen (also the first password of an invited or recovered account), "Verify email" in Profile, the recovery banner and objection, and ordinary accounts created by Admins without a password.
+
+| What | Result |
+|---|---|
+| New tests of new behaviour | seen failing first; checks of what already held (small screens and right to left, error wording, an Admin account's password) passed when first run |
+| Whole Flutter suite, before the corrections below | **706 passed**, 8 live tests skipped (before: 669 and 6); `flutter analyze`: no issues |
+| `test/live_email_test.dart`, before the corrections below | **2 passed**: verification, reset, invitation activation and the objection, codes read from Mailpit |
+| `test/live_api_test.dart`, `live_ui_test.dart`, updated for accounts without a password | passed; run before later edits to the sign-in step, the text field (digits) and the objection, which the suite, the live email test and the emulator runs cover |
+| `integration_test/email_emulator_test.dart`, before the corrections below | passed in English, Kurdish Sorani and Arabic, two app launches each, no layout or runtime exception; all 36 screenshots looked over |
+
+The emulator runs showed that the saved reset survives a real app restart, the Admin's form has no password, and the banner goes once the owner cancels the recovery.
+
+**Found and fixed while verifying:**
+
+- An automatic security review: after an objection the app remembered it, so a later recovery in the same session would have shown as already on hold, without the button. The app now remembers nothing and offers the objection whenever a recovery is open. Test first.
+- Two messages said a code was on its way, which a used-up daily budget makes untrue; they now say it should arrive (reworded again below).
+- The code field kept Arabic digits on screen (it sent them correctly); it now shows Western digits, as the phone field does.
+
+**Not tested:** a real mail provider, iPhone, a physical phone, a screen reader; unanswered requests only in widget tests; no native-speaker review of the Kurdish and Arabic texts. The backend suite was not run (no backend file changed).
+
+**Limits:** until a mail provider is configured, "Forgot password", "Verify email" and an Admin's creation of an ordinary account answer that email is not available; for 15 minutes "Forgot password" opens on the address of the unfinished reset, whatever is typed on the sign-in screen ("Ask for a new code" changes it); an Admin cannot see who has not activated; no support contact is configured (due before the pilot release).
+
+### Corrections after the conditional approval (23 December 2026)
+
+| Correction | Checked by |
+|---|---|
+| The recovery warning is part of every signed-in page, so dialogs, sheets and menus cover it | widget tests: three pages over the frame, a dialog, the objection screen (no second button), typed text kept when the warning comes and goes, status bar and open keyboard |
+| Audit labels in three languages for verification and recovery entries (started, objected, cancelled, finished, the identity checks, the missing warning) | widget tests with the entries as the server writes them |
+| No email message promises delivery | a test of the request messages in all three languages |
+| Found in review of this change: with the warning on every page, a page could be opened over a form still saving, and the late answer closed that page and left the form stuck. Pages that close or replace themselves after waiting now remove their own page (`closePage`, `replacePage`), in Customer, Artisan and Driver screens | widget tests: a late save in "Edit your details", and the two helpers with a page on top; the screens' ordinary closing by the existing suite |
+| A conversation under the warning on a small phone with the keyboard up | widget test: no overflow, nothing counted as read |
+
+New tests seen failing first, except the dialog check and the conversation check, which passed when first run. Whole suite on the finished code (run again after the closing fix): **720 passed**, 8 live tests skipped; `flutter analyze`: no issues. The backend was not changed. The emulator journeys and live tests were not repeated, so the warning's new place and the new wording have not been seen on a device.
+
+**Approved** by the owner on 23 December 2026. Final Android verification of navigation and the recovery warning is due in A.6, on the final Phase A code.

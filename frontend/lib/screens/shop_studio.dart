@@ -39,7 +39,7 @@ mixin _Saving<W extends StatefulWidget> on State<W> {
     }
   }
 
-  void done() => Navigator.of(context).pop(true);
+  void done() => closePage(context, true);
 
   /// Messages that belong to no single field; field errors show under their field.
   Widget errorNotice() {

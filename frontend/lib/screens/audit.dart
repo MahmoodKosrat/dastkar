@@ -35,6 +35,32 @@ T _actionLabel(String action) => switch (action) {
   _ => T.actionUpdated,
 };
 
+/// Verification and account recovery (Phase A.4a) are written as `account_updated`, told apart by what changed. A
+/// password set with an emailed code keeps the general title: its lines say what happened.
+T? _accountEvent(Map<String, dynamic> changes) {
+  if (changes['recovery'] case [_, final Object? state]) {
+    return switch (state) {
+      'started' => T.auditRecoveryStarted,
+      'disputed' => T.auditRecoveryDisputed,
+      'cancelled' => T.auditRecoveryCancelled,
+      'finished' => T.auditRecoveryFinished,
+      _ => T.auditRecovery,
+    };
+  }
+  return changes.containsKey('email_verified') && !changes.containsKey('credentials_reset') ? T.emailVerified : null;
+}
+
+/// The identity checks of a recovery: the kinds the server accepts, never what was seen.
+String _checks(BuildContext context, List<dynamic> kinds) => [
+  for (final kind in kinds)
+    switch (kind) {
+      'photo-id' => context.tr(T.auditPhotoId),
+      'phone-call' => context.tr(T.auditPhoneCall),
+      'order-facts' => context.tr(T.auditOrderFacts),
+      _ => ltr('$kind'),
+    },
+].join(context.appLanguage == AppLanguage.en ? ', ' : '، ');
+
 /// Artisan review actions: `application_approved`, `specialty_request_rejected`, ...
 (T, T)? _artisanAction(String action) {
   final match = RegExp(r'^(application|specialty_request)_(\w+)$').firstMatch(action);
@@ -84,6 +110,7 @@ const _fields = {
   'icon': T.icon,
   'image': T.image,
   'credentials_reset': T.password,
+  'email_verified': T.emailVerified,
   'order_status': T.auditOrderStatus,
   'payment_status': T.auditPayment,
   'stock_state': T.auditStock,
@@ -161,7 +188,7 @@ class AuditTile extends StatelessWidget {
         children: [
           Text(
             catalog == null
-                ? context.tr(_actionLabel(entry.action))
+                ? context.tr(_accountEvent(entry.changes) ?? _actionLabel(entry.action))
                 : '${context.tr(catalog.$1)} · ${context.tr(catalog.$2)}',
             style: styles.titleMedium,
           ),
@@ -183,6 +210,13 @@ class AuditTile extends StatelessWidget {
             Text('${context.tr(T.auditDriverNo)}: ${ltr('$driver')}', style: styles.bodySmall),
           if (entry.changes['cash_iqd'] case final int cash)
             Text('${context.tr(T.dlvCashConfirmed)}: ${iqd(context, cash)}', style: styles.bodySmall),
+          // Only a recovery's `evidence`: moderation entries use the same key for something else.
+          if (entry.changes['recovery'] != null) ...[
+            if (entry.changes['evidence'] case final List<dynamic> kinds)
+              Text('${context.tr(T.auditChecks)}: ${_checks(context, kinds)}', style: styles.bodySmall),
+            if (entry.changes['no_verified_address'] == true) Text(context.tr(T.auditNoWarning), style: styles.bodySmall),
+            if (entry.changes['dispute_reviewed'] == true) Text(context.tr(T.auditCheckedAgain), style: styles.bodySmall),
+          ],
           if (entry.changes['reason'] is String && (entry.changes['reason'] as String).isNotEmpty)
             Text('${context.tr(T.auditReason)}: ${entry.changes['reason']}', style: styles.bodySmall),
           Text(ltr(formatDateTime(entry.createdAt)), style: styles.bodySmall),

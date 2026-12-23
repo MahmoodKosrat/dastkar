@@ -57,7 +57,8 @@ class ApiError implements Exception {
   final Map<String, dynamic>? report;
 
   /// The server answered with a refusal, so nothing happened. A lost answer or a server failure leaves that open.
-  bool get refused => status != null && status! >= 400 && status! < 500;
+  /// A server without email refuses before doing anything, with a 503.
+  bool get refused => code == 'email_unavailable' || (status != null && status! >= 400 && status! < 500);
 
   @override
   String toString() => 'ApiError($status, $code, $fieldCodes)';
@@ -190,6 +191,29 @@ class ApiClient {
 
   /// A password change got no clear answer: if the session now ends, the password may already be the new one.
   bool get passwordUncertain => _passwordUncertain;
+
+  // --- Email: verification, forgotten passwords, activation -----------------
+
+  Future<void> sendEmailCode() => _send('POST', 'auth/email/send-code/');
+
+  Future<Account> verifyEmail(String code, String currentPassword) async =>
+      _account(await _send('POST', 'auth/email/verify/', body: {'code': code, 'current_password': currentPassword}));
+
+  /// The same answer for every address, with the number that goes with the emailed code to [resetPassword].
+  Future<String> forgotPassword(String email) async =>
+      (await _send('POST', 'auth/password/forgot/', body: {'email': email}, auth: false))['request'] as String;
+
+  /// Also how an account made by an Admin gets its first password.
+  Future<void> resetPassword(String request, String code, String newPassword) => _send(
+    'POST',
+    'auth/password/reset/',
+    body: {'request': request, 'code': code, 'new_password': newPassword},
+    auth: false,
+  );
+
+  /// The holder objects to a recovery of their account. False: none was open.
+  Future<bool> disputeRecovery(String currentPassword) async =>
+      (await _send('POST', 'auth/recovery/dispute/', body: {'current_password': currentPassword}))['disputed'] == true;
 
   // --- Administration -------------------------------------------------------
 

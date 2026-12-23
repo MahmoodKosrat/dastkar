@@ -77,6 +77,17 @@ class _ProfileViewState extends State<ProfileView> {
     );
   }
 
+  /// Whether the address is verified. Not for staff, whom the server does not verify.
+  List<Widget> _verification(BuildContext context) => switch (widget.session.user!.emailStatus) {
+    'verified' => [Notice.success(context.tr(T.emailVerified))],
+    'unchecked' => [Notice(context.tr(T.errOwnerCheck))],
+    'unverified' => [
+      Notice(context.tr(T.emailUnverified)),
+      _open(context, Icons.mark_email_unread_outlined, T.verifyEmail, VerifyEmailScreen(session: widget.session)),
+    ],
+    _ => const [],
+  };
+
   Widget _open(BuildContext context, IconData icon, T label, Widget screen) => OutlinedButton.icon(
     onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => screen)),
     icon: Icon(icon),
@@ -140,8 +151,10 @@ class _ProfileViewState extends State<ProfileView> {
                   style: styles.bodySmall,
                 ),
               // Left out where the server would refuse.
-              if (!user.isAdmin)
+              if (!user.isAdmin) ...[
+                ..._verification(context),
                 _open(context, Icons.edit_outlined, T.accEdit, EditDetailsScreen(session: widget.session)),
+              ],
               if (!user.isSuperAdmin) ...[
                 _open(context, Icons.lock_reset, T.accPassword, ChangePasswordScreen(session: widget.session)),
                 _open(context, Icons.devices_outlined, T.accSignOutOthers, SignOutOthersScreen(session: widget.session)),

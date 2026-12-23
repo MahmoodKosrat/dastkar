@@ -10,6 +10,7 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `lib/api.dart`, `lib/models.dart` | Typed Django API client and models |
 | `lib/session.dart`, `lib/storage.dart` | Signed-in state and secure storage |
 | `lib/screens/account.dart` | Your own details, password change and signing out other devices (Phase A.3). `integration_test/account_emulator_test.dart` needs a disposable server and `DEMO_PASSWORD`, takes `LANGS` |
+| `lib/screens/entry.dart` (forgot password, activation), `account.dart` (verify email, objecting to a recovery), `shell.dart` (the recovery warning, added to every page through the page transition theme) | Email screens (Phase A.4b, [docs/api-auth.md](../docs/api-auth.md#email-verification-and-forgotten-passwords)). `integration_test/email_emulator_test.dart` needs a disposable server with email on, its mail worker, Mailpit and `DEMO_PASSWORD`; run it twice (`STAGE=a` with `--no-uninstall`, then `STAGE=b` with `RECOVERY_EMAIL`), takes `LANGS` |
 | `lib/l10n.dart` | All text in English, Kurdish Sorani and Arabic |
 | `lib/messages.dart` | API codes to translated messages, field checks |
 | `lib/theme.dart`, `lib/widgets.dart` | Identity and shared widgets |
@@ -60,7 +61,7 @@ Android only, and only in a build that has `android/app/google-services.json` fr
 flutter test
 ```
 
-`test/live_api_test.dart` (client), `test/live_ui_test.dart` (screens) `test/live_reviews_test.dart` and `test/live_reports_test.dart` (reviews, reports and moderation; they need only `LIVE_PASSWORD` of the Super Admin `root@example.test` and `API_URL`) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values. `test/live_push_test.dart` also needs the server to run with `DJANGO_PUSH_PROVIDER=fcm` and the shell to hold that server's environment (see its header). `test/live_account_test.dart` needs `LIVE_ACCOUNT=true` and `API_URL` (it registers its own accounts).
+`test/live_api_test.dart` (client), `test/live_ui_test.dart` (screens) `test/live_reviews_test.dart` and `test/live_reports_test.dart` (reviews, reports and moderation; they need only `LIVE_PASSWORD` of the Super Admin `root@example.test` and `API_URL`) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values. `test/live_push_test.dart` also needs the server to run with `DJANGO_PUSH_PROVIDER=fcm` and the shell to hold that server's environment (see its header). `test/live_account_test.dart` needs `LIVE_ACCOUNT=true` and `API_URL` (it registers its own accounts). `test/live_email_test.dart` also needs `MAILPIT` and a server with email on and its worker running; so do `live_api_test.dart` and `live_ui_test.dart`, since an Admin creates accounts only then.
 
 
 ```powershell

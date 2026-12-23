@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
@@ -16,6 +17,8 @@ import 'reviews.dart';
 import 'storage.dart';
 
 enum SessionStatus { loading, signedOut, signedIn, offline }
+
+typedef PendingReset = ({String email, String request});
 
 /// Who is using the app, and in which language.
 class Session extends ChangeNotifier {
@@ -61,6 +64,7 @@ class Session extends ChangeNotifier {
     language = AppLanguage.fromCode(
       saved ?? PlatformDispatcher.instance.locale.languageCode,
     );
+    await pendingReset(); // an expired one does not stay on the phone
     await api.restore();
     if (!api.hasSession) return _signedOut(null);
     try {
@@ -162,6 +166,54 @@ class Session extends ChangeNotifier {
 
   Future<void> signOutOthers(String current) => _edit(() => api.signOutOthers(current));
 
+  Future<void> verifyEmail(String code, String current) => _edit(() => api.verifyEmail(code, current));
+
+  /// False: nothing was open. It was closed meanwhile, so the profile is read again and the banner goes. Nothing is
+  /// remembered after an objection: the server does not say which recovery is open, and a later one must be objectable.
+  Future<bool> disputeRecovery(String current) async {
+    final found = await api.disputeRecovery(current);
+    if (!found) await refreshUser();
+    return found;
+  }
+
+  // --- A forgotten password ---------------------------------------------------
+
+  /// A reset asked for and not finished, kept for the 15 minutes its code lasts, because Android may close the app
+  /// while the person reads the email: the address and the server's request number, never a code or a password.
+  static const _resetKey = 'password_reset';
+  static const resetLifetime = Duration(minutes: 15);
+
+  Future<PendingReset?> pendingReset() async {
+    final saved = await _store.read(_resetKey);
+    if (saved == null) return null;
+    try {
+      final json = jsonDecode(saved) as Map<String, dynamic>;
+      final age = DateTime.now().difference(DateTime.parse(json['at'] as String));
+      if (!age.isNegative && age < resetLifetime) {
+        return (email: json['email'] as String, request: json['request'] as String);
+      }
+    } on FormatException {
+      // Not ours, or damaged: thrown away.
+    } on TypeError {
+      // The same.
+    }
+    await _store.delete(_resetKey);
+    return null;
+  }
+
+  /// Asks for a code. An earlier request is replaced only once the server has answered this one.
+  Future<PendingReset> askReset(String email) async {
+    final request = await api.forgotPassword(email);
+    final at = DateTime.now().toIso8601String();
+    await _store.write(_resetKey, jsonEncode({'email': email, 'request': request, 'at': at}));
+    return (email: email, request: request);
+  }
+
+  Future<void> finishReset(String request, String code, String newPassword) async {
+    await api.resetPassword(request, code, newPassword);
+    await _store.delete(_resetKey);
+  }
+
   Future<void> _edit(Future<Account> Function() change) async {
     final generation = api.generation;
     final account = await change();
@@ -176,6 +228,7 @@ class Session extends ChangeNotifier {
     user = account;
     language = AppLanguage.fromCode(account.language);
     await _store.write('language', language.code);
+    await _store.delete(_resetKey);
     this.notice = notice;
     status = SessionStatus.signedIn;
     favorites.clear(); // never carry the previous account's hearts over
@@ -202,6 +255,7 @@ class Session extends ChangeNotifier {
     ..clear()
     ..clearLiveImages();
 
+  // A pending reset is not dropped here: this also runs at every start without a session.
   void _signedOut(T? reason) {
     user = null;
     favorites.clear();

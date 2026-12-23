@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:dastkar/api.dart';
 import 'package:dastkar/session.dart';
+import 'package:dastkar/l10n.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -410,7 +411,6 @@ void main() {
         'New Person',
         'n@example.com',
         '07501112222',
-        'a long passphrase',
       ]);
       await tapText(tester, 'Driver: can be given driver features');
       await tapButton<FilledButton>(tester, 'Create user');
@@ -421,12 +421,11 @@ void main() {
           'full_name': 'New Person',
           'email': 'n@example.com',
           'phone_number': '07501112222',
-          'password': 'a long passphrase',
           'preferred_language': 'en',
           'is_driver': true,
         },
       ]);
-      expect(find.text('The account was created.'), findsOneWidget);
+      expect(find.text(T.userInvited.en), findsOneWidget);
     });
 
     testWidgets('deactivating asks first; activating does not', (tester) async {

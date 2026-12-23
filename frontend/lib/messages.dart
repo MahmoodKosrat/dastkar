@@ -71,11 +71,16 @@ String errorText(BuildContext context, ApiError error) {
     'invalid_credentials' => context.tr(T.badLogin),
     'throttled' => switch (error.retryAfter) {
       null => context.tr(T.throttledLater),
-      // The hourly limits: a count of seconds would mean nothing.
+      // The hourly and daily limits: a count of seconds, or of a day's minutes, would mean nothing.
+      final seconds when seconds >= 7200 => context.tr(T.throttledHours, (seconds / 3600).ceil()),
       final seconds when seconds >= 120 => context.tr(T.throttledMinutes, (seconds / 60).ceil()),
       final seconds => context.tr(T.throttled, seconds),
     },
     'permission_denied' => context.tr(T.noPermission),
+    'email_unavailable' => context.tr(T.emailUnavailable),
+    'recovery_required' => context.tr(T.errOwnerCheck),
+    'validation_error' when general.contains('already_verified') => context.tr(T.errAlreadyVerified),
+    'validation_error' when general.contains('activation_required') => context.tr(T.errActivation),
     'not_found' => context.tr(T.notFound),
     ApiError.network => context.tr(T.offline),
     'validation_error' when general.contains('account_deleted') => context.tr(
@@ -164,6 +169,8 @@ String? fieldError(BuildContext context, ApiError? error, String field) {
   if (code == 'has_reservations') return context.tr(T.errHasReservations);
   if (code == 'duplicate') return context.tr(T.nameTaken);
   if (code == 'required_to_activate') return context.tr(T.requiredToActivate);
+  if (code == 'invalid_code') return context.tr(T.errCode);
+  if (code == 'recovery_pending') return context.tr(T.errRecoveryPending);
   return switch (field) {
     'image' => context.tr(switch (code) {
       'image_too_large' => T.imageTooLarge,

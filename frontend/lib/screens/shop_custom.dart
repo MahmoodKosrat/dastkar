@@ -330,7 +330,7 @@ class _QuoteFormScreenState extends State<QuoteFormScreen> {
     try {
       final fresh = await session.api.offerQuote(r.id, fields, r.expectedRevision);
       if (!mounted || session.user?.id != _user) return;
-      Navigator.of(context).pop<QuoteResult>((request: fresh, sent: true, message: null));
+      closePage<QuoteResult>(context, (request: fresh, sent: true, message: null));
     } on ApiError catch (error) {
       if (!mounted || session.user?.id != _user) return;
       final text = error.code == ApiError.network ? context.tr(T.csLost) : shopCustomError(context, error);
@@ -343,7 +343,7 @@ class _QuoteFormScreenState extends State<QuoteFormScreen> {
       }
       // Uncertain or refused: never send blindly again. The version check makes a resend of the same
       // version impossible; back on the request, its quotations show whether this one arrived.
-      Navigator.of(context).pop<QuoteResult>((request: null, sent: false, message: text));
+      closePage<QuoteResult>(context, (request: null, sent: false, message: text));
     }
   }
 

@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -11,6 +12,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'account.dart' show DisputeRecoveryScreen;
 import 'admin_home.dart';
 import 'artisan_admin.dart';
 import 'artisan_studio.dart';
@@ -419,6 +421,113 @@ class _RoleShellState extends State<RoleShell> {
           NavigationDestination(icon: Icon(_look(section).$1), label: context.tr(_look(section).$2)),
         NavigationDestination(icon: const Icon(Icons.menu), label: context.tr(T.navMenu)),
       ],
+    );
+  }
+}
+
+/// The recovery warning above every page of the signed-in app. It is part of each page, not of the frame around them,
+/// so that dialogs, sheets and menus cover it like the rest of the page.
+class RecoveryWarningPages extends PageTransitionsTheme {
+  const RecoveryWarningPages(this.session);
+
+  final Session session;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => super.buildTransitions(
+    route,
+    context,
+    animation,
+    secondaryAnimation,
+    _WarnedPage(session: session, objectable: route.settings.name != DisputeRecoveryScreen.route, child: child),
+  );
+
+  // The session is part of the theme: one kept from before must not go on showing another session's state.
+  @override
+  bool operator ==(Object other) => other is RecoveryWarningPages && other.session == session;
+
+  @override
+  int get hashCode => session.hashCode;
+}
+
+class _WarnedPage extends StatelessWidget {
+  const _WarnedPage({required this.session, required this.objectable, required this.child});
+
+  final Session session;
+  final bool objectable;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    child: child,
+    builder: (context, page) {
+      final user = session.user;
+      final warn = user != null && !user.isAdmin && user.recoveryOpen;
+      final media = MediaQuery.of(context);
+      // The page keeps its place in the tree with or without the warning, so nothing typed into it is lost.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          warn ? _RecoveryBanner(session: session, objectable: objectable) : const SizedBox.shrink(),
+          Expanded(child: MediaQuery(data: warn ? media.removePadding(removeTop: true) : media, child: page!)),
+        ],
+      );
+    },
+  );
+}
+
+/// While a recovery of the account is open: an account that never verified an address gets no email about it, so this
+/// is its only warning. It cannot be dismissed, and keeps offering the objection until the owner closes the recovery:
+/// objecting twice changes nothing, and the app cannot tell one recovery from the next.
+class _RecoveryBanner extends StatelessWidget {
+  const _RecoveryBanner({required this.session, required this.objectable});
+
+  final Session session;
+
+  /// Not on the objection screen itself.
+  final bool objectable;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: SafeArea(
+          bottom: false,
+          child: ConstrainedBox(
+            // The page keeps its room: on a small phone, with large text, and with the keyboard up.
+            constraints: BoxConstraints(maxHeight: (media.size.height - media.viewInsets.bottom) * 0.35),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  Notice.error(context.tr(T.recoveryBanner)),
+                  if (objectable)
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          settings: const RouteSettings(name: DisputeRecoveryScreen.route),
+                          builder: (_) => DisputeRecoveryScreen(session: session),
+                        ),
+                      ),
+                      child: Text(context.tr(T.recoveryObject)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

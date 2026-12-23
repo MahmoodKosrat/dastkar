@@ -372,7 +372,7 @@ class _ArtisanWizardState extends State<ArtisanWizard> {
   Future<void> _saveAndLeave() async {
     if (_busy) return;
     if (_step == 0 || await _save(_step)) {
-      if (mounted) Navigator.of(context).pop(T.draftSaved);
+      if (mounted) closePage(context, T.draftSaved);
     }
   }
 
@@ -389,7 +389,8 @@ class _ArtisanWizardState extends State<ArtisanWizard> {
     try {
       await _api.submitApplication();
       if (!mounted) return;
-      await Navigator.of(context).pushReplacement<void, void>(
+      await replacePage<void>(
+        context,
         MaterialPageRoute(
           builder: (_) => ApplicationStatusScreen(
             session: widget.session,

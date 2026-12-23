@@ -23,6 +23,8 @@ class Account {
       roles = _strings(json['roles']),
       permissions = _strings(json['permissions']),
       status = json['status'] as String?,
+      emailStatus = json['email_status'] as String?,
+      recoveryOpen = json['recovery_open'] == true,
       lastLogin = _date(json['last_login']),
       createdAt = _date(json['created_at'])!,
       updatedAt = _date(json['updated_at'])!;
@@ -35,6 +37,11 @@ class Account {
   final List<String> roles;
   final List<String> permissions;
   final String? status;
+
+  /// `verified`, `unverified` or `unchecked`, and whether a recovery of the account can still be disputed. Only in a
+  /// person's own profile; what Admins see has neither.
+  final String? emailStatus;
+  final bool recoveryOpen;
   final DateTime? lastLogin;
   final DateTime createdAt;
   final DateTime updatedAt;

@@ -150,14 +150,13 @@ class _AddressFormState extends State<AddressForm> {
       _busy = true;
       _error = null;
     });
-    final navigator = Navigator.of(context);
     try {
       await widget.session.api.saveAddress(widget.address?.id, {
         for (final e in _fields.entries) e.key: e.value.$2.text.trim(),
         // Only ever switched on here: another address must be chosen to switch it off.
         if (_default) 'is_default': true,
       });
-      if (mounted) navigator.pop(true);
+      if (mounted) closePage(context, true);
     } on ApiError catch (error) {
       if (mounted) {
         setState(() {

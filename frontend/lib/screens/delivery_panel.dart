@@ -397,18 +397,17 @@ class _DriverPickerScreenState extends State<DriverPickerScreen> {
       destructive: false,
     );
     if (!yes || !mounted || !_mine || _busy) return;
-    final navigator = Navigator.of(context);
     setState(() {
       _busy = true;
       _message = null;
     });
     try {
       await session.api.offerDelivery(widget.order, driver.ref, widget.attempt, admin: widget.admin);
-      if (_mine) navigator.pop();
+      if (mounted && _mine) closePage(context);
     } on ApiError catch (error) {
-      if (!_mine) return;
+      if (!mounted || !_mine) return;
       // The number this offer was for is taken: the order screen reads the new state.
-      if (error.code == 'delivery_changed') return navigator.pop();
+      if (error.code == 'delivery_changed') return closePage(context);
       setState(() {
         _busy = false;
         _message = errorText(context, error);
@@ -587,7 +586,6 @@ class _PickupPointScreenState extends State<PickupPointScreen> {
 
   Future<void> _save() async {
     if (_busy) return;
-    final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final saved = context.tr(T.saved);
     setState(() {
@@ -601,9 +599,9 @@ class _PickupPointScreenState extends State<PickupPointScreen> {
         'address': _address.text.trim(),
         'directions': _directions.text.trim(),
       });
-      if (!_mine) return;
+      if (!mounted || !_mine) return;
       messenger.showSnackBar(SnackBar(content: Text(saved)));
-      navigator.pop();
+      closePage(context);
     } on ApiError catch (error) {
       if (!_mine) return;
       setState(() {

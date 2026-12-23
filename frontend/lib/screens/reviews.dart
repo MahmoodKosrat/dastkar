@@ -239,13 +239,13 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
         : await store.create(product: widget.product, rating: _rating, body: text);
     if (!mounted) return;
     if (result.stale) {
-      Navigator.of(context).pop(); // another account now: nothing of this belongs on screen
+      closePage(context); // another account now: nothing of this belongs on screen
       return;
     }
     if (result.ok) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(context.tr(_editing ? T.revUpdated : T.revCreated))));
-      Navigator.of(context).pop(result.review);
+      closePage(context, result.review);
       return;
     }
     final error = result.error!;

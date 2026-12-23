@@ -163,7 +163,7 @@ class _UsersViewState extends State<UsersView> {
       ),
     );
     if (created != null && mounted) {
-      await _open(created, notice: T.userCreated);
+      await _open(created, notice: widget.admins ? T.userCreated : T.userInvited);
     }
   }
 

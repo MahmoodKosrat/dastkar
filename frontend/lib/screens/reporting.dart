@@ -187,12 +187,12 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
       return;
     }
     if (result.stale) {
-      Navigator.of(context).pop(); // another account now: nothing of this belongs on screen
+      closePage(context); // another account now: nothing of this belongs on screen
       return;
     }
     if (result.ok) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr(T.rptSent))));
-      Navigator.of(context).pop(true);
+      closePage(context, true);
       return;
     }
     final error = result.error!;
