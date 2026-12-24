@@ -97,8 +97,17 @@ class ApiClient {
   Future<Account> register(Map<String, Object?> fields) =>
       _signIn('auth/register/', fields);
 
+  /// What the list of signed-in devices calls this one: claimed by the app, for display only. None on a desktop.
+  String? get _platform => kIsWeb
+      ? 'web'
+      : switch (defaultTargetPlatform) {
+          TargetPlatform.android => 'android',
+          TargetPlatform.iOS => 'ios',
+          _ => null,
+        };
+
   Future<Account> _signIn(String path, Map<String, Object?> body) async {
-    final json = await _send('POST', path, body: body, auth: false);
+    final json = await _send('POST', path, body: body, auth: false, headers: {'x-dastkar-platform': ?_platform});
     _generation++;
     _passwordUncertain = false;
     await _saveTokens(json['access'] as String, json['refresh'] as String);
@@ -191,6 +200,16 @@ class ApiClient {
 
   /// A password change got no clear answer: if the session now ends, the password may already be the new one.
   bool get passwordUncertain => _passwordUncertain;
+
+  // --- Signed-in devices ----------------------------------------------------
+
+  /// The account's own sign-ins that still work, the one used last first.
+  Future<Paged<DeviceSession>> sessions({int page = 1}) async =>
+      _paged(await _send('GET', 'auth/sessions/', query: {if (page > 1) 'page': '$page'}), DeviceSession.fromJson);
+
+  /// Ends another of them. A lost answer leaves it open: nothing sends it again by itself.
+  Future<void> endSession(String ref, String currentPassword) =>
+      _send('POST', 'auth/sessions/$ref/end/', body: {'current_password': currentPassword});
 
   // --- Email: verification, forgotten passwords, activation -----------------
 

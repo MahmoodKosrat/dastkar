@@ -201,6 +201,7 @@ One row per sign-in (`accounts_usersession`, Phase A.5), created only when a ses
 
 - `platform` is `android`, `ios`, `web` or `unknown`. The app names it in an `X-Dastkar-Platform` header at sign-in and registration; anything else is stored as `unknown`. It is the client's claim, for display only. No address, location, browser string or device model is stored.
 - `last_used_at` is written at sign-in and at each refresh only, so it is accurate to about 15 minutes.
+- In the app: Profile → Signed-in devices (Phase A.5b). Ending one there asks for the password on its own page; a request with no answer is not sent again, and the list is read again on the way back.
 - Signing out other devices, a password change or reset, an account recovery, suspension, deactivation, deletion and `recover_superadmin` delete the rows. `dastkar.sh job expire` prunes expired ones; `rotate-key` deletes all of them.
 - **Rolling the code back to before Phase A.5 has a [mandatory procedure](database-backup.md#rolling-back-the-code-past-phase-a5-mandatory).** Without it, earlier code accepts a session ended on its own again: its refresh token until it expires (7 days).
 - Django's `manage.py changepassword` is replaced by `accounts/management/commands/changepassword.py`: it ends every session and phone registration of the account, as a password reset does. It writes no audit entry. The replacement works only while `accounts` is listed before `django.contrib.auth` in `INSTALLED_APPS`.
@@ -304,7 +305,7 @@ Before production: serve over HTTPS only and use a strong, private `DJANGO_SECRE
 
 ## Not included yet
 
-Phone verification, the app screen for the session list (Stage A.5b) and deleting your own account. After `manage.py changepassword` or the Super Admin recovery command, every token from before is refused ([details](user-management.md#password-recovery)).
+Phone verification and deleting your own account. After `manage.py changepassword` or the Super Admin recovery command, every token from before is refused ([details](user-management.md#password-recovery)).
 
 ## Tests
 

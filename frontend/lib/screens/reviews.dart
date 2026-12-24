@@ -676,11 +676,15 @@ class PagedList<R> extends StatefulWidget {
     required this.empty,
     this.header,
     this.store,
+    this.id,
     this.maxWidth = 720,
   });
 
   final Session session;
   final Future<Paged<R>> Function(int page) load;
+
+  /// Names an item. With it, one that has moved to a later page meanwhile is not listed twice.
+  final Object Function(R item)? id;
   final Widget Function(BuildContext context, R item) item;
   final Widget Function(BuildContext context) empty;
   final List<Widget> Function(BuildContext context)? header;
@@ -771,8 +775,10 @@ class PagedListState<R> extends State<PagedList<R>> {
     try {
       final data = await widget.load(_page + 1);
       if (!mounted || token != _token || epoch != _store.epoch) return;
+      final id = widget.id;
+      final listed = id == null ? null : _items.map(id).toSet();
       setState(() {
-        _items = [..._items, ...data.results];
+        _items = [..._items, ...data.results.where((item) => listed?.add(id!(item)) ?? true)];
         _more = data.hasNext;
         _page += 1;
         _loadingMore = false;

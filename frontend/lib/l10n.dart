@@ -2070,6 +2070,35 @@ enum T {
     'محاولات كثيرة. مدة الانتظار بالساعات: {n}.',
   ),
 
+  // Signed-in devices (Phase A.5b). Kurdish and Arabic are drafts for native-speaker review.
+  sessTitle('Signed-in devices', 'ئامێرەکانی ناو هەژمارەکەت', 'الأجهزة المسجَّلة في حسابك'),
+  sessNote(
+    'Each line is one sign-in. A reinstalled app can leave an old one for up to 7 days.',
+    'هەر دێڕێک چوونەژوورەوەیەکە. ئەپێک کە دووبارە دامەزرابێت دەکرێت تا 7 ڕۆژ دێڕێکی کۆن بهێڵێتەوە.',
+    'كل سطر يمثل تسجيل دخول واحداً. قد تترك إعادة تثبيت التطبيق سطراً قديماً لمدة تصل إلى 7 أيام.',
+  ),
+  sessAdvice(
+    'If you don’t recognise one, sign it out and change your password.',
+    'ئەگەر یەکێکیان ناناسیتەوە، لێی دەربچۆ و وشەی نهێنیت بگۆڕە.',
+    'إذا لم تتعرف على أحدها، فسجّل خروجه ثم غيّر كلمة المرور.',
+  ),
+  sessThis('This device', 'ئەم ئامێرە', 'هذا الجهاز'),
+  sessAndroid('Android device', 'ئامێری ئەندرۆید', 'جهاز أندرويد'),
+  sessIos('iPhone or iPad', 'ئایفۆن یان ئایپاد', 'آيفون أو آيباد'),
+  sessWeb('Web browser', 'وێبگەڕ', 'متصفح ويب'),
+  sessUnknown('Unknown device', 'ئامێری نەناسراو', 'جهاز غير معروف'),
+  sessSignedIn('Signed in: {n}', 'چوونەژوورەوە: {n}', 'تسجيل الدخول: {n}'),
+  sessUsed('Last used: {n}', 'دوایین بەکارهێنان: {n}', 'آخر استخدام: {n}'),
+  sessEnd('Sign out', 'چوونەدەرەوە', 'تسجيل الخروج'),
+  sessEndTitle('Sign out a device', 'چوونەدەرەوە لە ئامێرێک', 'تسجيل خروج جهاز'),
+  sessEndExplain(
+    'This signs that device out. You stay signed in here.',
+    'لەو ئامێرە دەچیتە دەرەوە. لێرە دەمێنیتەوە.',
+    'يُسجَّل خروج ذلك الجهاز، وتبقى أنت مسجّلاً هنا.',
+  ),
+  sessEnded('The device was signed out.', 'لەو ئامێرە چوویتە دەرەوە.', 'تم تسجيل خروج الجهاز.'),
+  sessGone('That device was already signed out.', 'پێشتر لەو ئامێرە چوویتە دەرەوە.', 'سبق تسجيل خروج ذلك الجهاز.'),
+
   // Email, forgotten passwords and activation (Phase A.4b)
   emailUnavailable(
     'Email is not available on this server yet.',

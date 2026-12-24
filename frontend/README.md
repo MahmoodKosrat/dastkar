@@ -9,7 +9,7 @@ Setup and run instructions are in the [project README](../README.md). The design
 | `lib/main.dart` | App, theme and the navigation guard |
 | `lib/api.dart`, `lib/models.dart` | Typed Django API client and models |
 | `lib/session.dart`, `lib/storage.dart` | Signed-in state and secure storage |
-| `lib/screens/account.dart` | Your own details, password change and signing out other devices (Phase A.3). `integration_test/account_emulator_test.dart` needs a disposable server and `DEMO_PASSWORD`, takes `LANGS` |
+| `lib/screens/account.dart` | Your own details, password change and signing out other devices (Phase A.3); signed-in devices and signing one out (Phase A.5b). `integration_test/account_emulator_test.dart` and `sessions_emulator_test.dart` need a disposable server and `DEMO_PASSWORD`, take `LANGS` |
 | `lib/screens/entry.dart` (forgot password, activation), `account.dart` (verify email, objecting to a recovery), `shell.dart` (the recovery warning, added to every page through the page transition theme) | Email screens (Phase A.4b, [docs/api-auth.md](../docs/api-auth.md#email-verification-and-forgotten-passwords)). `integration_test/email_emulator_test.dart` needs a disposable server with email on, its mail worker, Mailpit and `DEMO_PASSWORD`; run it twice (`STAGE=a` with `--no-uninstall`, then `STAGE=b` with `RECOVERY_EMAIL`), takes `LANGS` |
 | `lib/l10n.dart` | All text in English, Kurdish Sorani and Arabic |
 | `lib/messages.dart` | API codes to translated messages, field checks |
@@ -47,7 +47,7 @@ State uses Flutter's `ChangeNotifier`; navigation uses `Navigator`. The only add
 ## Behaviour
 
 - **Guards:** the app is rebuilt when the person, their roles or permissions change, so earlier screens cannot stay open. Roles reload after a refusal and when the app is resumed. Hidden or disabled controls are a convenience; the server decides.
-- **Tokens:** kept in the Android Keystore or iOS Keychain. On the web they are encrypted in browser storage, which is weaker. The iOS Keychain outlives a deleted app, so a new install removes what the app had saved there before reading anything. Refresh happens one at a time; a rejected session returns to Welcome. A password change or signing out other devices replaces both tokens: other signed-in requests wait, one refused on an old token is sent again with the new one, and a change that got no answer is never sent again.
+- **Tokens:** kept in the Android Keystore or iOS Keychain. On the web they are encrypted in browser storage, which is weaker. The iOS Keychain outlives a deleted app, so a new install removes what the app had saved there before reading anything. Refresh happens one at a time; a rejected session returns to Welcome. A password change or signing out other devices replaces both tokens: other signed-in requests wait, one refused on an old token is sent again with the new one, and a change that got no answer is never sent again. Sign-in and registration name the platform (Android, iOS or web) in `X-Dastkar-Platform`, which the list of signed-in devices shows; a server from before Phase A.5 refuses that header in a web browser.
 - **Language:** a guest's choice stays on the device. After sign-in the account's language applies, and changing it in Profile saves it to the account.
 - **Kurdish:** Flutter has no Sorani strings, so its own widget labels (for example tooltips of built-in controls) appear in Arabic.
 
@@ -61,7 +61,7 @@ Android only, and only in a build that has `android/app/google-services.json` fr
 flutter test
 ```
 
-`test/live_api_test.dart` (client), `test/live_ui_test.dart` (screens) `test/live_reviews_test.dart` and `test/live_reports_test.dart` (reviews, reports and moderation; they need only `LIVE_PASSWORD` of the Super Admin `root@example.test` and `API_URL`) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values. `test/live_push_test.dart` also needs the server to run with `DJANGO_PUSH_PROVIDER=fcm` and the shell to hold that server's environment (see its header). `test/live_account_test.dart` needs `LIVE_ACCOUNT=true` and `API_URL` (it registers its own accounts). `test/live_email_test.dart` also needs `MAILPIT` and a server with email on and its worker running; so do `live_api_test.dart` and `live_ui_test.dart`, since an Admin creates accounts only then.
+`test/live_api_test.dart` (client), `test/live_ui_test.dart` (screens) `test/live_reviews_test.dart` and `test/live_reports_test.dart` (reviews, reports and moderation; they need only `LIVE_PASSWORD` of the Super Admin `root@example.test` and `API_URL`) are skipped by default. They run against a running server and **create accounts**, so use only a disposable database. Both take the same values. `test/live_push_test.dart` also needs the server to run with `DJANGO_PUSH_PROVIDER=fcm` and the shell to hold that server's environment (see its header). `test/live_account_test.dart` needs `LIVE_ACCOUNT=true` and `API_URL` (it registers its own accounts; with `LIVE_EMAIL` and `LIVE_PASSWORD` of the Super Admin it also checks that they can end no session). `test/live_email_test.dart` also needs `MAILPIT` and a server with email on and its worker running; so do `live_api_test.dart` and `live_ui_test.dart`, since an Admin creates accounts only then.
 
 
 ```powershell

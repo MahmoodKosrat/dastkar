@@ -155,10 +155,11 @@ class _ProfileViewState extends State<ProfileView> {
                 ..._verification(context),
                 _open(context, Icons.edit_outlined, T.accEdit, EditDetailsScreen(session: widget.session)),
               ],
-              if (!user.isSuperAdmin) ...[
+              if (!user.isSuperAdmin)
                 _open(context, Icons.lock_reset, T.accPassword, ChangePasswordScreen(session: widget.session)),
+              _open(context, Icons.important_devices, T.sessTitle, DevicesScreen(session: widget.session)),
+              if (!user.isSuperAdmin)
                 _open(context, Icons.devices_outlined, T.accSignOutOthers, SignOutOthersScreen(session: widget.session)),
-              ],
               Text(context.tr(T.language), style: styles.titleMedium),
               LanguagePicker(
                 value: widget.session.language,

@@ -1,5 +1,5 @@
-/// What people change about their own account: their details, their password, and signing out elsewhere
-/// (Phase A.3). The server decides who may; these screens only leave out what it would refuse.
+/// What people change about their own account: their details, their password, signing out elsewhere (Phase A.3) and
+/// their signed-in devices (Phase A.5b). The server decides who may; these screens only leave out what it would refuse.
 library;
 
 import 'dart:async';
@@ -9,8 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../l10n.dart';
 import '../messages.dart';
+import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
+import 'reviews.dart' show PagedList;
 
 class EditDetailsScreen extends StatefulWidget {
   const EditDetailsScreen({super.key, required this.session});
@@ -356,6 +358,143 @@ class _DisputeRecoveryScreenState extends State<DisputeRecoveryScreen> {
     save: _save,
     fields: (context, error) => [
       Notice(context.tr(T.recoveryExplain)),
+      _CurrentPassword(controller: _current, error: error),
+    ],
+  );
+}
+
+/// The account's own sign-ins (Phase A.5b). Which one is in use is the server's answer, never guessed. The Super Admin
+/// may look: the server refuses to end one for them.
+class DevicesScreen extends StatefulWidget {
+  const DevicesScreen({super.key, required this.session});
+
+  final Session session;
+
+  @override
+  State<DevicesScreen> createState() => _DevicesScreenState();
+}
+
+class _DevicesScreenState extends State<DevicesScreen> {
+  int _round = 0; // a new list after every visit to the sign-out page
+
+  Future<void> _end(DeviceSession target) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => EndSessionScreen(session: widget.session, target: target)),
+    );
+    if (mounted) setState(() => _round++); // what happened there is the server's to say
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mayEnd = !(widget.session.user?.isSuperAdmin ?? true);
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr(T.sessTitle))),
+      body: SafeArea(
+        top: false,
+        child: PagedList<DeviceSession>(
+          key: ValueKey(_round),
+          session: widget.session,
+          load: (page) => widget.session.api.sessions(page: page),
+          id: (device) => device.ref,
+          empty: (context) => const SizedBox.shrink(), // never: the one in use is always there
+          header: (context) => [
+            Notice(context.tr(T.sessNote)),
+            if (mayEnd) Text(context.tr(T.sessAdvice), style: Theme.of(context).textTheme.bodySmall),
+          ],
+          item: (context, device) => _DeviceCard(
+            device,
+            onEnd: mayEnd && !device.current ? () => _end(device) : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeviceCard extends StatelessWidget {
+  const _DeviceCard(this.device, {this.onEnd});
+
+  final DeviceSession device;
+  final VoidCallback? onEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, name) = switch (device.platform) {
+      'android' => (Icons.android, T.sessAndroid),
+      'ios' => (Icons.phone_iphone, T.sessIos),
+      'web' => (Icons.language, T.sessWeb),
+      _ => (Icons.devices_other, T.sessUnknown),
+    };
+    return Section(
+      children: [
+        Row(
+          spacing: 12,
+          children: [
+            Icon(icon),
+            Expanded(child: Text(context.tr(name), style: Theme.of(context).textTheme.titleMedium)),
+          ],
+        ),
+        if (device.current)
+          Align(alignment: AlignmentDirectional.centerStart, child: Tag(context.tr(T.sessThis), tone: Tone.saffron)),
+        Text(context.tr(T.sessSignedIn, formatDateTime(device.signedInAt))),
+        Text(context.tr(T.sessUsed, formatDateTime(device.lastUsedAt))),
+        if (onEnd != null) OutlinedButton(onPressed: onEnd, child: Text(context.tr(T.sessEnd))),
+      ],
+    );
+  }
+}
+
+/// Ends one other sign-in, with the password. The answer may be lost: nothing is sent again by itself, and the list is
+/// read again on the way back.
+class EndSessionScreen extends StatefulWidget {
+  const EndSessionScreen({super.key, required this.session, required this.target});
+
+  final Session session;
+  final DeviceSession target;
+
+  @override
+  State<EndSessionScreen> createState() => _EndSessionScreenState();
+}
+
+class _EndSessionScreenState extends State<EndSessionScreen> {
+  final _current = TextEditingController();
+
+  @override
+  void dispose() {
+    _current.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final gone = context.tr(T.sessGone);
+    try {
+      await widget.session.api.endSession(widget.target.ref, _current.text);
+    } on ApiError catch (error) {
+      // Ended meanwhile, perhaps by a request whose answer was lost: that is what was asked for.
+      if (error.code == 'not_found') {
+        messenger.showSnackBar(SnackBar(content: Text(gone)));
+        return false;
+      }
+      // The one in use is ended with Log out. No button offers it, so the list was out of date.
+      if (error.fieldCodes['non_field_errors']?.contains('current_session') ?? false) return false;
+      rethrow;
+    } finally {
+      if (mounted) _current.clear();
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) => _AccountForm(
+    session: widget.session,
+    title: T.sessEndTitle,
+    action: T.sessEnd,
+    done: T.sessEnded,
+    save: _save,
+    fields: (context, error) => [
+      _DeviceCard(widget.target),
+      Notice(context.tr(T.sessEndExplain)),
       _CurrentPassword(controller: _current, error: error),
     ],
   );

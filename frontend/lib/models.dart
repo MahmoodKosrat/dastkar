@@ -83,6 +83,26 @@ class Paged<T> {
   final List<T> results;
 }
 
+/// One of the account's own sign-ins (`auth/sessions/`).
+class DeviceSession {
+  DeviceSession.fromJson(Map<String, dynamic> json)
+    : ref = json['ref'] as String,
+      platform = json['platform'] as String,
+      signedInAt = _date(json['signed_in_at'])!,
+      lastUsedAt = _date(json['last_used_at'])!,
+      current = json['current'] == true;
+
+  final String ref;
+
+  /// `android`, `ios`, `web` or `unknown`: what the app named at sign-in.
+  final String platform;
+  final DateTime signedInAt;
+  final DateTime lastUsedAt;
+
+  /// The one asking: only the server knows.
+  final bool current;
+}
+
 class AuditEntry {
   AuditEntry.fromJson(Map<String, dynamic> json)
     : id = json['id'] as int,

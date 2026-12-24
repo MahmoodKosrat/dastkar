@@ -3,18 +3,22 @@
 ///
 /// Skipped unless `--dart-define=LIVE_ACCOUNT=true` is given:
 /// `flutter test test/live_account_test.dart --dart-define=LIVE_ACCOUNT=true --dart-define=API_URL=http://127.0.0.1:8001/api`.
-/// It creates accounts: use only a disposable database.
+/// It creates accounts: use only a disposable database. With `LIVE_EMAIL` and `LIVE_PASSWORD` naming that database's
+/// Super Admin, it also checks that they can end no session.
 library;
 
 import 'dart:async';
 
 import 'package:dastkar/api.dart';
+import 'package:dastkar/models.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'fakes.dart';
 
 const _live = bool.fromEnvironment('LIVE_ACCOUNT');
+const _root = String.fromEnvironment('LIVE_EMAIL'), _rootPassword = String.fromEnvironment('LIVE_PASSWORD');
 const _first = 'Live-Horse-12', _second = 'Other-Horse-47', _third = 'Third-Horse-23';
 
 /// The real network, with a say in when a request leaves and whether its answer arrives.
@@ -30,8 +34,12 @@ class Wire extends http.BaseClient {
   /// The codes of the refusals the server gave.
   final refused = <String>[];
 
+  /// The addresses of the POSTs that left.
+  final posts = <String>[];
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.method == 'POST') posts.add(request.url.path);
     if (request.method == 'GET') {
       if (holdGet case final held?) {
         holdGet = null;
@@ -144,5 +152,72 @@ void main() {
     expect(here.store.values, isEmpty);
     await here.api.login(moved, _first); // the new password is the one that works
     expect(here.api.passwordUncertain, isFalse);
+  }, skip: _live ? false : 'needs a disposable server: --dart-define=LIVE_ACCOUNT=true', timeout: const Timeout(Duration(minutes: 2)));
+
+  test('two signed-in devices: each is listed, and one signs the other out', () async {
+    final stamp = DateTime.now().millisecondsSinceEpoch.toString();
+    final digits = stamp.substring(stamp.length - 7);
+    final email = 'live-a5-$stamp@example.test';
+    final here = Device(), there = Device(), stranger = Device();
+    await here.api.register({'full_name': 'Live Person', 'email': email, 'phone_number': '0753$digits', 'password': _first});
+    await stranger.api.register(
+      {'full_name': 'Someone Else', 'email': 'other-$email', 'phone_number': '0754$digits', 'password': _first},
+    );
+    Future<void> signInThere() async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await there.api.login(email, _first);
+      debugDefaultTargetPlatformOverride = null;
+    }
+
+    Future<List<DeviceSession>> list(Device device) async => (await device.api.sessions()).results;
+    Matcher refusal(String code) => throwsA(isA<ApiError>().having((e) => e.code, 'code', code));
+
+    await signInThere();
+    final both = await list(here);
+    final mine = both.singleWhere((d) => d.current), other = both.singleWhere((d) => !d.current);
+    expect((both.length, mine.platform, other.platform), (2, 'android', 'ios'));
+    expect((await list(there)).singleWhere((d) => d.current).ref, other.ref);
+
+    // Refused, and nothing changes: a wrong password, the one in use, and someone else's.
+    await expectLater(here.api.endSession(other.ref, 'wrong-password'), refusedWith('current_password', 'wrong_password'));
+    await expectLater(here.api.endSession(mine.ref, _first), refusedWith('non_field_errors', 'current_session'));
+    await expectLater(here.api.endSession((await list(stranger)).single.ref, _first), refusal('not_found'));
+    expect(await list(here), hasLength(2));
+
+    await here.api.endSession(other.ref, _first);
+    await expectLater(there.api.me(), throwsA(isA<ApiError>())); // its next request
+    expect(there.ended, 1);
+    expect(there.store.values, isEmpty);
+    expect(await list(here), hasLength(1));
+    expect(here.ended, 0);
+    await expectLater(here.api.endSession(other.ref, _first), refusal('not_found'));
+
+    // The answer is lost after the server did it: it is sent once, and the list says what happened.
+    await signInThere();
+    final again = (await list(here)).singleWhere((d) => !d.current);
+    here.wire.posts.clear();
+    here.wire.loseAnswer = true;
+    await expectLater(here.api.endSession(again.ref, _first), refusal(ApiError.network));
+    expect(here.wire.posts, ['/api/auth/sessions/${again.ref}/end/']);
+    expect(await list(here), hasLength(1));
+    await expectLater(there.api.me(), throwsA(isA<ApiError>()));
+    expect((there.ended, here.ended), (2, 0));
+
+    // The other way round.
+    await signInThere();
+    await there.api.endSession(mine.ref, _first);
+    await expectLater(here.api.me(), throwsA(isA<ApiError>()));
+    expect(here.ended, 1);
+
+    // The Super Admin sees their own and can end none.
+    if (_root.isNotEmpty) {
+      final root = Device(), second = Device();
+      await root.api.login(_root, _rootPassword);
+      await second.api.login(_root, _rootPassword);
+      final ends = (await list(root)).firstWhere((d) => !d.current);
+      await expectLater(root.api.endSession(ends.ref, _rootPassword), refusal('permission_denied'));
+      expect((await second.api.me()).isSuperAdmin, isTrue);
+    }
   }, skip: _live ? false : 'needs a disposable server: --dart-define=LIVE_ACCOUNT=true', timeout: const Timeout(Duration(minutes: 2)));
 }

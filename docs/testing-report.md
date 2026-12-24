@@ -2202,3 +2202,27 @@ A first version wrapped Django's command in one transaction. The serious fault: 
 **Not repeated:** the full suite (1,714 passed before this change) and the rehearsals, since no push, revocation or deployment code changed. The order of `INSTALLED_APPS` did change, and every app loads it: only `accounts`, `push` and `dastkar` ran after that (building their test database applied every migration in the new order); the upgrade rehearsal from 0015 and 0016 used the old order. **Not tried:** the command on a deployed stack, under the server's database role, or a real phone. **Limit:** it writes no audit entry, as before.
 
 **Approved** by the owner on 24 December 2026. The final integrated regression and the restore drill are due in A.6, on the finished Phase A code.
+
+## Phase A, Stage A.5b: signed-in devices in the app (24 December 2026)
+
+Flutter only: no backend, deployment or package change. A disposable database in a scratch PostgreSQL container, scratch media and an Android emulator. The development database was not used.
+
+**Built:** Profile → "Signed-in devices" (every role), signing one out with the current password, read-only for the Super Admin, the platform named at sign-in and registration, three languages.
+
+| What | Result |
+|---|---|
+| New `test/sessions_test.dart` (26 tests) and one new line in `account_test.dart` | written first; they did not compile until the calls, strings and screens existed. Only the duplicate-row test was then shown to fail for its own reason (its guard removed) |
+| Among them: the platform on sign-in and registration only; paging, with a sign-in that moved to the next page listed once (seen to fail without that guard); every refusal; a lost answer sends exactly one request; a list or a sign-out answered after another account signed in changes nothing; a session ended elsewhere returns to Welcome; three languages at widths 320 and 390 | passed |
+| The whole Flutter suite, on the finished code | **746 passed**, 9 live tests skipped (before: 720 and 8; the ninth is the new two-client case); `flutter analyze`: no issues |
+| `test/live_account_test.dart` against a disposable server, with a new two-client case (two API clients, not two running apps) | **2 passed**: each lists the other (as Android and as iOS); a wrong password, the session in use and another account's session are refused and change nothing; ending one signs it out on its next request, both ways; an answer thrown away after the server acted was not sent again; the Super Admin can end none |
+| `integration_test/sessions_emulator_test.dart`: the app, with the other sign-ins made over HTTP | passed in English, Kurdish Sorani and Arabic, no layout or runtime exception; all 15 screenshots looked over |
+
+An answer for another account is dropped by what was already there: the API client's sign-in counter, the paged list's account epoch and the navigator rebuilt when the account changes. The two tests of it passed on their first run.
+
+**Changed after the emulator runs:** the sign-out page said "That device is signed out." before anything had happened; it now reads "This signs that device out." The English screenshots show the earlier sentence. Kurdish and Arabic are unchanged.
+
+**Not run:** the other live tests (`api`, `ui`, `email`, `reviews`, `reports`, `push`); the backend tests (no backend file changed). **Not tested:** iPhone, a physical phone, a web browser (where the new header needs the A.5a server), a screen reader, more than one page of sessions against a real server or a device, the Super Admin's view on a device; no native-speaker review of the Kurdish and Arabic texts.
+
+**Limits:** phones signed in before this version show "Unknown device" until they sign in again; two devices of one kind differ only by their times; with more than 25 sessions the one in use can be on a later page, and one that moves up to the first page while more are loaded is missed until the list is read again.
+
+**Approved** by the owner on 24 December 2026. The final integrated regression and the restore drill stay due in A.6, on the finished Phase A code.

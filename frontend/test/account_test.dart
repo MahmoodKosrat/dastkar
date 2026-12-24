@@ -96,6 +96,7 @@ void main() {
   ]) {
     testWidgets('$roles sees only what the server allows', (tester) async {
       await profile(tester, Server(), roles: roles);
+      expect(find.text(T.sessTitle.en), findsOneWidget); // everyone sees their own signed-in devices
       expect(find.text(T.accEdit.en), edits ? findsOneWidget : findsNothing);
       expect(find.text(T.accPassword.en), password ? findsOneWidget : findsNothing);
       expect(find.text(T.accSignOutOthers.en), password ? findsOneWidget : findsNothing);
