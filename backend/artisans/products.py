@@ -12,7 +12,7 @@ from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.exceptions import ErrorDetail, PermissionDenied
+from rest_framework.exceptions import APIException, ErrorDetail, PermissionDenied
 
 from accounts.models import AuditLog, User
 from catalog import attributes as attrs
@@ -127,10 +127,37 @@ class ProductSerializer(serializers.Serializer):
         unknown = set(data) - set(self.fields)
         if unknown:
             raise serializers.ValidationError({k: [ErrorDetail("Unknown field.", code="unknown_field")] for k in unknown})
-        for name in ("price_iqd", "discount_price_iqd", "stock_quantity", "prep_time_value"):
+        for name in ("price_iqd", "discount_price_iqd", "stock_quantity", "expected_stock_quantity", "prep_time_value"):
             if isinstance(data.get(name), (bool, float)):  # no booleans or fractions as money or counts
                 raise serializers.ValidationError({name: [ErrorDetail("A whole number.", code="invalid")]})
         return super().to_internal_value(data)
+
+
+class ProductChangeSerializer(ProductSerializer):
+    """An edit of an existing product: also the stock figure it was made from."""
+
+    expected_stock_quantity = serializers.IntegerField(min_value=0, max_value=1_000_000, required=False, allow_null=True)
+
+
+class StockChanged(APIException):
+    status_code = 409
+    default_code = "stock_changed"
+    default_detail = "The stock changed since you saw it. Nothing was saved."
+
+
+def _check_stock_seen(product, data):
+    """An edit that writes the stock says which figure it was made from: deliveries since then have used some of it,
+    and writing the old number back would offer sold goods again. Reservations are not part of the figure, so a new
+    order is no conflict. Call with the product locked, so nothing changes it before the write."""
+    clears = data.get("production_mode") == "made_to_order" and product.stock_quantity is not None
+    if "stock_quantity" not in data and not clears:
+        if "expected_stock_quantity" in data:
+            fail("expected_stock_quantity", "not_applicable", "Send it only with a change of stock.")
+        return
+    if "expected_stock_quantity" not in data:
+        fail("expected_stock_quantity", "required", "Say which stock figure you saw.")
+    if data.pop("expected_stock_quantity") != product.stock_quantity:
+        raise StockChanged()
 
 
 def _apply_fields(product, data):
@@ -198,6 +225,7 @@ def update_product(user, pk, data):
     if product.status not in EDITABLE:
         fail("non_field_errors", "not_editable", "This product can no longer be edited.")
     data = dict(data)
+    _check_stock_seen(product, data)  # first: a refused figure changes nothing
     sub_id = data.pop("subcategory", None)
     values = data.pop("attributes", None)
     if sub_id is not None and sub_id != product.subcategory_id:

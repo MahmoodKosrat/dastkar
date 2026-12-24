@@ -808,6 +808,7 @@ class Product {
       mode = json['production_mode'] as String,
       stock = json['stock_quantity'] as int?,
       reserved = json['reserved_quantity'] as int? ?? 0,
+      updatedAt = json['updated_at'] as String?,
       prepValue = (json['prep_time'] as Map<String, dynamic>?)?['value'] as int?,
       prepUnit = (json['prep_time'] as Map<String, dynamic>?)?['unit'] as String? ?? '',
       customizable = json['is_customizable'] as bool,
@@ -845,6 +846,9 @@ class Product {
   final String mode;
   final int? stock;
   final int reserved;
+
+  /// Changes when the product is saved; a delivery moving stock leaves it.
+  final String? updatedAt;
   final int? prepValue;
   final String prepUnit;
   final bool customizable;

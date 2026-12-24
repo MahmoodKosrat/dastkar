@@ -186,13 +186,13 @@ class ExpiryTests(Case):
     def test_the_owner_can_lower_stock_once_the_hold_expired(self):
         pk = self.order()
         with later(pk, minutes=31):
-            r = self.call("patch", f"{PRODUCTS}{self.pid}/", self.artisan, {"stock_quantity": 0})
+            r = self.call("patch", f"{PRODUCTS}{self.pid}/", self.artisan, {"stock_quantity": 0, "expected_stock_quantity": 5})
         self.assertEqual(r.status_code, 200, r.content)
 
 
 class PendingUnitTests(Case):
     def test_fifty_pending_units_of_one_product_at_most(self):
-        self.call("patch", f"{PRODUCTS}{self.pid}/", self.artisan, {"stock_quantity": 200})
+        self.assertEqual(self.call("patch", f"{PRODUCTS}{self.pid}/", self.artisan, {"stock_quantity": 200, "expected_stock_quantity": 5}).status_code, 200)
         self.add(self.pid, 28)  # 30
         pk = self.order("cod")
         self.add(self.pid, 21)

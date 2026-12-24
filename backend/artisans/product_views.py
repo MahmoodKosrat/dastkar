@@ -98,7 +98,7 @@ class ProductView(MineView):
         return Response(svc.owner_product(self._mine(request, pk), request))
 
     def patch(self, request, pk):
-        data = svc.ProductSerializer(data=request.data, partial=True)
+        data = svc.ProductChangeSerializer(data=request.data, partial=True)
         data.is_valid(raise_exception=True)
         if not data.validated_data:
             raise ValidationError({"non_field_errors": ["Send at least one field to change."]})

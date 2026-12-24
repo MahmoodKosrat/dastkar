@@ -79,6 +79,8 @@ String errorText(BuildContext context, ApiError error) {
     'permission_denied' => context.tr(T.noPermission),
     'email_unavailable' => context.tr(T.emailUnavailable),
     'recovery_required' => context.tr(T.errOwnerCheck),
+    'stock_changed' => context.tr(T.errStockChanged),
+    'stock_maybe_saved' => context.tr(T.errStockMaybeSaved), // the product editor's own: the server never sends it
     'validation_error' when general.contains('already_verified') => context.tr(T.errAlreadyVerified),
     'validation_error' when general.contains('activation_required') => context.tr(T.errActivation),
     'not_found' => context.tr(T.notFound),

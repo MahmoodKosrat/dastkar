@@ -25,7 +25,7 @@ class RandomWalkTests(tp.Case):
 
     def setUp(self):
         super().setUp()
-        self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 40})
+        self.assertEqual(self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 40, "expected_stock_quantity": 5}).status_code, 200)
         self.made = self.live(title="Made", price_iqd=4000, stock_quantity=None, production_mode="made_to_order", prep_time_value=1, prep_time_unit="days")
         self.start = Product.objects.get(pk=self.pid).stock_quantity
         self.n = 0

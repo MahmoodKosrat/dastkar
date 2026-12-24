@@ -295,6 +295,7 @@ void main() {
       await fillFields(tester, {1: '20000'});
       await press(tester, 'Continue');
       expect(textLike('The discounted price must be lower'), findsWidgets);
+      expect(find.text(T.saveFailedKeep.en), findsOneWidget); // a refusal: it was certainly not saved
       expect(textLike('Step 4 / 6'), findsOneWidget); // stays, with what was typed
       await fillFields(tester, {1: ''});
       await flip(tester, find.widgetWithText(ChoiceChip, 'Made to order'));
@@ -303,7 +304,272 @@ void main() {
       await press(tester, 'Continue');
       final saved = body(sent(log, 'PATCH', '/api/artisans/products/8/').last);
       expect([saved['production_mode'], saved['stock_quantity'], saved['prep_time_value'], saved['prep_time_unit'], saved['price_iqd']], ['made_to_order', null, 2, 'hours', 15000]);
+      expect(saved['expected_stock_quantity'], 3); // switching clears stock: the server is told which figure was on screen
       expect(textLike('Step 5 / 6'), findsOneWidget);
+    });
+
+    const url = '/api/artisans/products/8/';
+
+    /// The draft's pricing step; its fields are price, discount and stock.
+    Future<void> openPricing(WidgetTester tester) async {
+      await flip(tester, find.text('Blue bowl'));
+      await flip(tester, find.widgetWithText(OutlinedButton, 'Edit product'));
+      for (var i = 0; i < 3; i++) {
+        await press(tester, 'Continue');
+      }
+      expect(textLike('Step 4 / 6'), findsOneWidget);
+    }
+
+    String shown(WidgetTester tester, int at) => tester.widget<TextFormField>(find.byType(TextFormField).at(at)).controller!.text;
+
+    Map<String, Object?> draft() => productJson(id: 8, status: 'draft', images: [image(1, cover: true)]);
+
+    testWidgets('stock is sent only when it was edited, with the figure that filled the field', (tester) async {
+      final log = await openProducts(tester, products: [draft()]);
+      await openPricing(tester);
+      await press(tester, 'Continue'); // nothing edited
+      expect(body(sent(log, 'PATCH', url).last).keys, isNot(contains('stock_quantity')));
+      expect(body(sent(log, 'PATCH', url).last).keys, isNot(contains('expected_stock_quantity')));
+
+      await press(tester, 'Back');
+      await fillFields(tester, {2: '9'});
+      await press(tester, 'Continue');
+      var last = body(sent(log, 'PATCH', url).last);
+      expect([last['stock_quantity'], last['expected_stock_quantity']], [9, 3]);
+
+      await press(tester, 'Back');
+      await press(tester, 'Continue'); // saved once: not edited again
+      expect(body(sent(log, 'PATCH', url).last).keys, isNot(contains('stock_quantity')));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Leave without saving?'), findsNothing);
+    });
+
+    testWidgets('an answer that already differs does not become the figure that was on screen', (tester) async {
+      final product = draft();
+      final log = await openProducts(
+        tester,
+        products: [product],
+        override: (r) {
+          if (r.method != 'PATCH' || !r.body.contains('"stock_quantity":9')) return null;
+          product['stock_quantity'] = 7; // two delivered between the save and its answer
+          return json(product);
+        },
+      );
+      await openPricing(tester);
+      await fillFields(tester, {2: '9'});
+      await press(tester, 'Continue');
+      await press(tester, 'Back');
+      await press(tester, 'Continue'); // nothing edited: the field still says 9
+      expect(body(sent(log, 'PATCH', url).last).keys, isNot(contains('stock_quantity')));
+
+      await press(tester, 'Back');
+      await fillFields(tester, {2: '10'});
+      await press(tester, 'Continue');
+      expect(body(sent(log, 'PATCH', url).last)['expected_stock_quantity'], 9);
+    });
+
+    testWidgets('a later answer does not replace the figure that was on screen', (tester) async {
+      final product = draft();
+      final log = await openProducts(
+        tester,
+        products: [product],
+        override: (r) {
+          if (r.method == 'PATCH' && r.body.contains('New title')) product['stock_quantity'] = 1; // delivered meanwhile
+          return null;
+        },
+      );
+      await flip(tester, find.text('Blue bowl'));
+      await flip(tester, find.widgetWithText(OutlinedButton, 'Edit product'));
+      await press(tester, 'Continue');
+      await fillFields(tester, {0: 'New title'});
+      await press(tester, 'Continue'); // this answer carries the new stock
+      await press(tester, 'Continue');
+      expect(shown(tester, 2), '3');
+      await fillFields(tester, {2: '8'});
+      await press(tester, 'Continue');
+      expect(body(sent(log, 'PATCH', url).last)['expected_stock_quantity'], 3);
+    });
+
+    testWidgets('a refused figure is replaced by the current one and not sent again by itself', (tester) async {
+      final product = draft();
+      final log = await openProducts(
+        tester,
+        products: [product],
+        override: (r) {
+          if (r.method != 'PATCH' || !r.body.contains('stock_quantity')) return null;
+          product['stock_quantity'] = 1; // two were delivered since the editor opened
+          return failure('stock_changed', 409);
+        },
+      );
+      await openPricing(tester);
+      await fillFields(tester, {0: '16000', 2: '8'});
+      await press(tester, 'Continue');
+      expect(textLike('Step 4 / 6'), findsOneWidget);
+      expect(find.text(T.errStockChanged.en), findsOneWidget);
+      expect(find.text(T.saveFailedKeep.en), findsNothing);
+      expect((shown(tester, 0), shown(tester, 2)), ('16000', '1')); // the rest of what was typed stays
+      expect(sent(log, 'PATCH', url).where((r) => r.body.contains('stock_quantity')), hasLength(1));
+
+      await press(tester, 'Continue');
+      final again = body(sent(log, 'PATCH', url).last);
+      expect(again['price_iqd'], 16000);
+      expect(again.keys, isNot(contains('stock_quantity')));
+      expect(textLike('Step 5 / 6'), findsOneWidget);
+    });
+
+    testWidgets('when the current figure cannot be read, the old one is sent again and refused again', (tester) async {
+      var refused = false;
+      final log = await openProducts(
+        tester,
+        products: [draft()],
+        override: (r) {
+          if (r.method == 'PATCH' && r.body.contains('stock_quantity')) {
+            refused = true;
+            return failure('stock_changed', 409);
+          }
+          if (refused && r.method == 'GET' && r.url.path == url) throw http.ClientException('offline');
+          return null;
+        },
+      );
+      await openPricing(tester);
+      await fillFields(tester, {2: '8'});
+      await press(tester, 'Continue');
+      expect(find.text(T.offline.en), findsOneWidget);
+      await press(tester, 'Continue');
+      final again = body(sent(log, 'PATCH', url).last);
+      expect([again['stock_quantity'], again['expected_stock_quantity']], [8, 3]);
+      expect(textLike('Step 4 / 6'), findsOneWidget);
+    });
+
+    Iterable<http.Request> stockSaves(List<http.Request> log) => sent(log, 'PATCH', url).where((r) => r.body.contains('stock_quantity'));
+
+    /// The first save that carries stock gets no answer, after being [stored] or not.
+    http.Response? Function(http.Request) lostOnce(Map<String, Object?> product, {required bool stored}) {
+      var lose = true;
+      return (r) {
+        if (!lose || r.method != 'PATCH' || !r.body.contains('stock_quantity')) return null;
+        lose = false;
+        if (stored) {
+          product['stock_quantity'] = body(r)['stock_quantity'];
+          product['updated_at'] = '2026-12-25T09:00:00+03:00';
+        }
+        throw http.ClientException('lost');
+      };
+    }
+
+    Future<void> sendSeven(WidgetTester tester) async {
+      await openPricing(tester);
+      await fillFields(tester, {2: '7'});
+      await press(tester, 'Continue');
+    }
+
+    testWidgets('a save that got no answer is not called failed, and nothing is sent again by itself', (tester) async {
+      final product = draft();
+      final log = await openProducts(tester, products: [product], override: lostOnce(product, stored: true));
+      await sendSeven(tester);
+      expect(find.text(T.saveUnconfirmed.en), findsOneWidget);
+      expect(find.text(T.saveFailedKeep.en), findsNothing);
+      expect(shown(tester, 2), '7');
+      await tester.pump(const Duration(minutes: 1));
+      expect(stockSaves(log), hasLength(1));
+
+      await press(tester, 'Continue'); // reads first: the save had landed
+      expect(find.text(T.errStockMaybeSaved.en), findsOneWidget);
+      expect(find.text(T.errStockChanged.en), findsNothing);
+      expect(textLike('Step 4 / 6'), findsOneWidget);
+      expect(stockSaves(log), hasLength(1));
+
+      await press(tester, 'Continue');
+      expect(body(sent(log, 'PATCH', url).last).keys, isNot(contains('stock_quantity')));
+      expect(textLike('Step 5 / 6'), findsOneWidget);
+    });
+
+    testWidgets('a lost save is not sent again even when the stock reads as it did before', (tester) async {
+      final product = draft(); // 3 in stock
+      final log = await openProducts(tester, products: [product], override: lostOnce(product, stored: true));
+      await sendSeven(tester);
+      product['stock_quantity'] = 3; // four delivered since: the same number, not the same stock
+      await press(tester, 'Continue');
+      expect(stockSaves(log), hasLength(1));
+      expect(shown(tester, 2), '3');
+      expect(find.text(T.errStockMaybeSaved.en), findsOneWidget);
+    });
+
+    testWidgets('a save that never landed goes again only on the next press, with the same pair', (tester) async {
+      final product = draft();
+      final log = await openProducts(tester, products: [product], override: lostOnce(product, stored: false));
+      await sendSeven(tester);
+      expect(stockSaves(log), hasLength(1));
+      await press(tester, 'Continue');
+      final again = body(sent(log, 'PATCH', url).last);
+      expect([again['stock_quantity'], again['expected_stock_quantity']], [7, 3]);
+      expect(textLike('Step 5 / 6'), findsOneWidget);
+    });
+
+    testWidgets('nothing is sent while the product cannot be read after a lost answer', (tester) async {
+      var offline = false;
+      final log = await openProducts(
+        tester,
+        products: [draft()],
+        override: (r) {
+          if (r.method == 'PATCH' && r.body.contains('stock_quantity')) {
+            offline = true;
+            throw http.ClientException('lost');
+          }
+          if (offline && r.method == 'GET' && r.url.path == url) throw http.ClientException('offline');
+          return null;
+        },
+      );
+      await sendSeven(tester);
+      await press(tester, 'Continue');
+      expect(stockSaves(log), hasLength(1));
+      expect(find.text(T.saveUnconfirmed.en), findsOneWidget);
+      expect(find.text(T.offline.en), findsOneWidget);
+      expect(shown(tester, 2), '7');
+      expect(textLike('Step 4 / 6'), findsOneWidget);
+    });
+
+    testWidgets('a refusal that follows a lost answer does not claim nothing was saved', (tester) async {
+      var tries = 0;
+      final product = draft();
+      await openProducts(
+        tester,
+        products: [product],
+        override: (r) {
+          if (r.method != 'PATCH' || !r.body.contains('stock_quantity')) return null;
+          if (++tries == 1) throw http.ClientException('lost');
+          product['stock_quantity'] = 7; // the first one was still on its way and has landed now
+          return failure('stock_changed', 409);
+        },
+      );
+      await sendSeven(tester);
+      await press(tester, 'Continue');
+      expect(find.text(T.errStockMaybeSaved.en), findsOneWidget);
+      expect(find.text(T.errStockChanged.en), findsNothing);
+      expect(shown(tester, 2), '7');
+    });
+
+    testWidgets('after a lost answer the step is not left unread, even with the old number typed back', (tester) async {
+      final product = draft();
+      final log = await openProducts(tester, products: [product], override: lostOnce(product, stored: true));
+      await sendSeven(tester);
+      await fillFields(tester, {2: '3'});
+      await press(tester, 'Back');
+      expect(textLike('Step 4 / 6'), findsOneWidget);
+      expect(find.text(T.errStockMaybeSaved.en), findsOneWidget);
+      expect(shown(tester, 2), '7');
+      expect(stockSaves(log), hasLength(1));
+    });
+
+    testWidgets('after a lost answer leaving the editor asks first', (tester) async {
+      final product = draft();
+      await openProducts(tester, products: [product], override: lostOnce(product, stored: true));
+      await sendSeven(tester);
+      await fillFields(tester, {2: '3'});
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Leave without saving?'), findsOneWidget);
     });
 
     testWidgets('attribute fields come from the server schema, whatever the category', (tester) async {
@@ -345,7 +611,7 @@ void main() {
       expect(find.text('Leave without saving?'), findsOneWidget);
       await tester.tap(find.text('Save draft and leave'));
       await tester.pumpAndSettle();
-      expect(find.text('Your draft could not be saved. What you typed is still here.'), findsOneWidget);
+      expect(find.text(T.saveUnconfirmed.en), findsOneWidget); // a server fault may follow the save
       expect(find.text('Precious title'), findsOneWidget);
       expect(sent(log, 'PATCH'), isNotEmpty);
     });

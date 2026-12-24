@@ -116,7 +116,7 @@ class HistoryTests(tp.Case):
         self.assertEqual((body["can_cancel"], body["expires_at"]), (False, None))
 
     def test_the_list_does_not_query_per_order(self):
-        self.call("patch", f"{PRODUCTS}{self.pid}/", self.artisan, {"stock_quantity": 20})
+        self.assertEqual(self.call("patch", f"{PRODUCTS}{self.pid}/", self.artisan, {"stock_quantity": 20, "expected_stock_quantity": 5}).status_code, 200)
         self.order("cod")
         self.pay(self.another("key-0000000000000002", "simulated"))  # a paid one reads its events
         self.cancel(self.another("key-0000000000000003"))

@@ -206,7 +206,7 @@ class LifecycleAndFieldTests(ProductCase):
         self.assertEqual((ready["production_mode"], ready["is_customizable"], ready["prep_time"]), ("ready_made", True, None))
         pid = ready["id"]
         self.img(self.artisan, pid)
-        self.call("patch", f"{PRODUCTS}{pid}/", self.artisan, {"stock_quantity": None})
+        self.assertEqual(self.call("patch", f"{PRODUCTS}{pid}/", self.artisan, {"stock_quantity": None, "expected_stock_quantity": 5}).status_code, 200)
         self.assertEqual(self.act(pid, "publish").json()["error"]["codes"]["stock_quantity"], ["required"])
         mode = self.call("patch", f"{PRODUCTS}{pid}/", self.artisan, {"production_mode": "made_to_order", "prep_time_value": 2, "prep_time_unit": "hours"})
         self.assertEqual((mode.json()["stock_quantity"], mode.json()["prep_time"]["unit"]), (None, "hours"))
@@ -214,7 +214,7 @@ class LifecycleAndFieldTests(ProductCase):
 
     def test_a_published_listing_cannot_be_edited_into_an_invalid_one(self):
         pid = self.live()
-        for bad in ({"title": ""}, {"description": " "}, {"price_iqd": None}, {"production_mode": "made_to_order"}):
+        for bad in ({"title": ""}, {"description": " "}, {"price_iqd": None}, {"production_mode": "made_to_order", "expected_stock_quantity": 5}):
             self.assertEqual(self.call("patch", f"{PRODUCTS}{pid}/", self.artisan, bad).status_code, 400, bad)
         self.assertEqual(Product.objects.get(pk=pid).title, "Blue bowl")  # nothing half saved
         self.assertEqual(self.call("patch", f"{PRODUCTS}{pid}/", self.artisan, {"title": "Better bowl"}).status_code, 200)

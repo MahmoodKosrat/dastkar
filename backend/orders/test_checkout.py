@@ -178,9 +178,9 @@ class PlacingTests(CheckoutCase):
         r = self.place(body)
         self.assertError(r, 400, "checkout_blocked")
         self.assertCode(r, "unavailable", line)
-        self.call("patch", url, self.artisan, {"is_available": True, "stock_quantity": 1})
+        self.assertEqual(self.call("patch", url, self.artisan, {"is_available": True, "stock_quantity": 1, "expected_stock_quantity": 5}).status_code, 200)
         self.assertCode(self.place(body), "insufficient_stock", line)
-        self.call("patch", url, self.artisan, {"stock_quantity": 5})
+        self.assertEqual(self.call("patch", url, self.artisan, {"stock_quantity": 5, "expected_stock_quantity": 1}).status_code, 200)
         self.act(self.pid, "hide")
         self.assertCode(self.place(body), "not_available", line)
         self.assertCode(self.preview(), "not_available", line)
@@ -343,7 +343,7 @@ class CheckoutRaceTests(TransactionTestCase):
         self.assertEqual(self.state(), (1, 1, 1), results)
 
     def test_against_a_stock_edit(self):
-        results = self.run_threads(self.job(self.buyer()), lambda: products.update_product(self.user, self.product.pk, {"stock_quantity": 0}))
+        results = self.run_threads(self.job(self.buyer()), lambda: products.update_product(self.user, self.product.pk, {"stock_quantity": 0, "expected_stock_quantity": 1}))
         self.assertIn(self.state(), [(1, 1, 1), (0, 0, 0)], results)  # either the order or the edit
         self.assertEqual(sum(isinstance(r, Exception) for r in results), 1, results)
 

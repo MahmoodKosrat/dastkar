@@ -24,7 +24,7 @@ class AssignCase(Base):
     def setUp(self):
         super().setUp()
         prune(everything=True)  # throttle counters outlive a test
-        self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 40})
+        self.assertEqual(self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 40, "expected_stock_quantity": 5}).status_code, 200)
         self.assertEqual(self.call("put", POINT, self.artisan, PICKUP).status_code, 200)
         # A recipient whose name appears nowhere else, so a leak cannot hide behind the shop's name.
         r = self.call("patch", f"/api/addresses/{self.address}/", self.me, {"recipient_name": "Zhiyan Recipient"})

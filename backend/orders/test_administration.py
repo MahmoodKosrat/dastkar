@@ -64,7 +64,7 @@ class AdminOrderTests(tp.Case):
         self.assertEqual((row["customer_name"], row["area"]), (self.me.full_name, {"city": "Erbil", "district": "Ankawa"}))
 
     def test_search_and_filters(self):
-        self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 20})
+        self.assertEqual(self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 20, "expected_stock_quantity": 5}).status_code, 200)
         first = self.order_for()
         self.add(self.pid, 1)
         second = self.order_for("pickup", "simulated", key="key-0000000000000002")
@@ -176,7 +176,7 @@ class AdminOrderTests(tp.Case):
         self.assertEqual((Notification.objects.count(), OrderEvent.objects.count()), before)
 
     def test_statistics_count_delivered_value_only_for_delivered_orders(self):
-        self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 20})
+        self.assertEqual(self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 20, "expected_stock_quantity": 5}).status_code, 200)
         delivered = self.order_for()
         self.to(delivered, "confirm", "prepare", "dispatch", "complete")
         for key, steps in (("key-0000000000000002", ("reject",)), ("key-0000000000000003", ("confirm", "cancel")), ("key-0000000000000004", ())):
@@ -191,7 +191,7 @@ class AdminOrderTests(tp.Case):
         self.assertNotIn("revenue", orders)
 
     def test_queries_do_not_grow_with_the_orders(self):
-        self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 50})
+        self.assertEqual(self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 50, "expected_stock_quantity": 5}).status_code, 200)
         first = self.order_for()
         self.to(first, "confirm")
 
@@ -360,7 +360,7 @@ class AdminRaceTests(TransactionTestCase):
 
 class ExpiryLimitTests(tp.Case):
     def test_a_request_expires_at_most_its_limit_oldest_first(self):
-        self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 20})
+        self.assertEqual(self.call("patch", f"/api/artisans/products/{self.pid}/", self.artisan, {"stock_quantity": 20, "expected_stock_quantity": 5}).status_code, 200)
         made = []
         for n in range(3):
             self.add(self.pid, 1)

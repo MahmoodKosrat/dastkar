@@ -11,6 +11,7 @@ import '../l10n.dart';
 import '../messages.dart';
 import '../models.dart';
 import '../picker.dart';
+import '../reports.dart' show isUncertain;
 import '../session.dart';
 import '../widgets.dart';
 import 'product_public.dart';
@@ -360,6 +361,13 @@ class _ProductEditorState extends State<ProductEditor> {
   final _price = TextEditingController();
   final _discount = TextEditingController();
   final _stock = TextEditingController();
+  // The figure that filled the field. It goes with a change of stock, so the server can tell it is old: never
+  // take it from `_product`, which later answers replace while the field stays.
+  int? _stockSeen;
+  // A save that carried stock got no real answer, so it may have been stored: the product is read before anything is
+  // sent again. The figure alone cannot show it, as deliveries may have brought the stock back to the old number.
+  bool _unconfirmed = false;
+  bool _noAnswer = false; // the save just made got none
   final _prep = TextEditingController();
   final _text = <String, TextEditingController>{};
   final _values = <String, Object?>{}; // booleans and choices
@@ -408,7 +416,7 @@ class _ProductEditorState extends State<ProductEditor> {
       _description.text = p.description;
       _price.text = p.price?.toString() ?? '';
       _discount.text = p.discount?.toString() ?? '';
-      _stock.text = p.stock?.toString() ?? '';
+      _showStock(p.stock);
       _prep.text = p.prepValue?.toString() ?? '';
       _mode = p.mode;
       _unit = p.prepUnit.isEmpty ? 'days' : p.prepUnit;
@@ -478,33 +486,89 @@ class _ProductEditorState extends State<ProductEditor> {
   };
 
   String _snapshot(int step) => jsonEncode(_fields(step));
-  bool get _dirty => _product != null && [for (var s = 0; s <= 4; s++) s].any((s) => _saved[s] != _snapshot(s));
+  bool get _dirty => _product != null && (_unconfirmed || [for (var s = 0; s <= 4; s++) s].any((s) => _saved[s] != _snapshot(s)));
 
-  /// Saves the fields of [step]; false if the server refused them (everything typed stays).
+  void _showStock(int? stock) {
+    _stock.text = stock?.toString() ?? '';
+    _stockSeen = stock;
+  }
+
+  /// [fields] as the server takes them: an unedited stock is left out; a sent one (also the null of made to order,
+  /// which clears it) carries the figure that was on screen.
+  Map<String, Object?> _toSend(Map<String, Object?> fields) {
+    if (!fields.containsKey('stock_quantity')) return fields;
+    if (_mode == 'ready_made' && fields['stock_quantity'] == _stockSeen) return {...fields}..remove('stock_quantity');
+    return {...fields, 'expected_stock_quantity': _stockSeen};
+  }
+
+  /// The product as it is now, with its stock (and the mode that shows it) on screen; the rest typed stays.
+  void _takeCurrent(Product current) {
+    _product = current;
+    _mode = current.mode;
+    _showStock(current.stock);
+  }
+
+  /// Saves the fields of [step]; false if they were not saved, or are not known to be. Everything typed stays, except
+  /// a stock figure that is no longer true: the current one takes its place, so it is not sent again unseen.
   Future<bool> _save(int step) async {
     final fields = _fields(step);
     if (fields.isEmpty) return true;
     if (_product == null && step != 0) return true;
     final sent = _snapshot(step);
+    final body = _toSend(fields);
     setState(() {
       _busy = true;
       _error = null;
       _saveFailed = false;
     });
     try {
-      final product = _product == null ? await _api.createProduct(fields) : await _api.saveProduct(_product!.id, fields);
+      if (_unconfirmed) {
+        final current = await _api.product(_product!.id);
+        if (!mounted) return false;
+        // Saved since the screen was filled, perhaps by the unanswered save: show it and send nothing.
+        if (current.updatedAt != _product!.updatedAt) {
+          setState(() {
+            _takeCurrent(current);
+            _unconfirmed = false;
+            _error = const ApiError('stock_maybe_saved');
+          });
+          return false;
+        }
+      }
+      final product = _product == null ? await _api.createProduct(body) : await _api.saveProduct(_product!.id, body);
       if (!mounted) return true;
       setState(() {
         _product = product;
+        // What was sent is what the field shows. The answer may already be lower (a delivery after the save).
+        if (body.containsKey('stock_quantity')) _stockSeen = body['stock_quantity'] as int?;
+        _unconfirmed = false;
         _saved[step] = sent;
         if (step == 0) _saved[0] = _snapshot(0);
       });
       return true;
     } on ApiError catch (e) {
+      final noAnswer = isUncertain(e);
+      if (noAnswer && body.containsKey('stock_quantity')) _unconfirmed = true;
+      var said = e;
+      Product? current;
+      if (e.code == 'stock_changed') {
+        // The figure that differs may be this person's own, from a save whose answer was lost.
+        if (_unconfirmed) said = const ApiError('stock_maybe_saved');
+        try {
+          current = await _api.product(_product!.id);
+        } on ApiError catch (unread) {
+          said = unread; // the old figure stays, so the next try is refused too
+        }
+      }
       if (mounted) {
         setState(() {
-          _error = e;
-          _saveFailed = true;
+          _error = said;
+          _saveFailed = current == null;
+          _noAnswer = noAnswer;
+          if (current != null) {
+            _takeCurrent(current);
+            _unconfirmed = false;
+          }
         });
       }
       return false;
@@ -515,7 +579,8 @@ class _ProductEditorState extends State<ProductEditor> {
 
   Future<void> _goTo(int step) async {
     if (_busy) return;
-    if (_saved[_step] != _snapshot(_step) && !await _save(_step)) return;
+    // Unconfirmed: read before leaving, though the old number typed back makes the step look unchanged.
+    if ((_unconfirmed || _saved[_step] != _snapshot(_step)) && !await _save(_step)) return;
     if (mounted) setState(() => _step = step);
   }
 
@@ -966,7 +1031,7 @@ class _ProductEditorState extends State<ProductEditor> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     LinearProgressIndicator(value: (_step + 1) / _steps.length),
-                    if (_saveFailed) Notice.error(context.tr(T.saveFailedKeep)),
+                    if (_saveFailed) Notice.error(context.tr(_noAnswer ? T.saveUnconfirmed : T.saveFailedKeep)),
                     if (_error != null && _error!.fieldCodes.isEmpty) Notice.error(errorText(context, _error!)),
                     if (_error != null && _error!.fieldCodes.isNotEmpty && !_saveFailed) Notice.error(errorText(context, _error!)),
                     if (_error != null && _saveFailed && _error!.fieldCodes.isNotEmpty) Notice.error(errorText(context, _error!)),

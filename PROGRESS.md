@@ -31,6 +31,15 @@ Not built at that point (later phases built some of these, see the sections belo
 - **Obligations carried forward:** Stage 12.5 (screens), Stage 12.6 (the comprehensive regression), native-speaker review of the Kurdish and Arabic texts, visual inspection, physical-device and screen-reader testing, Phase 13 and the earlier Phase 11 and 12 follow-ups.
 - **Next (at that time):** the owner's decision on Stage 12.5 (below), then Stage 12.6 only on instruction. Both are approved; Phase 12 closed on 21 December 2026.
 
+## Remediation Stage 10: a stale edit cannot restore sold stock (built and owner-approved 25 December 2026)
+
+- **Fixed:** the second audit's N1 (High). Saving a product could write back the stock the editor had opened with, after deliveries had lowered it. Reproduced on the old code: a stock of 3 was saved as 5.
+- **Now:** a change of stock also sends the figure that was seen; a different one answers `409 stock_changed` and saves nothing ([docs/artisans.md](docs/artisans.md#products-phase-4)). No migration.
+- **Lost replies (corrected after review):** a save that was stored but never answered could be sent again after deliveries and restore sold units. The editor now reads the product before sending anything after such a save, and says it could not confirm it.
+- **Deploy app and server together:** an older app cannot save the pricing step of a ready-made product.
+- **Verified:** [results](docs/testing-report.md#remediation-stage-10-stale-stock-edits-25-december-2026). Checked on the emulator in three languages; the full suites are due in A.6.
+- **Older behaviour, not changed:** a switch to made to order refused for reserved units does not say why on the screen; an order placed at the moment of such a switch becomes a made-to-order one; a lost reply when first creating a draft can leave two drafts.
+
 ## Category suggestions (built 24 December 2026; technically approved by the owner)
 
 - **Built:** an Artisan proposes a missing category; a category manager answers once, and the answer is audited. Approving creates no category; rejecting needs a reason; a restricted Artisan may still suggest; only the identical answer may be sent again ([docs/catalog.md](docs/catalog.md#category-suggestions)). App screens in three languages (Kurdish and Arabic are drafts).

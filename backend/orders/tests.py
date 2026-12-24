@@ -47,14 +47,14 @@ class InventoryTests(ProductCase):
         pid = self.live(stock_quantity=5)
         reserve(pid, 3)
         url = f"{PRODUCTS}{pid}/"
-        for bad in ({"stock_quantity": 2}, {"stock_quantity": None}):
+        for bad in ({"stock_quantity": 2, "expected_stock_quantity": 5}, {"stock_quantity": None, "expected_stock_quantity": 5}):
             self.assertCode(self.call("patch", url, self.artisan, bad), "below_reserved", "stock_quantity")
         change = {"production_mode": "made_to_order", "prep_time_value": 2, "prep_time_unit": "days"}
-        self.assertCode(self.call("patch", url, self.artisan, change), "has_reservations", "production_mode")
-        self.assertEqual(self.call("patch", url, self.artisan, {"stock_quantity": 3}).status_code, 200)
+        self.assertCode(self.call("patch", url, self.artisan, change | {"expected_stock_quantity": 5}), "has_reservations", "production_mode")
+        self.assertEqual(self.call("patch", url, self.artisan, {"stock_quantity": 3, "expected_stock_quantity": 5}).status_code, 200)
         self.assertEqual(self.call("patch", url, self.artisan, {"reserved_quantity": 0}).status_code, 400)  # not editable
         reserve(pid, 0)
-        self.assertEqual(self.call("patch", url, self.artisan, change).status_code, 200)
+        self.assertEqual(self.call("patch", url, self.artisan, change | {"expected_stock_quantity": 3}).status_code, 200)
 
     def test_delivery_fee_is_a_whole_nonnegative_number_set_by_the_owner(self):
         shop = "/api/artisans/shop/"
@@ -158,7 +158,7 @@ class CartTests(ProductCase):
         self.assertEqual(self.add(quantity=0).status_code, 400)
         self.add(quantity=5)
         self.assertCode(self.add(), "insufficient_stock", "quantity")  # 5 + 1
-        self.call("patch", f"{PRODUCTS}{self.pid}/", self.artisan, {"stock_quantity": 2})
+        self.assertEqual(self.call("patch", f"{PRODUCTS}{self.pid}/", self.artisan, {"stock_quantity": 2, "expected_stock_quantity": 5}).status_code, 200)
         line = self.cart()["items"][0]
         self.assertEqual((line["issues"], line["max_quantity"], self.cart()["ready"], self.cart()["subtotal_iqd"]), (["insufficient_stock"], 2, False, 0))
         url = f"{ITEMS}{self.pid}/"

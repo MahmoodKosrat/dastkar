@@ -2259,3 +2259,25 @@ On a restore of a fresh verified backup (`scripts/backup-db.ps1`, 65 migrations)
 - **Rollback guards,** on clones: `catalog` 0003 refuses with one suggestion and reverses and reapplies when empty. `accounts` 0016 refuses while an account waits for activation, but 0018 and 0017 are already reversed by then, so every session is gone (0017 has no guard; [rolling back](database-backup.md#rolling-back-the-code-past-phase-a5-mandatory) is the only supported way). With nothing waiting, back to 0015 and forward again works.
 - **Evaluation demo database** (read only): 69 migrations recorded and the same table, except `category_suggestion_rejection_reason` is missing. No suggestions stored.
 - **Not run:** the full suites (due in A.6), the compose rehearsal and drill, live end-to-end scripts, the emulator.
+
+## Remediation Stage 10: stale stock edits (25 December 2026)
+
+Built on `36341ac`, on a throwaway PostgreSQL container and throwaway media folders.
+
+- **Reproduced first, on unchanged code:** with 5 in stock, 2 delivered, the save an open editor sends answered 200 and the stock went from 3 back to 5.
+- **New server tests (7):** five failed first. The other two already held and guard against regressions: new reservations are no conflict, and an edit that commits before a completion loses nothing to it.
+- **New app tests (5, and one assertion added to an existing test):** each failed first. One was found in review: a delivery between a save and its answer must not change the figure the editor believes it shows.
+- **Older tests:** the calls in nine files that change stock now send the figure; setup calls among them now check the answer.
+- **Backend, targeted:** `artisans`, `orders`, `deliveries`, `customorders`, `marketplace` and `messaging.test_lock_audit`: 681 passed; no new migration detected. The modules that share the changed test setups (`dastkar.test_params`, `dastkar.test_hostile_input`, `catalog.test_concurrency`, `push.tests`, `reviews.test_paths`): 79 passed.
+- **Flutter:** analyzer clean; 763 passed, 9 skipped (they need a live server).
+- **Live check:** the app's own API client against this code's server: a figure changed elsewhere was refused with nothing saved, and the current one was accepted.
+- **Not run:** the full backend suite (due in A.6), an emulator or phone, the live end-to-end scripts. Kurdish and Arabic are drafts.
+
+### Corrections after review (same day)
+
+- **A gap in the first version:** stock 5, a save of 7 stored but its reply lost, two delivered (5 again), and the next press sent 7 once more; the server rightly saw a matching figure and two sold units came back. The editor now reads the product first after such a save. Its new tests failed before the change, except the one for a save that never landed, which guards the resend.
+- **Concurrency (server, 11 new tests):** two editors and four simultaneous edits from one figure have one winner; a new order or a cancellation against an edit, in both orders, keeps reservations inside the stock; a switch to made to order against a new order or a completion is refused or reserves nothing; a refused figure leaves every field, attribute value and `updated_at` as they were. With the comparison disabled, eight of the conflict tests failed; restored, all passed. No product code on the server changed.
+- **Targeted tests only:** `orders.test_fulfillment`, `orders.tests`, `orders.test_checkout`, `artisans.test_products`: 144 passed, no migration detected. App: analyzer clean; product, reports, app and marketplace tests: 146 passed. The wider runs above predate these changes and were not repeated.
+- **Emulator** (API 37, a throwaway server from this branch, behind a proxy that can discard a save's reply): in English, Kurdish Sorani and Arabic, the pricing step with reserved units, the lost reply, the next press showing the current figure with no second save, a conflict with another device, and the switch to made to order refused while units are reserved. In English the reserved order was delivered in between, so the stock read the old number again; nothing was resent. In Arabic, after delivery, a switch from the old figure was refused and the next one accepted.
+- **After the emulator run:** typing the old number back after a lost reply left the step, or the editor, without reading the product. It now reads first, and leaving asks. Covered by two widget tests that failed before; not seen on the emulator.
+- **Found there, older than this stage, not changed:** the refused switch says only that details need attention, not that units are reserved.
