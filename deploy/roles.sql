@@ -88,7 +88,8 @@ SELECT format('GRANT SELECT (%s) ON public.%I TO dastkar_push', string_agg(quote
                             'preferred_language']),
     ('artisans_notification', ARRAY['id', 'user_id', 'kind', 'read_at', 'target_type', 'target_id']),
     ('artisans_businessprofile', ARRAY['id', 'user_id']),
-    ('messaging_conversation', ARRAY['id', 'customer_id', 'shop_id'])) w (t, cols)
+    ('messaging_conversation', ARRAY['id', 'customer_id', 'shop_id']),
+    ('accounts_usersession', ARRAY['sid', 'user_id', 'auth_version', 'expires_at'])) w (t, cols)
   JOIN information_schema.columns c ON c.table_schema = 'public' AND c.table_name::text = w.t AND c.column_name::text = ANY (w.cols)
   GROUP BY w.t \gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO dastkar_push', t)

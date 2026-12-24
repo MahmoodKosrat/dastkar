@@ -649,7 +649,7 @@ class HistoryAndReuseTests(ArtisanTestCase):
         )  # fmt: skip
         self.assertEqual(r.status_code, 200, r.content)
         self.client.post("/api/auth/logout/", {"refresh": login["refresh"]}, format="json", **auth)
-        self.assertEqual(self.client.get(API + "application/", **auth).status_code, 200)  # access token alone lives on
+        self.assertEqual(self.client.get(API + "application/", **auth).status_code, 401)  # the access token ended too
         again = self.bearer(self.log_in("resume@example.com").json()["access"])
         draft = self.client.get(API + "application/", **again).json()
         self.assertEqual((draft["status"], draft["business_name"], draft["city"]), ("draft", "Half Done", "Erbil"))

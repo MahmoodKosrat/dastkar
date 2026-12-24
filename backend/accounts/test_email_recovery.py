@@ -17,7 +17,7 @@ from .audit_safe import safe_changes
 from .email_testing import (
     DISPUTE, EMAIL_ON, NEW, SEND_CODE, VERIFY, MailCase, code_in, fresh, outbox, phone, verified, work,
 )  # fmt: skip
-from .models import AccountRecovery, AuditLog, EmailBudget, EmailRequest, User
+from .models import AccountRecovery, AuditLog, EmailBudget, EmailRequest, User, UserSession
 from .test_api import LOGIN, ME, REFRESH
 from .test_rbac import PASSWORD, account
 
@@ -143,6 +143,7 @@ class FinishTests(RecoveryCase):
         self.assertEqual((user.email, user.email_claim, user.has_usable_password(), user.email_verified_at), (MOVED, "recovered", False, None))
         self.assertDead(session)
         self.assertFalse(Device.objects.filter(user=user).exists())
+        self.assertFalse(UserSession.objects.filter(user=user).exists())
         closed = AccountRecovery.objects.get()
         self.assertEqual((closed.status, closed.new_email), ("done", ""))
         self.assertEqual(

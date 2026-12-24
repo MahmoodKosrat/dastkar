@@ -15,4 +15,6 @@ urlpatterns = [
     path("password/forgot/", views.ForgotPasswordView.as_view()),
     path("password/reset/", views.ResetPasswordView.as_view()),
     path("recovery/dispute/", views.DisputeRecoveryView.as_view()),
+    path("sessions/", views.SessionListView.as_view()),
+    path("sessions/<uuid:ref>/end/", views.EndSessionView.as_view()),
 ]

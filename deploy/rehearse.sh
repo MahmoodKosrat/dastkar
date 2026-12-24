@@ -109,6 +109,11 @@ ENV
     expect "all three commands ran" "$(grep -c -E 'Expired [0-9]+ order|Expired [0-9]+ custom|Pruned [0-9]+ rate' <<<"$JOB_OUT")" 3
     expect "the old counter is gone, the live one is not" "$(sqla "select string_agg(key, ',' order by key) from dastkar_throttlebucket where key like 'rehearsal-%'")" "rehearsal-live"
     sqla "delete from dastkar_throttlebucket where key = 'rehearsal-live'" > /dev/null
+    echo "-- the five-minute job: sessions"
+    sqla "insert into accounts_usersession (sid, ref, user_id, auth_version, platform, signed_in_at, last_used_at, expires_at) select v.sid, gen_random_uuid(), u.id, 0, 'unknown', now(), now(), v.until from accounts_user u, (values ('rehearsal-old', now() - interval '1 day'), ('rehearsal-live', now() + interval '1 day')) v (sid, until) where u.is_superuser" > /dev/null
+    job expire
+    expect "the ended session is gone, the live one is not" "$(sqla "select string_agg(sid, ',' order by sid) from accounts_usersession where sid like 'rehearsal-%'")" "rehearsal-live"
+    sqla "delete from accounts_usersession where sid = 'rehearsal-live'" > /dev/null
     echo "-- the daily job: expired session records"
     sqla "insert into token_blacklist_outstandingtoken (user_id, jti, token, created_at, expires_at) select id, v.jti, '', now() - interval '10 days', v.until from accounts_user, (values ('rehearsal-old', now() - interval '3 days'), ('rehearsal-live', now() + interval '3 days')) v (jti, until) where is_superuser" > /dev/null
     job tokens

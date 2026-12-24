@@ -21,6 +21,8 @@ Base URL in development: `http://127.0.0.1:8000/api` (Android emulator: `http://
 | POST | `/auth/password/forgot/` | none | `200` |
 | POST | `/auth/password/reset/` | none | `200` |
 | POST | `/auth/recovery/dispute/` | access token | `200` |
+| GET | `/auth/sessions/` | access token | `200` |
+| POST | `/auth/sessions/<ref>/end/` | access token | `204` |
 
 ## Tokens
 
@@ -31,8 +33,8 @@ Base URL in development: `http://127.0.0.1:8000/api` (Android emulator: `http://
 
 - Every refresh returns a **new refresh token** and revokes the one sent. Store the new one, and never send two refresh requests with the same token.
 - A user who refreshes at least once every 7 days stays logged in.
-- Logout revokes that refresh token only. Other devices stay logged in.
-- **An access token keeps working after logout until it expires (up to 15 minutes).** The app must discard both tokens on logout.
+- Logout ends that session only: its refresh **and** access tokens are refused from then on. Other devices stay logged in.
+- Every sign-in is a [session](#sessions) with a row in the database. A token whose session has no row is refused, and no token ever brings a row back.
 - Deactivating, suspending or deleting an account ends every session for good: access and refresh tokens are refused at once, and reactivating the account does not bring them back. Both carry the account's authentication version (claim `ver`), which the database raises when the account stops being active. A token without it (issued before `accounts` 0013) is refused: `401 token_not_valid`, then sign in again.
 - Changing a password rejects access tokens issued before the change.
 - No refresh token is stored: the outstanding list keeps only its id and expiry, written empty by the application and blanked again by a trigger (`accounts` 0015). Revocation is by id.
@@ -184,6 +186,25 @@ A wrong current password is `400` with `codes.current_password` `["wrong_passwor
 
 An access token from before is then refused with `401` `password_changed` after a password change, and `token_not_valid` after signing out everywhere else. A client with requests in flight must treat both the same way. The app holds its other requests while the tokens are replaced, never sends the change a second time, and signs out with its own message when it cannot tell whether a password changed.
 
+## Sessions
+
+One row per sign-in (`accounts_usersession`, Phase A.5), created only when a session starts: register, sign in, a password change and signing out other devices. It is checked on every request and refresh, and deleting it ends the session at once (from the next request; one already running may finish).
+
+`GET /auth/sessions/` lists **your own** sessions that still work, paginated (25 a page), the one used last first:
+
+```json
+{ "count": 2, "next": null, "previous": null, "results": [
+  { "ref": "7c0d2c1e-6a0a-4b7d-9a55-1f0b5b2f9a10", "platform": "android", "signed_in_at": "...", "last_used_at": "...", "current": true } ] }
+```
+
+`POST /auth/sessions/<ref>/end/` with `current_password` ends one of your **other** sessions and removes its phone from push notifications. Checked in this order: the Super Admin gets `403` (they can look, not end); a `ref` that is not one of your live sessions gets `404`, someone else's included; the session you are using gets `400` `codes.non_field_errors` `["current_session"]` (log out instead); only then is the password looked at.
+
+- `platform` is `android`, `ios`, `web` or `unknown`. The app names it in an `X-Dastkar-Platform` header at sign-in and registration; anything else is stored as `unknown`. It is the client's claim, for display only. No address, location, browser string or device model is stored.
+- `last_used_at` is written at sign-in and at each refresh only, so it is accurate to about 15 minutes.
+- Signing out other devices, a password change or reset, an account recovery, suspension, deactivation, deletion and `recover_superadmin` delete the rows. `dastkar.sh job expire` prunes expired ones; `rotate-key` deletes all of them.
+- **Rolling the code back to before Phase A.5 has a [mandatory procedure](database-backup.md#rolling-back-the-code-past-phase-a5-mandatory).** Without it, earlier code accepts a session ended on its own again: its refresh token until it expires (7 days).
+- Django's `manage.py changepassword` is replaced by `accounts/management/commands/changepassword.py`: it ends every session and phone registration of the account, as a password reset does. It writes no audit entry. The replacement works only while `accounts` is listed before `django.contrib.auth` in `INSTALLED_APPS`.
+
 ## Email verification and forgotten passwords
 
 Email is off unless the server sets `DJANGO_EMAIL_DELIVERY=smtp`; then every endpoint below answers `503 email_unavailable` to everyone. Emailed codes have 8 digits, work once, for 15 minutes, and allow 5 wrong tries. A code dies when the account's email, password, session version or status changes. The server keeps only a keyed hash of it.
@@ -239,7 +260,7 @@ Rely on `code`, `codes` and the field names; messages are English and may change
 | Login | 10 per minute | Client address |
 | Login | 20 per hour | Email address |
 | Refresh and logout (shared) | 30 per minute | Client address |
-| Password change, sign out everywhere else, email or phone change (shared) | 10 per hour | Account |
+| Password change, sign out everywhere else, email or phone change, ending a session, verifying an address, objecting to a recovery (shared) | 10 per hour | Account |
 | Changing your own name (a `PATCH` with `full_name`) | 10 per hour | Account |
 | Asking for a verification code | 3 per hour, 10 per day (\*) | Account |
 | Forgot password | 10 per hour | Client address |
@@ -283,7 +304,7 @@ Before production: serve over HTTPS only and use a strong, private `DJANGO_SECRE
 
 ## Not included yet
 
-Phone verification, a list of signed-in devices and deleting your own account. After `manage.py changepassword`, old access tokens are rejected, including any obtained by refreshing an old refresh token. The Super Admin recovery command also revokes refresh tokens ([details](user-management.md#password-recovery)).
+Phone verification, the app screen for the session list (Stage A.5b) and deleting your own account. After `manage.py changepassword` or the Super Admin recovery command, every token from before is refused ([details](user-management.md#password-recovery)).
 
 ## Tests
 

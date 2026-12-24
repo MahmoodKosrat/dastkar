@@ -1,5 +1,6 @@
 """Phase 7: security review regression tests (attacks, sanitization, integration)."""
 
+from dastkar.testing import signed_in
 from django.test import SimpleTestCase
 
 from accounts.audit_safe import safe_changes
@@ -61,12 +62,13 @@ class ShopListTests(ProductCase):
         return r.json()
 
     def test_query_count_does_not_grow_with_the_page(self):
-        self.listing()  # warm up caches such as content types and permissions
-        with CaptureQueriesContext(connection) as one:
-            self.listing()
+        with signed_in(self.reviewer):
+            self.listing()  # warm up caches such as content types and permissions
+            with CaptureQueriesContext(connection) as one:
+                self.listing()
         for _ in range(5):
             self.live(self.approved_artisan())
-        with CaptureQueriesContext(connection) as six:
+        with signed_in(self.reviewer), CaptureQueriesContext(connection) as six:
             data = self.listing()
         self.assertEqual(data["count"], 6)
         self.assertEqual(len(six), len(one), [q["sql"][:80] for q in six.captured_queries])  # no query per row
@@ -418,9 +420,10 @@ class RaceTests(TransactionTestCase):
 
 class PublicListQueryTests(ProductCase):
     def count(self, url, user=None):
-        self.call("get", url, user)  # warm up
-        with CaptureQueriesContext(connection) as q:
-            r = self.call("get", url, user)
+        with signed_in(*([user] if user else [])):
+            self.call("get", url, user)  # warm up
+            with CaptureQueriesContext(connection) as q:
+                r = self.call("get", url, user)
         self.assertEqual(r.status_code, 200)
         return len(q), r.json()
 

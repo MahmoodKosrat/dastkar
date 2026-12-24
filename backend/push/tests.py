@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import timedelta
 from io import StringIO
+from unittest.mock import patch
 
 from django.core.management import call_command
 from django.db import connection, transaction
@@ -16,13 +17,14 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts import services as accounts
-from accounts.models import AuditLog, User
+from accounts.models import AuditLog, User, UserSession
 from accounts.serializers import LoginSerializer
 from accounts.tests import PASSWORD, make_superuser, make_user
 from accounts.tokens import RefreshToken
 from artisans import test_products as tp
 from artisans.models import Notification
 from dastkar import checks
+from dastkar.throttling import prune
 from messaging import services as messaging
 from messaging.helpers import World, key
 
@@ -166,15 +168,14 @@ class RegistrationTests(TestCase):
             self.assertEqual(register(client, **bad).status_code, 400, bad)
         self.assertEqual(Device.objects.count(), 0)
 
-    def test_a_session_from_before_this_change_gets_its_id_at_the_next_refresh(self):
+    def test_a_token_without_a_session_neither_registers_nor_gets_one_by_refreshing(self):
         old = RefreshToken.for_user(self.user)
         del old.payload["sid"]
         client = APIClient()
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {old.access_token}")
-        self.assertEqual((register(client).status_code, code(register(client))), (409, "session_outdated"))
-        rotated = APIClient().post("/api/auth/refresh/", {"refresh": str(old)}, format="json").json()
-        client.credentials(HTTP_AUTHORIZATION=f"Bearer {rotated['access']}")
-        self.assertEqual(register(client).status_code, 200)
+        self.assertEqual(register(client).status_code, 401)
+        self.assertEqual(APIClient().post("/api/auth/refresh/", {"refresh": str(old)}, format="json").status_code, 401)
+        self.assertEqual(Device.objects.count(), 0)
 
     def test_a_refresh_keeps_the_session_and_moves_the_expiry_with_it(self):
         client, refresh = phone(self.user)
@@ -226,8 +227,9 @@ class RegistrationTests(TestCase):
         register(client)
         response = APIClient().post("/api/auth/logout/", {"refresh": str(refresh)}, format="json")  # no access token needed
         self.assertEqual((response.status_code, Device.objects.count()), (204, 0))
-        late = register(client)  # its access token still works for a few minutes
-        self.assertEqual((late.status_code, code(late)), (409, "session_ended"))
+        self.assertEqual(register(client).status_code, 401)  # the access token ends with the session
+        with self.assertRaises(registration.SessionEnded):  # and a request that had passed that check before
+            registration.register(self.user, refresh.access_token, FID, SECRET, "android")
         self.assertEqual(register(phone(self.user)[0]).status_code, 200)  # a new sign-in is a new session
 
     def test_one_phone_s_refresh_and_sign_out_leave_the_account_s_other_phone_alone(self):
@@ -326,6 +328,9 @@ class WorkerTests(Stubbed, TestCase):
             "staff now": lambda row: User.objects.filter(pk=self.user.pk).update(is_staff=True),
             "suspended": lambda row: suspended(),
             "old notice": lambda row: Outbox.objects.update(expires_at=timezone.now() - timedelta(seconds=1)),
+            "session ended, its phone not yet removed": lambda row: UserSession.objects.all().delete(),
+            "session past its end": lambda row: UserSession.objects.update(expires_at=timezone.now()),
+            "session of an earlier version": lambda row: UserSession.objects.update(auth_version=self.user.auth_version + 1),
         }
         for name, change in cases.items():
             with self.subTest(name), transaction.atomic():
@@ -569,3 +574,70 @@ class CommandTests(TestCase):
             self.assertTrue(any("FCM_BASE_URL" in e for e in checks.production_errors()))
         with override_settings(DEBUG=False, PUSH_PROVIDER="carrier-pigeon"):
             self.assertTrue(any("DJANGO_PUSH_PROVIDER" in e for e in checks.production_errors()))
+
+
+@ON
+class SessionPushTests(Stubbed, TransactionTestCase):
+    """Phase A.5: a phone gets pushes only while its session is recorded."""
+
+    run_threads = tp.ProductConcurrencyTests.run_threads
+
+    def setUp(self):
+        super().setUp()
+        self.user = person(1)
+        self.phone_, self.refresh = phone(self.user)
+        self.other, _ = phone(self.user)
+        self.assertEqual(register(self.phone_).status_code, 200)
+
+    def end_the_phones_session(self, by=None):
+        ref = UserSession.objects.get(sid=self.refresh["sid"]).ref
+        return (by or self.other).post(f"/api/auth/sessions/{ref}/end/", {"current_password": PASSWORD}, format="json")
+
+    def sent_after_a_notice(self):
+        self.stub.sent.clear()
+        notice(self.user)
+        worker.run_once(self.sender)
+        return [message["fid"] for message in self.stub.sent]
+
+    def test_a_failed_cleanup_still_sends_the_ended_phone_nothing(self):
+        def rename(table, to):
+            with connection.cursor() as cursor:
+                cursor.execute(f"ALTER TABLE {table} RENAME TO {to}")
+
+        rename("push_endedsession", "push_endedsession_away")
+        try:
+            with self.assertLogs("push", "WARNING"):
+                self.assertEqual(self.end_the_phones_session().status_code, 204)
+        finally:
+            rename("push_endedsession_away", "push_endedsession")
+        self.assertTrue(Device.objects.exists())  # the step beside the ending failed
+        self.assertEqual(self.sent_after_a_notice(), [])
+
+    def test_a_password_changed_on_the_server_forgets_the_account_s_phones_and_nobody_else_s(self):
+        stranger, _ = phone(person(2))
+        self.assertEqual(register(stranger, FID2, OTHER_SECRET).status_code, 200)
+        with patch("getpass.getpass", return_value="Changed-Horse-57"):
+            call_command("changepassword", self.user.email, stdout=StringIO())
+        self.assertEqual(self.sent_after_a_notice(), [])
+        self.assertEqual(list(Device.objects.values_list("installation_id", flat=True)), [FID2])
+        self.assertEqual(register(self.phone_).status_code, 401)
+
+    def test_the_phone_that_changes_its_password_keeps_its_registration_and_its_pushes(self):
+        r = self.phone_.post(
+            "/api/auth/password/", {"current_password": PASSWORD, "new_password": "Another-Horse-47"}, format="json"
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(Device.objects.get().session, RefreshToken(r.json()["refresh"])["sid"])
+        self.assertEqual(self.sent_after_a_notice(), [FID])
+
+    def test_registering_while_the_session_is_ended_leaves_nothing_to_send_to(self):
+        for n in range(8):
+            phone_, refresh = phone(self.user)
+            fid = f"fid-{n:018d}"
+            ref = UserSession.objects.get(sid=refresh["sid"]).ref
+            results = self.run_threads(
+                lambda: register(phone_, fid).status_code,
+                lambda: self.other.post(f"/api/auth/sessions/{ref}/end/", {"current_password": PASSWORD}, format="json").status_code,
+            )  # fmt: skip
+            self.assertFalse(Device.objects.filter(installation_id=fid).exists(), results)
+            prune(everything=True)  # password checks are limited per account

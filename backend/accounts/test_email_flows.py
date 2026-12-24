@@ -18,7 +18,7 @@ from .email_testing import (
     DISPUTE, EMAIL_ON, FORGOT, NEW, RESET, SEND_CODE, VERIFY, MailCase, code_in, codes, fresh, outbox, phone, verified,
     work,
 )  # fmt: skip
-from .models import AuditLog, EmailRequest, User
+from .models import AuditLog, EmailRequest, User, UserSession
 from .test_api import LOGIN, ME
 from .test_rbac import PASSWORD, account
 
@@ -155,6 +155,7 @@ class ResetTests(MailCase):
         self.assertDead(here)
         self.assertDead(there)
         self.assertFalse(Device.objects.filter(user=user).exists())
+        self.assertFalse(UserSession.objects.filter(user=user).exists())
         self.assertEqual(self.post(LOGIN, {"email": user.email, "password": PASSWORD}).status_code, 401)
         self.sign_in(user, NEW)
         self.assertEqual(AuditLog.objects.get().changes, {"credentials_reset": [False, True]})

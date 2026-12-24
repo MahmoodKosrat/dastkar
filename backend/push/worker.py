@@ -11,6 +11,7 @@ from django.db import connection, transaction
 from django.db.models import F
 from django.utils import timezone
 
+from accounts import sessions
 from accounts.models import User
 from notifications.audience import AUDIENCES, visible  # push is the one app that may import notifications
 
@@ -68,6 +69,10 @@ def allowed(delivery):
     if not user or not user.is_active or user.is_staff or user.is_superuser or device.auth_version != user.auth_version:
         return None
     if not any(visible(user, side).filter(pk=queued.notice_id, read_at=None).exists() for side in AUDIENCES):
+        return None
+    # Last, as close to the sending as can be: a phone whose session has ended gets nothing, whether or not its
+    # registration has been removed yet.
+    if not sessions.unexpired(sessions.live(user, device.session)).exists():
         return None
     return user.preferred_language, min(TTL, max(int((device.expires_at - now).total_seconds()), 1))  # not past the session
 

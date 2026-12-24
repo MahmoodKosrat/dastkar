@@ -19,12 +19,12 @@ ALLOWED_HOSTS = [
 ]
 
 INSTALLED_APPS = [
+    "accounts",  # before django.contrib.auth: its `changepassword` replaces Django's
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
-    "accounts",
     "catalog",
     "artisans",
     "marketplace",
@@ -144,7 +144,7 @@ SIMPLE_JWT = {
 
 # Browsers hide most response headers; the app reads this one after a 429.
 CORS_EXPOSE_HEADERS = ["Retry-After"]
-CORS_ALLOW_HEADERS = [*default_headers, "idempotency-key"]  # sent by checkout
+CORS_ALLOW_HEADERS = [*default_headers, "idempotency-key", "x-dastkar-platform"]  # sent by checkout and sign-in
 
 # Flutter web runs on a random localhost port during development.
 # Native Android/iOS apps are not subject to CORS.

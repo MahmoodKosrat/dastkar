@@ -52,6 +52,7 @@ LOCK_DIR="/run/dastkar"
 # Who may reach the site (default: everyone). `dastkar.sh restore` also writes RECOVERY_PENDING here; while it is
 # not empty the application cannot be started until the key is replaced, Caddy answers everyone but
 # RECOVERY_ALLOW_FROM (nobody, if unset) with 503, and no scheduled job runs. Set RECOVERY_ALLOW_FROM to the owner's
-# address (for example "203.0.113.5/32") before `reopen`; `finish-recovery --security-actions-redone` clears it all.
+# address (for example "203.0.113.5/32") before `reopen`; `finish-recovery --security-actions-redone` clears it all; run `reopen` once more to open the site
+# (finish-recovery alone leaves outsiders on 503).
 # ALLOW_FROM="0.0.0.0/0 ::/0"
 # RECOVERY_ALLOW_FROM=""

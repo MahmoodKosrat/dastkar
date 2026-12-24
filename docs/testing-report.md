@@ -2138,3 +2138,67 @@ The emulator runs showed that the saved reset survives a real app restart, the A
 New tests seen failing first, except the dialog check and the conversation check, which passed when first run. Whole suite on the finished code (run again after the closing fix): **720 passed**, 8 live tests skipped; `flutter analyze`: no issues. The backend was not changed. The emulator journeys and live tests were not repeated, so the warning's new place and the new wording have not been seen on a device.
 
 **Approved** by the owner on 23 December 2026. Final Android verification of navigation and the recovery warning is due in A.6, on the final Phase A code.
+
+## Phase A, Stage A.5a: session management, backend (24 December 2026)
+
+Throwaway PostgreSQL, media folders and rehearsal stacks only, with Mailpit; the development database container stayed stopped. One new migration, `accounts` 0017. No app file changed.
+
+| What | Result |
+|---|---|
+| New `accounts.test_session_list` and new `push` cases | each group seen failing first; the race tests passed when first run, then failed (3) with the re-check under the lock removed |
+| The whole backend suite, before the `changepassword` fix below | **1,714 passed**, 0 failed (61 minutes); `makemigrations --check`: no changes |
+| Migration rehearsal from `accounts` 0015 and from 0016: apply, reverse, apply | data tables identical at every step; tokens from before refused (`401`), no session row made from them; a new sign-in works |
+| `security_e2e.py` and `orders_e2e.py`, each on a fresh stack | 316 and 181 passed |
+| `rehearse.sh roles`: the push role reads four columns of the new table and changes nothing, the mail role reads none | 104 passed |
+| `rehearse.sh jobs` (an expired session row removed, a live one kept), `push`, `offsite` | 18, 32 and 47 passed |
+| One real `rotate-key` | 8 session rows before, 0 after; access (not yet expired) and refresh tokens of three sessions refused; a new sign-in works |
+| The unchanged app's live tests against the new server, email on | `live_account` 1, `live_api` 1, `live_email` 2 (the recovery objection included), `live_ui` 1: all passed, no server error; its sessions are stored as `unknown` |
+| The mandatory rollback procedure, on a disposable stack, to the previous version (Stage A.4b) | **20 passed, 1 failed** (below). Without the procedure, a session ended on its own was accepted again: access and refresh `200` |
+
+With the procedure, the ended, logged-out and live sessions were all refused (`401`, access tokens not yet expired), also with the old signing key put back, and stayed refused after rolling forward. Only the mail worker was running: push was off, so stopping the push worker was not exercised, and `purge_push` was checked against a row inserted by hand.
+
+**Found by the rollback check:**
+
+- The written step 6 failed: `manage` does not start the database that step 3 stops. The document now runs `migrate` first; the check was run again from a clean stack.
+- `finish-recovery` leaves outsiders on `503` until `reopen` is run once more: it exports the recovery's allow-list and the restart inherits it. There since Stage 13.3, after a restore too; the site stays closed, so nothing is exposed. The drill did not see it because it writes `ALLOW_FROM` into its environment file, which overrides the inherited value. **Remedy in use:** run `reopen` again and check from an address outside the allow-list (tried: `200`); written into [database-backup.md](database-backup.md#rolling-back-the-code-past-phase-a5-mandatory). `deploy/dastkar.sh` is not changed in A.5a: the correction (unset `ALLOW_FROM` before that restart, with a drill check that removes the line) is approved as remediation stage 3, before A.6.
+
+**Failed first attempts:** the first full suite had 12 failures and 1 error: the request check also judged the row's expiry by the server clock (removed there, test first), tokens were created inside counted query blocks, one test expected an access token to work after logout, and the notification summary now takes one more query. `rehearse.sh jobs` stopped on a stack with no product pictures (run `orders_e2e.py` first). `rehearse.sh destroy` leaves the mail container of a stack started with email on (removed by hand).
+
+**Not run:** the live tests `live_push_test`, `live_reviews_test` and `live_reports_test`. The push server code changed; it is covered by `push/tests.py` and the 32 push rehearsal checks, not by the app's live test.
+
+**Not tested:** the restore drill, although `rotate-key` now also clears sessions (due in A.6); `accounts` 0016 and 0017 on a copy of the real database (required before applying them there); the rollback on a real server; real push delivery and a real mail server; a physical phone; app screens for sessions (none until A.5b).
+
+**Limits:** ending a session works from the next request; "last used" is accurate to about 15 minutes; a push already handed to Firebase still arrives.
+
+**Approved** by the owner on 24 December 2026, subject to the check below.
+
+### Final check: `manage.py changepassword` (24 December 2026)
+
+A one-off check in a throwaway database, with the real command and the stand-in for Firebase. **It failed: a security defect.** The last commit before A.5a behaves the same, so A.5a did not introduce it.
+
+| After `changepassword` | Result |
+|---|---|
+| Old access token | refused (`401`) |
+| Old refresh token | **accepted** (`200`), and again with the one it returned; the new access tokens are refused |
+| Push to a phone registered before | **sent**; refreshing also extends the registration |
+| Session list after signing in with the new password | the old session is still listed |
+| Then suspending and reactivating the account | old refresh token `401`, no push |
+
+The password hash is checked only for access tokens: refresh and the push worker go by the account's session version and the session row, and `changepassword` changes neither. Every other path that changes a password raises the version. The command needs server access.
+
+### Fix (24 December 2026)
+
+`accounts` now has its own `changepassword`, listed before `django.contrib.auth`: it saves the password, raises the session version once, and ends the sessions and phone registrations the way a password reset does. Disposable databases only.
+
+A first version wrapped Django's command in one transaction. The serious fault: Django's whole-row save put back whatever changed while the password was typed, so an account suspended during the prompt came back active. It also held, at the prompts, the read lock a plain `SELECT` takes on the accounts table: that does not stop sign-ins or updates, but a migration would have had to wait, with later queries queued behind it. The command now asks first, then locks the account, reads it again and saves only the password.
+
+| What | Result |
+|---|---|
+| New tests: old access and refresh tokens, session rows, Super Admin, other accounts, a mistyped password, phone registrations | the three security cases seen failing first |
+| New tests: no transaction or table lock at either prompt; a suspension made meanwhile stands | both seen failing on the first version |
+| A password change in the app | raises the version once and keeps this session and its phone |
+| `accounts`, `push` and `dastkar`, on the finished code | **458 passed**, 0 failed, 0 skipped; system check clean, `makemigrations --check`: no changes |
+
+**Not repeated:** the full suite (1,714 passed before this change) and the rehearsals, since no push, revocation or deployment code changed. The order of `INSTALLED_APPS` did change, and every app loads it: only `accounts`, `push` and `dastkar` ran after that (building their test database applied every migration in the new order); the upgrade rehearsal from 0015 and 0016 used the old order. **Not tried:** the command on a deployed stack, under the server's database role, or a real phone. **Limit:** it writes no audit entry, as before.
+
+**Approved** by the owner on 24 December 2026. The final integrated regression and the restore drill are due in A.6, on the finished Phase A code.

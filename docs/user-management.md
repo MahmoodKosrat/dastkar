@@ -144,7 +144,7 @@ For a forgotten or exposed password, run in an interactive terminal on the serve
 
 It shows the account's email (the login), asks twice for a hidden new password, applies the password rules, ends all of the Super Admin's sessions and writes an audit entry. There is no web route, and the password cannot be passed as an argument or environment variable. Anyone with server access can run it, so protect that access.
 
-Django's `changepassword` also works and rejects old access tokens, but leaves no audit entry.
+Django's `changepassword` also works and ends every session ([details](api-auth.md#sessions)), but leaves no audit entry.
 
 ## Account recovery
 

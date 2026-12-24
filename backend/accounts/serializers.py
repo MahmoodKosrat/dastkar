@@ -1,6 +1,8 @@
 import re
 from collections.abc import Mapping
 
+from functools import partial
+
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -16,13 +18,14 @@ from rest_framework_simplejwt.serializers import (
 
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.state import token_backend
+from rest_framework_simplejwt.utils import datetime_from_epoch
 
 from push import registration as push  # ends and extends a phone's registration with its session
 
-from . import services
+from . import services, sessions
 from .audit_safe import safe_changes
-from .models import ADMIN_PERMISSIONS, AuditLog, User
-from .tokens import RefreshToken, current
+from .models import ADMIN_PERMISSIONS, AuditLog, User, UserSession
+from .tokens import SESSION_CLAIM, RefreshToken, current
 
 # Bounds the work one request can ask of the password hasher and validators.
 PASSWORD_MAX_LENGTH = 128
@@ -320,7 +323,7 @@ class LoginSerializer(TokenObtainPairSerializer):
         )
 
     @classmethod
-    def get_token(cls, user):
+    def get_token(cls, user, platform=UserSession.Platform.UNKNOWN):
         """Every session starts here: issued under the account's lock, after reading the account again. A suspension,
         deactivation or deletion either committed first, and nothing is issued, or waits, and then revokes what was.
         Without this a session could outlive the change and work again after reactivation (`test_sign_in_races`)."""
@@ -333,9 +336,11 @@ class LoginSerializer(TokenObtainPairSerializer):
                 or fresh.auth_version != user.auth_version  # ended and reactivated while this sign-in ran
             ):
                 raise AuthenticationFailed()
-            return super().get_token(fresh)
+            return cls.token_class.for_user(fresh, platform=platform)
 
     def validate(self, attrs):
+        # The library calls `self.get_token(user)`: the platform the app named goes with it.
+        self.get_token = partial(type(self).get_token, platform=sessions.platform_of(self.context.get("request")))
         try:
             tokens = super().validate(attrs)
         except AuthenticationFailed:
@@ -346,12 +351,31 @@ class LoginSerializer(TokenObtainPairSerializer):
         return {"user": OwnProfileSerializer(self.user).data, **tokens}
 
 
+class SessionSerializer(serializers.ModelSerializer):
+    """One of the caller's own sessions. The tokens' `sid` is never shown: `ref` names it."""
+
+    current = serializers.SerializerMethodField()
+
+    class Meta:
+        model = UserSession
+        fields = ["ref", "platform", "signed_in_at", "last_used_at", "current"]
+        read_only_fields = fields
+
+    def get_current(self, session):
+        return session.sid == self.context["sid"]
+
+
 class LogoutSerializer(TokenBlacklistSerializer):
     token_class = RefreshToken  # not the library's, which would store the token
 
     def validate(self, attrs):
         payload = self.token_class(attrs["refresh"]).payload  # the library's refusals, before anything is ended
-        data = super().validate(attrs)
+        with transaction.atomic():
+            # The account's lock first, as a refresh of this session takes it: the two take turns.
+            user_id = payload.get(api_settings.USER_ID_CLAIM)
+            User.objects.select_for_update(no_key=True).filter(pk=user_id).first()
+            data = super().validate(attrs)
+            UserSession.objects.filter(sid=payload.get(SESSION_CLAIM), user_id=user_id).delete()
         push.signed_out(payload)
         return data
 
@@ -362,8 +386,11 @@ class RefreshSerializer(TokenRefreshSerializer):
     def validate(self, attrs):
         try:
             with transaction.atomic():
-                self._lock_account(attrs["refresh"])
+                sid = self._lock_account(attrs["refresh"])
                 data = super().validate(attrs)
+                payload = token_backend.decode(data["refresh"], verify=True)
+                if not sessions.renew(sid, datetime_from_epoch(payload["exp"])):
+                    raise InvalidToken()  # and the rotation is undone with it
         except User.DoesNotExist:
             # The library would answer 500 for a deleted account.
             raise AuthenticationFailed(
@@ -374,10 +401,10 @@ class RefreshSerializer(TokenRefreshSerializer):
 
     @staticmethod
     def _lock_account(raw):
-        """Takes one account's refreshes in turn, so a token works only once.
+        """Takes one account's refreshes in turn, so a token works only once. Returns the session's id.
 
-        It also makes a refresh wait for a suspension or deletion in progress, and refuses a token from before the
-        account's sessions were ended.
+        It also makes a refresh wait for a suspension, a deletion or the ending of its session in progress, and refuses
+        a token from before the account's sessions were ended or whose session has no row.
         """
         try:
             payload = token_backend.decode(raw, verify=True)
@@ -385,6 +412,10 @@ class RefreshSerializer(TokenRefreshSerializer):
             return  # super() reports the bad token
         user_id = payload.get(api_settings.USER_ID_CLAIM)
         user = User.objects.select_for_update(no_key=True).filter(pk=user_id).first()
-        # An inactive account gets the library's own answer; for an active one the version decides.
-        if user is not None and user.is_active and not current(payload, user):
+        # An inactive or unknown account gets the library's own answer; for an active one the version and the session
+        # decide. The session is asked for after the lock, in a query of its own.
+        if user is None or not user.is_active:
+            return None
+        if not current(payload, user) or not sessions.live(user, payload.get(SESSION_CLAIM)).exists():
             raise InvalidToken()
+        return payload[SESSION_CLAIM]

@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -438,4 +440,31 @@ class AccountRecovery(models.Model):
                 condition=Q(evidence__regex=r"^photo-id(,phone-call|,order-facts|,phone-call,order-facts)$"),
                 name="recovery_evidence_kinds",
             ),
+        ]
+
+
+class UserSession(models.Model):
+    """One sign-in. A token is accepted only while its session has a row here, so ending a session deletes it: there
+    is no history and nothing to revive (`sessions`). Nothing about the device but the platform it named."""
+
+    class Platform(models.TextChoices):
+        ANDROID = "android"
+        IOS = "ios"
+        WEB = "web"
+        UNKNOWN = "unknown"
+
+    sid = models.CharField(max_length=32, primary_key=True)  # the tokens' `sid`; never shown
+    ref = models.UUIDField(default=uuid.uuid4, unique=True)  # names the session in the API
+    user = models.ForeignKey(User, models.CASCADE, related_name="+")
+    auth_version = models.PositiveIntegerField()  # a session from before the account's sessions were ended is none
+    platform = models.CharField(max_length=7, choices=Platform, default=Platform.UNKNOWN)
+    signed_in_at = models.DateTimeField()
+    last_used_at = models.DateTimeField()  # written at sign-in and at each refresh only
+    expires_at = models.DateTimeField()  # when its refresh token does
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(platform__in=["android", "ios", "web", "unknown"]), name="accounts_session_platform"
+            )
         ]

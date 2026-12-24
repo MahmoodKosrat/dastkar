@@ -196,11 +196,15 @@ for name, sql in [
     ("read a notice's words", "SELECT message FROM artisans_notification"),
     ("change an account", "UPDATE accounts_user SET is_active = is_active"), ("remove a notice", "DELETE FROM artisans_notification"),
     ("change an order", "UPDATE orders_order SET status = status"), ("create a table", "CREATE TABLE public.rehearsal_p (x int)"),
+    ("read a session's public name", "SELECT ref FROM accounts_usersession"), ("read a session's platform", "SELECT platform FROM accounts_usersession"),
+    ("read when a session was used", "SELECT signed_in_at, last_used_at FROM accounts_usersession"),
+    ("end a session", "DELETE FROM accounts_usersession"), ("change a session", "UPDATE accounts_usersession SET expires_at = expires_at"),
 ]:
     check(f"push: {name}", attempt(push, sql), "42501")
 for name, sql in [
     ("the account columns a push is decided from", "SELECT id, is_active, is_staff, is_superuser, is_artisan, is_driver, auth_version, preferred_language FROM accounts_user"),
     ("claim and record its own work", "SELECT id FROM push_delivery FOR UPDATE SKIP LOCKED; DELETE FROM push_outbox"),
+    ("whether a phone's session still works", "SELECT sid, user_id, auth_version, expires_at FROM accounts_usersession"),
 ]:
     check(f"push: {name}", attempt(push, sql), None)
 
@@ -215,7 +219,7 @@ for name, sql in [
     ("mark an address verified", "UPDATE accounts_user SET email_verified_at = now()"),
     ("activate an account", "UPDATE accounts_user SET email_claim = ''"), ("make a queued email of its own", "INSERT INTO accounts_emailrequest (kind) VALUES ('password')"),
     ("delete a queued email", "DELETE FROM accounts_emailrequest"), ("create a table", "CREATE TABLE public.rehearsal_m (x int)"),
-    ("read a phone's registration", "SELECT 1 FROM push_device"),
+    ("read a phone's registration", "SELECT 1 FROM push_device"), ("read a session", "SELECT sid FROM accounts_usersession"),
 ]:
     check(f"mail: {name}", attempt(mail, sql), "42501")
 for name, sql in [

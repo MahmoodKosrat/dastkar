@@ -16,6 +16,7 @@ from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.state import token_backend
 from rest_framework_simplejwt.utils import datetime_from_epoch
 
+from accounts import sessions
 from accounts.models import User
 from accounts.tokens import SESSION_CLAIM, VERSION_CLAIM
 
@@ -82,7 +83,8 @@ def _register(user, token, session, installation_id, secret, platform):
     account = User.objects.select_for_update(no_key=True).filter(pk=user.pk).first()  # as sign-in does
     if not account or not account.is_active or account.is_staff or token.get(VERSION_CLAIM) != account.auth_version:
         raise AuthenticationFailed()
-    if EndedSession.objects.filter(pk=session, until__gt=now).exists():
+    # Its own query, after the account's lock: the session may have been ended while this request waited.
+    if EndedSession.objects.filter(pk=session, until__gt=now).exists() or not sessions.live(account, session).exists():
         raise SessionEnded()
     held = Device.objects.select_for_update().filter(installation_id=installation_id).first()
     if held and held.expires_at > now:
@@ -126,8 +128,12 @@ def _beside(step):
 
 
 def signed_out(payload):
-    """The session in a refresh token's payload has ended: forget its phone and refuse late registrations."""
-    user_id, session = payload.get(api_settings.USER_ID_CLAIM), payload.get(SESSION_CLAIM)
+    """The session in a refresh token's payload has ended."""
+    session_ended(payload.get(api_settings.USER_ID_CLAIM), payload.get(SESSION_CLAIM))
+
+
+def session_ended(user_id, session):
+    """One session of an account has ended: forget its phone and refuse late registrations."""
 
     def end():
         User.objects.select_for_update(no_key=True).filter(pk=user_id).first()

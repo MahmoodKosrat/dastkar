@@ -101,7 +101,7 @@ case "${1:?command}" in
     say "job $name start"
     status=0
     case "$name" in
-      expire) for c in expire_orders expire_custom_requests prune_throttles prune_push prune_email; do compose run --rm -T cli python manage.py $c || status=1; done ;;
+      expire) for c in expire_orders expire_custom_requests prune_throttles prune_push prune_email prune_sessions; do compose run --rm -T cli python manage.py $c || status=1; done ;;
       tokens) compose run --rm -T cli python manage.py flushexpiredtokens || status=1 ;;
       media-check) compose run --rm -T cli python manage.py check_media || status=1 ;;
       backup) backup || status=1 ;;
@@ -147,6 +147,7 @@ case "${1:?command}" in
     compose up -d --wait db
     compose run --rm -T cli python manage.py purge_push
     compose run --rm -T cli python manage.py purge_email  # codes, queued mail, verifications, open recoveries
+    compose run --rm -T cli python manage.py prune_sessions --all  # no token from before is accepted any more
     if pending rotate-key && ! pending restore; then set_var RECOVERY_PENDING "reconcile"; fi
     say "DJANGO_SECRET_KEY and DJANGO_EMAIL_CODE_KEY replaced in the environment file: every session and emailed code has ended. The application is stopped: start it with up (reopen during a recovery)" ;;
   finish-recovery)

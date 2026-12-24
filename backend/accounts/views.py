@@ -18,9 +18,10 @@ from rest_framework_simplejwt.views import (
 from dastkar.params import whole
 from dastkar.throttling import ScopedRateThrottle
 
-from . import email_flows, mail_queue, recovery, self_service, services
+from . import email_flows, mail_queue, recovery, self_service, services, sessions
 from .models import AuditLog, User
 from .permissions import IsAdmin, IsSuperAdmin
+from .tokens import SESSION_CLAIM
 from .serializers import (
     AccountCreateSerializer,
     AccountFilterSerializer,
@@ -41,6 +42,7 @@ from .serializers import (
     LogoutSerializer,
     RefreshSerializer,
     RegisterSerializer,
+    SessionSerializer,
 )
 
 from .throttles import (
@@ -64,7 +66,7 @@ class RegisterView(APIView):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        refresh = LoginSerializer.get_token(user)
+        refresh = LoginSerializer.get_token(user, platform=sessions.platform_of(request))
         return Response(
             {
                 "user": OwnProfileSerializer(user).data,
@@ -231,6 +233,31 @@ class Pagination(PageNumberPagination):
     page_size = 25
     page_size_query_param = "page_size"
     max_page_size = 100
+
+
+# --- Sessions ----------------------------------------------------------------
+
+
+class SessionListView(generics.ListAPIView):
+    """Your own sessions that still work, the current one marked. Everyone, staff included, sees only their own."""
+
+    serializer_class = SessionSerializer
+    pagination_class = Pagination
+
+    def get_queryset(self):
+        return sessions.listing(self.request.user)
+
+    def get_serializer_context(self):
+        return super().get_serializer_context() | {"sid": self.request.auth.get(SESSION_CLAIM)}
+
+
+class EndSessionView(APIView):
+    throttle_classes = [PasswordCheckThrottle]
+
+    def post(self, request, ref):
+        target = self_service.session_to_end(request, ref)  # before the password is even read
+        self_service.end_session(request, target, valid(CurrentPasswordSerializer, request)["current_password"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class AccountSearch(SearchFilter):

@@ -13,7 +13,7 @@ from rest_framework_simplejwt.token_blacklist.models import (
 )
 
 from .mail_queue import notify
-from .models import ADMIN_PERMISSIONS, AuditLog, EmailRequest, User
+from .models import ADMIN_PERMISSIONS, AuditLog, EmailRequest, User, UserSession
 
 # Logged with their old and new values. Never add the password here.
 AUDITED_FIELDS = [
@@ -47,6 +47,7 @@ def _state(user):
 
 def revoke_refresh_tokens(user):
     """Ends every session, so reactivating an account cannot revive an old one."""
+    UserSession.objects.filter(user=user).delete()
     for token in OutstandingToken.objects.filter(
         user=user, blacklistedtoken__isnull=True
     ):

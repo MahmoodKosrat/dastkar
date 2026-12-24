@@ -28,7 +28,7 @@ from messaging import test_api as ma  # a module import, so its tests are not co
 from messaging.helpers import key
 from messaging.models import Conversation
 from orders import checkout, fulfillment
-from dastkar.testing import unthrottled
+from dastkar.testing import signed_in, unthrottled
 
 from . import serializers
 from .audience import AUDIENCES, CUSTOMER, DRIVER, SHOP, audience_q
@@ -479,7 +479,8 @@ class ReadTests(CentreCase):
         notice = Notification.objects.get(kind="message_new")
         before = self.markers(ref)
         responses = []
-        self.assertEqual(self.writes(lambda: responses.append(self.read(self.me, notice.pk))), [])
+        with signed_in(self.me):
+            self.assertEqual(self.writes(lambda: responses.append(self.read(self.me, notice.pk))), [])
         self.assertEqual((responses[0].status_code, self.code(responses[0])["_"]), (409, "message_notice"))
         self.assertEqual(self.markers(ref), before)
 
@@ -540,12 +541,13 @@ class CountTests(CentreCase):
         ref = self.conversation()
         self.note(self.me, "order_confirmed")
         before = self.markers(ref)
-        self.assertEqual(self.writes(lambda: (self.rows(self.me), self.rows(self.owner, SHOP), self.summary(self.me))), [])
+        with signed_in(self.me, self.owner):
+            self.assertEqual(self.writes(lambda: (self.rows(self.me), self.rows(self.owner, SHOP), self.summary(self.me))), [])
         self.assertEqual(self.markers(ref), before)
 
     def test_the_query_count_does_not_grow_with_the_list(self):
         def queries(url):
-            with CaptureQueriesContext(connection) as captured:
+            with signed_in(self.owner), CaptureQueriesContext(connection) as captured:
                 self.ok(self.api("get", url, self.owner))
             return len(unthrottled(captured))
 
@@ -560,8 +562,8 @@ class CountTests(CentreCase):
             counts[total] = (queries(f"{API}?audience=shop&limit=50"), queries(API + "summary/"))
         self.assertEqual(len(set(counts.values())), 1, counts)
         listing, summary = counts[50]
-        self.assertLessEqual(listing, 4, counts)  # sign-in, rows, conversation references
-        self.assertLessEqual(summary, 2, counts)
+        self.assertLessEqual(listing, 4, counts)  # account, session, rows, conversation references
+        self.assertLessEqual(summary, 3, counts)  # one more than before Phase A.5: the session
 
 
 class LegacyTests(CentreCase):

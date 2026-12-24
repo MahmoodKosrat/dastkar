@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 from django.conf import settings
-from dastkar.testing import unthrottled
+from dastkar.testing import signed_in, unthrottled
 from dastkar.throttling import prune
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -441,7 +441,8 @@ class LookupTests(ApiCase):
         self.assertEqual(self.lookup(f"?order={order.pk}")["ref"], ref)
         self.assertEqual(self.lookup(f"?order={order.pk}", self.owner)["ref"], ref)
         self.assertEqual(counts(), before)
-        self.assertEqual(self.writes(lambda: self.api("get", CONVERSATIONS + f"lookup/?order={order.pk}", self.me)), [])
+        with signed_in(self.me):
+            self.assertEqual(self.writes(lambda: self.api("get", CONVERSATIONS + f"lookup/?order={order.pk}", self.me)), [])
 
     def test_a_custom_request_and_its_order(self):
         request, order = self.custom_order(self.me)
@@ -745,9 +746,10 @@ class HistoryTests(ApiCase):
         ref = self.talk()
         self.say(self.owner, ref, "Reply")
         before = self.markers(ref)
-        for url in (f"{CONVERSATIONS}{ref}/messages/", f"{CONVERSATIONS}{ref}/messages/?after=0", f"{CONVERSATIONS}{ref}/", CONVERSATIONS, API + "summary/",
-                    CONVERSATIONS + f"lookup/?shop={self.shop.slug}"):  # fmt: skip
-            self.assertEqual(self.writes(lambda: self.api("get", url, self.me)), [], url)
+        with signed_in(self.me):
+            for url in (f"{CONVERSATIONS}{ref}/messages/", f"{CONVERSATIONS}{ref}/messages/?after=0", f"{CONVERSATIONS}{ref}/", CONVERSATIONS, API + "summary/",
+                        CONVERSATIONS + f"lookup/?shop={self.shop.slug}"):  # fmt: skip
+                self.assertEqual(self.writes(lambda: self.api("get", url, self.me)), [], url)
         self.assertEqual(self.markers(ref), before)
         self.assertEqual(self.ok(self.api("get", f"{CONVERSATIONS}{ref}/", self.me))["first_unread_seq"], 2)
 
@@ -985,7 +987,8 @@ class SubmissionTests(ApiCase):
         first = self.ok(self.post_start(idem=k), 201)
         found = self.ok(self.api("get", f"{API}submissions/{k}/", self.me))
         self.assertEqual((found["message"]["seq"], found["conversation"]["ref"], found["replayed"]), (1, first["conversation"]["ref"], True))
-        self.assertEqual(self.writes(lambda: self.api("get", f"{API}submissions/{k}/", self.me)), [])
+        with signed_in(self.me):
+            self.assertEqual(self.writes(lambda: self.api("get", f"{API}submissions/{k}/", self.me)), [])
         for who in (self.owner, self.customer()):  # the recipient and a stranger cannot read a sender's key
             self.assertEqual(self.api("get", f"{API}submissions/{k}/", who).status_code, 404)
         self.assertEqual(self.api("get", f"{API}submissions/{key()}/", self.me).status_code, 404)

@@ -126,12 +126,14 @@ class ClaimTests(SessionCase):
         self.assertEqual(self.me(str(AccessToken.for_user(self.user))).status_code, 200)
         self.assertEqual(self.refresh(RefreshToken.for_user(self.user)).status_code, 200)
 
-    def test_checking_the_version_adds_no_query(self):
+    def test_checking_the_version_adds_no_query_and_checking_the_session_one(self):
         access = str(AccessToken.for_user(self.user))
         with CaptureQueriesContext(connection) as queries:
             self.assertEqual(self.me(access).status_code, 200)
         lookups = [q for q in queries.captured_queries if 'FROM "accounts_user"' in q["sql"]]
         self.assertEqual(len(lookups), 1, [q["sql"][:80] for q in lookups])
+        sessions = [q for q in queries.captured_queries if 'FROM "accounts_usersession"' in q["sql"]]
+        self.assertEqual(len(sessions), 1, [q["sql"][:80] for q in sessions])
         self.assertFalse([q for q in queries.captured_queries if "accounts_auditlog" in q["sql"]])
 
 
