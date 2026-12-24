@@ -171,6 +171,9 @@ String? fieldError(BuildContext context, ApiError? error, String field) {
   if (code == 'required_to_activate') return context.tr(T.requiredToActivate);
   if (code == 'invalid_code') return context.tr(T.errCode);
   if (code == 'recovery_pending') return context.tr(T.errRecoveryPending);
+  if (code == 'already_suggested') return context.tr(T.sugDuplicate);
+  if (code == 'suggestion_limit') return context.tr(T.sugLimit);
+  if (code == 'already_decided') return context.tr(T.sugDecided);
   return switch (field) {
     'image' => context.tr(switch (code) {
       'image_too_large' => T.imageTooLarge,

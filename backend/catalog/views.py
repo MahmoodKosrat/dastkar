@@ -7,14 +7,14 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsAdmin
+from accounts.permissions import IsAdmin, IsApprovedArtisan
 from accounts.views import Pagination
 
 from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import clean_image, reject
 
 from . import serializers as s, services
-from .models import LANGUAGES, Category, Subcategory
+from .models import LANGUAGES, Category, CategorySuggestion, Subcategory
 
 MANAGE = "accounts.manage_categories"
 NAMES = [f"name_{lang}" for lang in LANGUAGES] + ["slug"]
@@ -247,3 +247,45 @@ class PublicSubcategoryListView(PublicView, generics.ListAPIView):
 class PublicSubcategoryDetailView(PublicView, generics.RetrieveAPIView):
     serializer_class = s.PublicSubcategorySerializer
     queryset = public_subcategories()
+
+
+# --- Category suggestions ------------------------------------------------------
+
+
+class SuggestionListView(generics.ListAPIView):
+    """The Artisan's own suggestions, and a new one."""
+
+    permission_classes = [IsApprovedArtisan]
+    serializer_class = s.SuggestionSerializer
+    pagination_class = Pagination
+
+    def get_queryset(self):
+        return CategorySuggestion.objects.filter(artisan=self.request.user)
+
+    def post(self, request):
+        data = s.SuggestionWriteSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = services.suggest(request.user, **data.validated_data)
+        return Response(s.SuggestionSerializer(row).data, status=status.HTTP_201_CREATED)
+
+
+class AdminSuggestionListView(AdminView, generics.ListAPIView):
+    serializer_class = s.AdminSuggestionSerializer
+    pagination_class = Pagination
+
+    def get_queryset(self):
+        rows = CategorySuggestion.objects.select_related("artisan")
+        wanted = self.request.query_params.get("status")
+        if wanted:
+            if wanted not in CategorySuggestion.Status.values:
+                raise ValidationError({"status": ["Unknown status."]})
+            rows = rows.filter(status=wanted)
+        return rows
+
+
+class AdminSuggestionDecisionView(AdminView, APIView):
+    def post(self, request, pk):
+        data = s.SuggestionDecisionSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = services.decide_suggestion(request.user, pk, **data.validated_data)
+        return Response(s.AdminSuggestionSerializer(row).data)

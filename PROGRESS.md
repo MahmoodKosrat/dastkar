@@ -31,6 +31,14 @@ Not built at that point (later phases built some of these, see the sections belo
 - **Obligations carried forward:** Stage 12.5 (screens), Stage 12.6 (the comprehensive regression), native-speaker review of the Kurdish and Arabic texts, visual inspection, physical-device and screen-reader testing, Phase 13 and the earlier Phase 11 and 12 follow-ups.
 - **Next (at that time):** the owner's decision on Stage 12.5 (below), then Stage 12.6 only on instruction. Both are approved; Phase 12 closed on 21 December 2026.
 
+## Category suggestions (built 24 December 2026; technically approved by the owner)
+
+- **Built:** an Artisan proposes a missing category; a category manager answers once, and the answer is audited. Approving creates no category; rejecting needs a reason; a restricted Artisan may still suggest; only the identical answer may be sent again ([docs/catalog.md](docs/catalog.md#category-suggestions)). App screens in three languages (Kurdish and Arabic are drafts).
+- **Verified:** targeted server and app tests, both screens and the audit log on the emulator, and pre-commit checks on a restored copy of the database (migrations, roles, integrity, rollback guards). The full suites ran before the corrections and are due again in A.6. [Results](docs/testing-report.md#category-suggestions-24-december-2026).
+- **Not applied to the real database:** `accounts` 0016, 0017, 0018 and `catalog` 0003. Back up again first. 0017 makes everyone sign in again.
+- **Evaluation demo database:** it holds an earlier 0003 without the rejection-reason constraint; `migrate` will not add it. Rebuild the suggestion table (or the database) before the evaluation, on the owner's say.
+- The audit screen now words `pending`, `approved` and `rejected` correctly (application entries showed them as Active).
+
 ## Phase A, Stage A.5b: signed-in devices in the app (built and owner-approved 24 December 2026)
 
 - **Built:** Profile → "Signed-in devices" for every role: each sign-in's device type and times, "This device" from the server's answer, "Load more", and signing out another one on its own page with the current password. The Super Admin sees theirs and gets no buttons. Sign-in and registration now name the platform. English, Kurdish Sorani and Arabic (drafts). No backend change and no new package ([docs/api-auth.md](docs/api-auth.md#sessions)).

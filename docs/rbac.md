@@ -60,6 +60,8 @@ The backend enforces every rule below. The Flutter app may hide controls based o
 | Review Artisan applications and specialty requests | no | no | no | no | `manage_artisans` | yes |
 | Assign or remove drivers | no | no | no | no | `manage_drivers` | yes |
 | Manage categories and subcategories | no | no | no | no | `manage_categories` | yes |
+| [Suggest a category](catalog.md#category-suggestions), also while selling is restricted | no | no | own | no | no | no |
+| Read and answer category suggestions | no | no | no | no | `manage_categories` | yes |
 | Edit, suspend or delete admins | no | no | no | no | no | yes |
 | Create admins, set permissions, revoke | no | no | no | no | no | yes |
 | Read the audit log | no | no | no | no | no | yes |

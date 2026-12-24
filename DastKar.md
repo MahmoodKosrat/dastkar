@@ -217,7 +217,9 @@ Since Phase 1 these are data, not code: a two-level taxonomy (category and subca
 
 The submitted proposal uses slightly different category wording (including cosmetics in one combined label); the list above is the earlier explicitly confirmed category set. Exact catalog labels and subcategories can evolve. Artisan eligibility remains tied to original/home-produced goods.
 
-Artisans can suggest a new category when the existing categories do not fit their products. The suggested workflow includes a proposed name, reason and pending review. An administrator can approve or reject the suggestion; approved categories become available to the catalog. Artisans cannot create unrestricted public categories themselves.
+Artisans can suggest a new category when the existing categories do not fit their products. The suggested workflow includes a proposed name, reason and pending review. An administrator can approve or reject the suggestion. Artisans cannot create unrestricted public categories themselves.
+
+**Owner's decision (24 December 2026):** approving a suggestion creates no category; a category manager creates it as a separate action. A rejection needs a reason. An Artisan whose selling is restricted may still suggest ([docs/catalog.md](docs/catalog.md#category-suggestions)).
 
 ### 5.3 Media
 

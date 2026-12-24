@@ -68,6 +68,24 @@ abstract final class Permission {
   static const all = [users, artisans, drivers, categories];
 }
 
+/// An Artisan's proposed category. [artisanName] is sent to category managers only.
+class CategorySuggestion {
+  CategorySuggestion.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      name = json['name'] as String,
+      reason = json['reason'] as String,
+      status = json['status'] as String,
+      note = json['note'] as String? ?? '',
+      artisanName = json['artisan_name'] as String?;
+
+  final int id;
+  final String name;
+  final String reason;
+  final String status;
+  final String note;
+  final String? artisanName;
+}
+
 class Paged<T> {
   Paged.fromJson(
     Map<String, dynamic> json,

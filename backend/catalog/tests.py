@@ -8,14 +8,19 @@ from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import override_settings
+from django.utils import timezone
 from PIL import Image
 from accounts.tokens import AccessToken
 
-from accounts.models import AuditLog
+from accounts.models import AuditLog, User
+from accounts.services import change_account
 from accounts.test_rbac import account
 from accounts.test_api import ApiTestCase
+from artisans.eligibility import publishing_eligibility
+from artisans.models import Application, BusinessProfile
+from artisans.services import set_restriction
 
-from .models import Category, Subcategory
+from .models import Category, CategorySuggestion, Subcategory
 
 ADMIN = "/api/admin/catalog/"
 PUBLIC = "/api/catalog/"
@@ -562,3 +567,166 @@ class SeedTests(CatalogTestCase):
             with self.assertRaises(RuntimeError):
                 self.run_seed()
         self.assertEqual((Category.objects.count(), Subcategory.objects.count()), (0, 0))
+
+
+class SuggestionTests(CatalogTestCase):
+    MINE = "/api/catalog/suggestions/"
+
+    def setUp(self):
+        super().setUp()
+        self.artisan = account("artisan")
+
+    def send(self, name="Soap", reason="I make soap", user=None):
+        return self.call("post", self.MINE, user or self.artisan, {"name": name, "reason": reason})
+
+    def test_an_artisan_suggests_and_sees_only_their_own(self):
+        r = self.send("  Hand   made soap ")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.json()["name"], r.json()["status"]), ("Hand made soap", "pending"))
+        other = account("artisan", email="second@example.com", phone_number="+9647509998877")
+        self.send("Wool", user=other)
+        rows = self.call("get", self.MINE, self.artisan).json()["results"]
+        self.assertEqual([row["name"] for row in rows], ["Hand made soap"])
+        self.assertNotIn("artisan_name", rows[0])
+
+    def test_only_an_artisan_may_suggest(self):
+        for user in (None, account("customer"), self.super_admin):
+            self.assertIn(self.call("post", self.MINE, user, {"name": "Soap", "reason": "x"}).status_code, (401, 403))
+
+    def test_blank_unknown_repeated_and_too_many_are_refused(self):
+        self.assertEqual(self.send(" ").status_code, 400)
+        self.assertEqual(self.call("post", self.MINE, self.artisan, {"name": "a", "reason": "b", "status": "approved"}).status_code, 400)
+        self.send("Soap")
+        self.assertEqual(self.send("SOAP").json()["error"]["codes"]["name"], ["already_suggested"])
+        for name in ("b", "c", "d", "e"):
+            self.assertEqual(self.send(name).status_code, 201)
+        self.assertEqual(self.send("f").json()["error"]["codes"]["name"], ["suggestion_limit"])
+
+    def test_a_category_manager_answers_once_and_it_is_audited(self):
+        pk = self.send().json()["id"]
+        url = f"suggestions/{pk}/decide/"
+        listed = self.sa("get", "suggestions/?status=pending").json()["results"]
+        self.assertEqual([(row["id"], row["artisan_name"]) for row in listed], [(pk, self.artisan.full_name)])
+        r = self.sa("post", url, {"decision": "approved", "note": "Good idea"})
+        self.assertEqual((r.status_code, r.json()["status"], r.json()["note"]), (200, "approved", "Good idea"))
+        self.assertEqual(self.sa("post", url, {"decision": "approved", "note": "Good idea"}).status_code, 200)
+        self.assertEqual(self.sa("post", url, {"decision": "rejected", "note": "No"}).json()["error"]["codes"]["decision"], ["already_decided"])
+        entries = AuditLog.objects.filter(action="category_suggestion_decided")
+        self.assertEqual([(e.object_type, e.object_id) for e in entries], [("categorysuggestion", pk)])
+        self.assertFalse(Category.objects.filter(name_en="Soap").exists())
+        self.assertEqual(self.call("get", self.MINE, self.artisan).json()["results"][0]["note"], "Good idea")
+
+    def test_others_cannot_read_or_answer(self):
+        pk = self.send().json()["id"]
+        for user in (self.artisan, account("admin", grants=())):
+            self.assertEqual(self.call("get", ADMIN + "suggestions/", user).status_code, 403)
+            self.assertEqual(self.call("post", ADMIN + f"suggestions/{pk}/decide/", user, {"decision": "approved"}).status_code, 403)
+        self.assertEqual(self.sa("get", "suggestions/?status=nope").status_code, 400)
+
+    def decide(self, pk, decision, note="", user=None):
+        return self.call("post", ADMIN + f"suggestions/{pk}/decide/", user or self.super_admin, {"decision": decision, "note": note})
+
+    def code(self, r, field):
+        return r.status_code, r.json()["error"]["codes"][field]
+
+    def test_approving_creates_no_category(self):
+        before = (Category.objects.count(), Subcategory.objects.count())
+        self.assertEqual(self.decide(self.send().json()["id"], "approved").status_code, 200)  # no note needed
+        self.assertEqual((Category.objects.count(), Subcategory.objects.count()), before)
+
+    def test_a_rejection_needs_a_reason(self):
+        pk = self.send().json()["id"]
+        url = ADMIN + f"suggestions/{pk}/decide/"
+        for body in ({"decision": "rejected"}, {"decision": "rejected", "note": ""}, {"decision": "rejected", "note": " \n\t "}):
+            self.assertEqual(self.code(self.call("post", url, self.super_admin, body), "note"), (400, ["blank"]), body)
+        self.assertEqual(CategorySuggestion.objects.get(pk=pk).status, "pending")
+        self.assertFalse(AuditLog.objects.filter(object_type="categorysuggestion").exists())
+        self.assertEqual(self.decide(pk, "rejected", "Candles covers it").status_code, 200)
+        with self.assertRaises(IntegrityError), transaction.atomic():  # the database holds the rule too
+            CategorySuggestion.objects.filter(pk=pk).update(note="")
+
+    def test_a_restricted_artisan_can_still_suggest(self):
+        application = Application.objects.create(user=self.artisan, status="approved", business_name="X", slug="x")
+        profile = BusinessProfile.objects.create(
+            user=self.artisan, application=application, slug="x", business_name="X", description="d", operates_from="home", city="E", district="D",
+            public_phone="07501234567", public_phone_consent_version="v", public_phone_consent_at=timezone.now(), approved_at=timezone.now(),
+        )  # fmt: skip
+        set_restriction(self.super_admin, profile.pk, "Repeated complaints")
+        self.assertIn("selling_restricted", publishing_eligibility(User.objects.get(pk=self.artisan.pk)).reasons)
+        self.assertEqual(self.send().status_code, 201)
+
+    def test_only_the_super_admin_and_category_managers_review(self):
+        pk = self.send().json()["id"]
+        url = ADMIN + f"suggestions/{pk}/decide/"
+        suspended = account("admin")
+        change_account(self.super_admin, suspended.pk, AuditLog.Action.ACCOUNT_UPDATED, {"status": "suspended"})
+        others = account("admin", grants=("manage_users", "manage_artisans", "manage_drivers"))
+        for user, expected in (
+            (None, 401), (suspended, 401), (account("customer"), 403), (self.artisan, 403), (account("driver"), 403),
+            (account("admin", grants=()), 403), (others, 403),
+        ):  # fmt: skip
+            self.assertEqual(self.call("get", ADMIN + "suggestions/", user).status_code, expected, user)
+            self.assertEqual(self.call("post", url, user, {"decision": "approved"}).status_code, expected, user)
+        manager = account("admin", grants=("manage_categories",))
+        self.assertEqual(self.call("get", ADMIN + "suggestions/", manager).status_code, 200)
+        self.assertEqual(self.decide(pk, "approved", user=manager).status_code, 200)
+        manager.user_permissions.clear()  # taken away: the next request is refused
+        self.assertEqual(self.decide(pk, "approved", user=manager).status_code, 403)
+
+    def test_only_the_identical_answer_may_be_sent_again(self):
+        pk = self.send().json()["id"]
+        other = account("admin", grants=("manage_categories",))
+        self.assertEqual(self.decide(pk, "rejected", "Covered").status_code, 200)
+        self.assertEqual(self.decide(pk, "rejected", "Covered").status_code, 200)  # a lost answer sent again
+        for decision, note, user in (("rejected", "Another reason", None), ("rejected", "Covered", other), ("approved", "", None)):
+            self.assertEqual(self.code(self.decide(pk, decision, note, user), "decision"), (400, ["already_decided"]), (decision, note, user))
+        self.assertEqual(CategorySuggestion.objects.get(pk=pk).note, "Covered")
+        self.assertEqual(AuditLog.objects.filter(object_type="categorysuggestion").count(), 1)
+        self.assertEqual(self.decide(999999, "approved").status_code, 404)
+
+    def test_the_audit_entry_says_nothing_about_the_artisan(self):
+        pk = self.send("Soap", "My own private reason").json()["id"]
+        self.decide(pk, "rejected", "Covered")
+        entry = AuditLog.objects.get(object_type="categorysuggestion")
+        self.assertIsNone(entry.target)
+        self.assertEqual(sorted(entry.changes), ["reason", "status", "suggestion"])
+        url = "/api/admin/audit-logs/?object_type=categorysuggestion"
+        self.assertEqual(self.call("get", url, account("admin")).status_code, 403)  # every grant, but not the Super Admin
+        r = self.call("get", url, self.super_admin)
+        self.assertEqual(r.json()["results"][0]["changes"], {"suggestion": "Soap", "status": ["pending", "rejected"], "reason": "Covered"})
+        for secret in (self.artisan.email, self.artisan.full_name, self.artisan.phone_number, "My own private reason"):
+            self.assertNotIn(secret, r.content.decode())
+
+    def test_one_account_cannot_touch_another(self):
+        pk = self.send().json()["id"]
+        other = account("artisan")
+        for extra in ({"artisan": other.pk}, {"status": "approved"}, {"note": "x"}, {"decided_by": self.artisan.pk}):
+            body = {"name": "Wool", "reason": "r", **extra}
+            self.assertEqual(self.call("post", self.MINE, self.artisan, body).status_code, 400, extra)
+        self.assertEqual(CategorySuggestion.objects.count(), 1)
+        self.assertEqual(self.call("get", f"{self.MINE}?artisan={self.artisan.pk}", other).json()["results"], [])
+        self.assertEqual(self.decide(pk, "approved", user=other).status_code, 403)
+
+    def test_a_revoked_or_suspended_artisan_is_refused(self):
+        change_account(self.super_admin, self.artisan.pk, AuditLog.Action.ACCOUNT_UPDATED, {"is_artisan": False})
+        self.assertEqual(self.send().status_code, 403)
+        self.assertEqual(self.call("get", self.MINE, self.artisan).status_code, 403)
+        change_account(self.super_admin, self.artisan.pk, AuditLog.Action.ACCOUNT_UPDATED, {"is_artisan": True, "status": "suspended"})
+        self.assertEqual(self.send().status_code, 401)
+
+    def test_a_name_repeats_whatever_its_spacing_or_case_and_only_while_it_waits(self):
+        pk = self.send("Hand made soap").json()["id"]
+        for again in ("hand MADE soap", "  Hand   made soap "):
+            self.assertEqual(self.code(self.send(again), "name"), (400, ["already_suggested"]), again)
+        for name in ("سابوونی دەستی", "صابون يدوي"):
+            self.assertEqual(self.send(name).status_code, 201, name)
+            self.assertEqual(self.code(self.send(f" {name} "), "name"), (400, ["already_suggested"]), name)
+        self.assertEqual(self.send("Hand made soap", user=account("artisan")).status_code, 201)  # another Artisan's own
+        self.decide(pk, "approved")
+        self.assertEqual(self.send("Hand made soap").status_code, 201)
+
+    def test_an_answered_suggestion_frees_a_place(self):
+        ids = [self.send(f"n{i}").json()["id"] for i in range(5)]
+        self.assertEqual(self.code(self.send("six"), "name"), (400, ["suggestion_limit"]))
+        self.decide(ids[0], "rejected", "No")
+        self.assertEqual(self.send("six").status_code, 201)

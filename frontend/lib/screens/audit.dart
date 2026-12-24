@@ -26,6 +26,7 @@ T _actionLabel(String action) => switch (action) {
   'product_removed' => T.actionProductRemoved,
   'product_restored' => T.actionProductRestored,
   'order_cancelled' => T.actionOrderCancelled,
+  'category_suggestion_decided' => T.actionSuggestion,
   'delivery_offered' => T.actionDlvOffered,
   'delivery_withdrawn' => T.actionDlvWithdrawn,
   'delivery_returned' => T.actionDlvReturned,
@@ -76,6 +77,7 @@ String _checks(BuildContext context, List<dynamic> kinds) => [
 
 /// Catalog actions are `category_created`, `subcategories_reordered` and so on.
 (T, T)? _catalogAction(String action) {
+  if (action == 'category_suggestion_decided') return null; // worded by _actionLabel
   final match = RegExp(r'^(category|subcategory|categories|subcategories)_(\w+)$')
       .firstMatch(action);
   if (match == null) return null;
@@ -147,6 +149,9 @@ String _value(BuildContext context, String field, Object? value, {bool cash = fa
   }
   if (field == 'status') {
     return context.tr(switch (value) {
+      'pending' => T.statusPending,
+      'approved' => T.statusApproved,
+      'rejected' => T.statusRejected,
       'inactive' => T.inactive,
       'suspended' => T.suspended,
       'deleted' => T.deleted,
@@ -204,6 +209,7 @@ class AuditTile extends StatelessWidget {
               '${_value(context, change.key, (change.value as List)[1], cash: entry.changes['cash_iqd'] != null)}',
               style: styles.bodySmall,
             ),
+          if (entry.changes['suggestion'] case final String name) Text('${context.tr(T.sugName)}: ${isolated(name)}', style: styles.bodySmall),
           // A delivery step: which attempt, which Driver (by number only) and the cash confirmed.
           if (entry.changes['attempt'] case final int attempt) Text(context.tr(T.dlvAttempt, attempt), style: styles.bodySmall),
           if (entry.changes['driver'] case final int driver)
@@ -218,7 +224,11 @@ class AuditTile extends StatelessWidget {
             if (entry.changes['dispute_reviewed'] == true) Text(context.tr(T.auditCheckedAgain), style: styles.bodySmall),
           ],
           if (entry.changes['reason'] is String && (entry.changes['reason'] as String).isNotEmpty)
-            Text('${context.tr(T.auditReason)}: ${entry.changes['reason']}', style: styles.bodySmall),
+            // A suggestion's note may be in another language than the screen: it keeps its own direction.
+            Text(
+              '${context.tr(T.auditReason)}: ${entry.changes['suggestion'] == null ? entry.changes['reason'] : isolated(entry.changes['reason'] as String)}',
+              style: styles.bodySmall,
+            ),
           Text(ltr(formatDateTime(entry.createdAt)), style: styles.bodySmall),
         ],
       ),

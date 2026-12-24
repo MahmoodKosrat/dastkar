@@ -2226,3 +2226,36 @@ An answer for another account is dropped by what was already there: the API clie
 **Limits:** phones signed in before this version show "Unknown device" until they sign in again; two devices of one kind differ only by their times; with more than 25 sessions the one in use can be on a later page, and one that moves up to the first page while more are loaded is missed until the list is read again.
 
 **Approved** by the owner on 24 December 2026. The final integrated regression and the restore drill stay due in A.6, on the finished Phase A code.
+
+## Category suggestions (24 December 2026)
+
+On the working tree above `8b075d8`.
+
+- **Backend, full suite:** 1,727 tests, 1,726 passed and 1 failed: `messaging.test_lock_audit`, because `catalog/services.py` gained two row locks. They were checked against the other lock takers and added to the audited list with the reason. `messaging.test_lock_audit` and `catalog` then passed, 61 of 61. The full suite was not run again after that test-only change.
+- **Flutter:** analyzer clean; 750 passed, 9 skipped (they need a live server), 4 of them new.
+- **Migrations,** on an empty disposable database: `catalog` 0003 and `accounts` 0018 applied, reversed with a suggestion and its audit entry present (the table and its rows go, the audit entry stays) and applied again.
+- **Real database,** read-only look: 65 migrations applied; `accounts` 0016 to 0018 and `catalog` 0003 are not.
+- **Not run:** a rehearsal on a restored copy of the real database, the database-role rehearsal, `integrity.sql`, live end-to-end scripts, simultaneous requests, and the new screens on a phone or emulator.
+
+### Corrections and verification (later the same day)
+
+Owner's corrections: rejection needs a reason, typed text survives failures, a guard on reversing `catalog` 0003, and proof of the rest. All on a throwaway PostgreSQL container and throwaway media folders.
+
+- **Fixed, each seen failing first:** rejection without a reason was accepted; a second, different answer with the same decision was silently dropped; a suggestion sent while the account was being suspended or losing the role was still stored; reversing 0003 dropped the rows; the manager's note was lost when the request failed; in the other writing direction, user-written text put its full stop at the wrong end (seen on the emulator; fixed on both screens and on the audit entry of a suggestion, other audit reasons are unchanged); closing the manager's box with Android Back after a lost answer left the old list; an Artisan retrying after a lost answer was told the name exists but not shown it.
+- **Backend, targeted:** `catalog` (with the new `test_concurrency.py`), `messaging.test_lock_audit`, `accounts.test_rbac`, `dastkar.test_params`, `dastkar.test_hostile_input`: 132 passed.
+- **Simultaneous requests:** the five-waiting limit, the last place, one name sent four ways, opposite answers and the same answer twice hold on separate connections (the suggestion and concurrency tests passed three runs in a row).
+- **Row locks, read from PostgreSQL** with foreign-key checks forced: a suggestion holds only the Artisan's account (`NO KEY UPDATE`); an answer holds the suggestion (`UPDATE`) and the administrator's key (`KEY SHARE`), nothing on the Artisan.
+- **Flutter:** analyzer clean; 256 passed in the suggestion, catalog, app, email, reviews, delivery, marketplace and admin centre test files.
+- **Emulator** (API 37, throwaway server): both screens and the audit log in English, Kurdish Sorani and Arabic; a restricted Artisan suggested; with the network off, the Artisan's text and the manager's reason stayed and could be sent again; older application entries read "Waiting for review » Approved" (all three languages). The text-direction fix was checked on the manager's screen in Arabic and English and on the audit log in English. Typing on the device was in English; the repeated-name, five-waiting and already-answered messages, and the two lost-answer fixes, are covered by widget tests only.
+- **Not run:** the full suites again (due in A.6), a rehearsal on a restored copy of the real database, the database-role rehearsal, `integrity.sql`, live end-to-end scripts.
+
+### Pre-commit checks (same day, after the owner's technical approval)
+
+On a restore of a fresh verified backup (`scripts/backup-db.ps1`, 65 migrations), in a disposable in-memory PostgreSQL container. The real database was only read (a dump and migration counts).
+
+- **Migrations:** `deploy/roles.sql`, then `migrate` as `dastkar_owner` applied exactly `accounts` 0016, 0017, 0018 and `catalog` 0003, then `roles.sql` again. 50 of the 53 earlier tables are identical over their earlier columns; `django_migrations`, content types and permissions gained rows. 0016 marked one staff-made account `unchecked` (a staff account, not the Super Admin; no effect while it is staff). The one private file is present.
+- **Roles:** `e2e/roles_e2e.py` (run from the host against the copy, not inside the compose rehearsal): 104 passed. On the new table the server reads and writes, the backup role reads, push and mail have nothing. As `dastkar_app` a suggestion and its answer work (rolled back), and the database refuses a repeated waiting name, a rejection without a note, an answer without a decider and dropping the table.
+- **Integrity:** `e2e/integrity.sql` 53 of 53 before and after; the three changes to the Super Admin are refused.
+- **Rollback guards,** on clones: `catalog` 0003 refuses with one suggestion and reverses and reapplies when empty. `accounts` 0016 refuses while an account waits for activation, but 0018 and 0017 are already reversed by then, so every session is gone (0017 has no guard; [rolling back](database-backup.md#rolling-back-the-code-past-phase-a5-mandatory) is the only supported way). With nothing waiting, back to 0015 and forward again works.
+- **Evaluation demo database** (read only): 69 migrations recorded and the same table, except `category_suggestion_rejection_reason` is missing. No suggestions stored.
+- **Not run:** the full suites (due in A.6), the compose rehearsal and drill, live end-to-end scripts, the emulator.

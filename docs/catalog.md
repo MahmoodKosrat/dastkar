@@ -93,6 +93,24 @@ Processing is in `backend/dastkar/images.py` (`clean_image`), shared by every fe
 
 Saved as `<MEDIA_ROOT>/catalog/<level>/<random>.<ext>` (random name, never the client's). `MEDIA_ROOT` is `backend/media/` unless `DJANGO_MEDIA_ROOT` names another folder; Git ignores `backend/media/`. This folder is **permanent data** next to the database: `scripts/backup-db.ps1` backs up only the database, so copy the media folder with it, and restore both together (a database row points at a file by path). A replaced or removed picture's file is deleted after the change commits. Tests use temporary folders; demo servers and emulator runs set `DJANGO_MEDIA_ROOT` to a throwaway folder. Never empty the real media folder during tests or cleanup. The project folder sits in OneDrive, so before production move the media folder out of it (see ROADMAP, hardening). Django serves `/media/` only while `DEBUG` is on; a real server must serve it.
 
+## Category suggestions
+
+An Artisan who finds no fitting category proposes a name and a reason. A category manager answers it once.
+
+- **Approval records the answer only.** It never creates a category: creating one, with its three names, is a separate action in Categories.
+- **A rejection needs a reason;** a note on approval is optional. The database holds this too.
+- **Any active Artisan may suggest,** also one whose selling is restricted. The account is read again under its lock, so a suspension or a lost role that arrives during the request refuses it.
+- At most 5 waiting, and no repeated waiting name (any spacing or case). After an answer the name may be suggested again.
+- **Only the Super Admin and Admins with `manage_categories`** list and answer. Sending exactly the same answer again (same administrator, decision and note) changes nothing; anything else is `already_decided`.
+- The audit entry `category_suggestion_decided` (Super Admin only) holds the administrator, the name, the status change and the note, never the Artisan or their reason.
+- There is no notice: the Artisan sees the answer in their list. In the app the entry is in the Artisan Studio shop menu, and managers open it from Categories. Typed text stays after a refusal or a lost connection.
+
+API: `GET`/`POST /api/catalog/suggestions/` (own rows only); `GET /api/admin/catalog/suggestions/?status=`; `POST .../<id>/decide/` with `decision` (`approved`, `rejected`) and `note`. Codes: `already_suggested`, `suggestion_limit`, `already_decided`, and `blank` for a rejection without a note.
+
+Locks: a suggestion takes the Artisan's account `FOR NO KEY UPDATE`; an answer takes the suggestion row `FOR UPDATE`, and at commit its foreign keys take `FOR KEY SHARE` on the administrator's account. `catalog/test_concurrency.py` reads these from PostgreSQL.
+
+Migrations: `catalog` 0003 adds the table and `accounts` 0018 the audit action (no SQL). Reversing 0003 is refused while any suggestion exists (in a disposable database, delete the rows first); audit entries stay.
+
 ## Audit log
 
 Written in the same transaction as the change. Entries have no `target` account; they carry `object_type` (`category` or `subcategory`) and `object_id`, and `changes` holds the `slug` and old/new values. Actions: `category_created`, `category_updated`, `category_status_changed`, `category_archived`, `category_restored`, `categories_reordered` and the same six for `subcategory` (`subcategories_reordered`). A reorder entry holds `{"order": [old ids, new ids]}`; its `object_id` is the parent category for subcategories and empty for categories. Changes that alter nothing are not recorded. Picture changes are recorded as `*_updated` with an `image` entry.

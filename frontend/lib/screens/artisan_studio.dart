@@ -20,6 +20,7 @@ import 'product_studio.dart';
 import 'shop.dart';
 import 'shop_studio.dart';
 import 'specialties.dart';
+import 'suggestions.dart';
 
 typedef _Studio = ({ArtisanMe me, List<SpecialtyRequestRow> requests, Shop? shop});
 
@@ -194,6 +195,7 @@ class _ArtisanStudioState extends State<ArtisanStudio> {
             action(Icons.brush_outlined, T.csTitle, ShopCustomRequestsScreen(session: session)),
             action(Icons.location_on_outlined, T.pickupTitle, PickupPointScreen(session: session)),
             action(Icons.inventory_2_outlined, T.myProducts, MyProductsScreen(session: session)),
+            action(Icons.category_outlined, T.sugTitle, SuggestionsScreen(session: session)),
             action(Icons.edit_outlined, T.shopEditProfile, EditShopScreen(session: session, shop: shop)),
             action(Icons.photo_library_outlined, T.shopManagePortfolio, PortfolioScreen(session: session)),
             action(Icons.place_outlined, T.shopContact, ContactScreen(session: session, shop: shop)),

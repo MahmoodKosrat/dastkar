@@ -4,6 +4,7 @@ import unicodedata
 import uuid
 from pathlib import Path
 
+from django.conf import settings
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q
@@ -219,4 +220,36 @@ class AttributeOption(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["definition", "key"], name="attribute_option_key_unique"),
             models.CheckConstraint(condition=~Q(label_en=""), name="attribute_option_label_en_set"),
+        ]
+
+
+class CategorySuggestion(models.Model):
+    """An Artisan's proposal for a category that is missing. Deciding it records the answer only: the
+    category itself is made in the Categories section, where all three names are required."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        APPROVED = "approved"
+        REJECTED = "rejected"
+
+    artisan = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, related_name="+")
+    name = models.CharField(max_length=100)
+    reason = models.CharField(max_length=500)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    note = models.CharField(max_length=500, blank=True)  # shown to the Artisan
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint("artisan", Lower("name"), condition=Q(status="pending"), name="category_suggestion_one_pending_name"),
+            models.CheckConstraint(condition=~Q(name=""), name="category_suggestion_name_set"),
+            models.CheckConstraint(condition=~Q(status="rejected", note=""), name="category_suggestion_rejection_reason"),
+            models.CheckConstraint(
+                condition=Q(status="pending", decided_at=None, decided_by=None)
+                | Q(status__in=["approved", "rejected"], decided_at__isnull=False, decided_by__isnull=False),
+                name="category_suggestion_decided_together",
+            ),
         ]

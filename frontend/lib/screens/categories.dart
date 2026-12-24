@@ -16,6 +16,7 @@ import '../picker.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'suggestions.dart';
 
 const _statuses = [
   (null, T.all),
@@ -372,6 +373,19 @@ class _CategoriesViewState extends State<CategoriesView> with _Acting {
           icon: const Icon(Icons.add),
           label: Text(context.tr(T.createCategory)),
         ),
+    ),
+    Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: OutlinedButton.icon(
+        onPressed: () async {
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => SuggestionReviewScreen(session: widget.session)),
+          );
+          if (mounted) reload();
+        },
+        icon: const Icon(Icons.lightbulb_outline),
+        label: Text(context.tr(T.sugReview)),
+      ),
     ),
   ];
 }

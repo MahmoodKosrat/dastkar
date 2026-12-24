@@ -264,7 +264,12 @@ class StaticInventory(TestCase):
             found,
             {("catalog/services.py", "create"), ("catalog/services.py", "_locked"), ("catalog/services.py", "reorder"),
              ("catalog/attributes.py", "_lock_scope"), ("catalog/attributes.py", "update_definition"), ("catalog/attributes.py", "set_archived"),
-             ("catalog/attributes.py", "create_option"), ("catalog/attributes.py", "update_option")},
+             ("catalog/attributes.py", "create_option"), ("catalog/attributes.py", "update_option"),
+             # Category suggestions. `suggest` locks only the suggester's account and takes nothing after it.
+             # `decide_suggestion` locks only the suggestion row, which nothing else locks; at commit its foreign keys
+             # (`decided_by`, the audit entry's actor) share the key of the administrator's own account.
+             # catalog/test_concurrency.py reads these locks from PostgreSQL.
+             ("catalog/services.py", "suggest"), ("catalog/services.py", "decide_suggestion")},
         )  # fmt: skip
 
     def test_the_messaging_triggers_take_no_row_locks_and_the_others_are_declared(self):

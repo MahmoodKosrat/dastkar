@@ -314,6 +314,25 @@ class ApiClient {
         AuditEntry.fromJson,
       );
 
+  Future<Paged<CategorySuggestion>> mySuggestions({int page = 1}) async => _paged(
+    await _send('GET', 'catalog/suggestions/', query: {if (page > 1) 'page': '$page'}),
+    CategorySuggestion.fromJson,
+  );
+
+  Future<void> suggestCategory(String name, String reason) =>
+      _send('POST', 'catalog/suggestions/', body: {'name': name, 'reason': reason});
+
+  Future<Paged<CategorySuggestion>> adminSuggestions({int page = 1}) async => _paged(
+    await _send('GET', 'admin/catalog/suggestions/', query: {if (page > 1) 'page': '$page'}),
+    CategorySuggestion.fromJson,
+  );
+
+  Future<void> decideSuggestion(int id, {required bool approve, String note = ''}) => _send(
+    'POST',
+    'admin/catalog/suggestions/$id/decide/',
+    body: {'decision': approve ? 'approved' : 'rejected', 'note': note},
+  );
+
   Account _account(Map<String, dynamic> json) => Account.fromJson(json);
 
   /// The categories guests may see, named in [language]. Needs no sign-in.

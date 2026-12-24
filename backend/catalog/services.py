@@ -5,11 +5,11 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework import serializers
-from rest_framework.exceptions import ErrorDetail
+from rest_framework.exceptions import ErrorDetail, PermissionDenied
 
-from accounts.models import AuditLog
+from accounts.models import AuditLog, User
 
-from .models import LANGUAGES, Category, Subcategory
+from .models import LANGUAGES, Category, CategorySuggestion, Subcategory
 
 A = AuditLog.Action
 ACTIONS = {
@@ -186,3 +186,36 @@ def reorder(actor, model, ids, parent=None):
             changes={"order": [old, ids]},
         )
         return entry
+
+
+MAX_PENDING_SUGGESTIONS = 5
+
+
+def suggest(user, name, reason):
+    with transaction.atomic():
+        # The lock holds the limit for two requests at once; read again under it, a suspension may have landed.
+        now = User.objects.select_for_update(no_key=True).get(pk=user.pk)
+        if not (now.is_active and now.is_artisan and not now.is_staff):
+            raise PermissionDenied()
+        pending = CategorySuggestion.objects.filter(artisan=user, status="pending")
+        if pending.filter(name__iexact=name).exists():
+            _fail("name", "already_suggested", "You already suggested this name.")
+        if pending.count() >= MAX_PENDING_SUGGESTIONS:
+            _fail("name", "suggestion_limit", "Wait for an answer to your earlier suggestions.")
+        return CategorySuggestion.objects.create(artisan=user, name=name, reason=reason)
+
+
+def decide_suggestion(admin, pk, decision, note):
+    with transaction.atomic():
+        row = get_object_or_404(CategorySuggestion.objects.select_for_update(), pk=pk)
+        if (row.status, row.note, row.decided_by_id) == (decision, note, admin.pk):  # a lost answer sent again
+            return row
+        if row.status != "pending":
+            _fail("decision", "already_decided", "This suggestion has already been answered.")
+        row.status, row.note, row.decided_at, row.decided_by = decision, note, timezone.now(), admin
+        row.save(update_fields=["status", "note", "decided_at", "decided_by"])
+        AuditLog.objects.create(
+            actor=admin, object_type="categorysuggestion", object_id=row.pk, action=A.CATEGORY_SUGGESTION_DECIDED,
+            changes={"suggestion": row.name, "status": ["pending", decision], "reason": note},
+        )
+    return row

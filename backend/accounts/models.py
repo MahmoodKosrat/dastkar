@@ -323,6 +323,7 @@ class AuditLog(models.Model):
         REVIEW_HIDDEN = "review_hidden"  # Phase 12.4: by the Super Admin; object_type "review"
         REVIEW_RESTORED = "review_restored"
         REPORT_RESOLVED = "report_resolved"  # object_type "report"
+        CATEGORY_SUGGESTION_DECIDED = "category_suggestion_decided"
 
     # PROTECT: an account with history is deactivated, not deleted.
     actor = models.ForeignKey(

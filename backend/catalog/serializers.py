@@ -3,7 +3,7 @@ from rest_framework.exceptions import ErrorDetail
 
 from accounts.serializers import StrictSerializer
 
-from .models import ICONS, LANGUAGES, Category, Subcategory, normalise
+from .models import ICONS, LANGUAGES, Category, CategorySuggestion, Subcategory, normalise
 
 
 class Text(serializers.CharField):
@@ -192,3 +192,37 @@ class PublicCategoryDetailSerializer(PublicCategorySerializer):
     class Meta(PublicCategorySerializer.Meta):
         fields = [*_PublicBase.fields_, "subcategories"]
         read_only_fields = fields
+
+
+class SuggestionWriteSerializer(StrictSerializer):
+    name = serializers.CharField(max_length=100)
+    reason = serializers.CharField(max_length=500)
+
+    def validate_name(self, value):
+        value = normalise(value)
+        if not value:
+            raise serializers.ValidationError("This field may not be blank.", code="blank")
+        return value
+
+
+class SuggestionDecisionSerializer(StrictSerializer):
+    decision = serializers.ChoiceField(["approved", "rejected"])
+    note = serializers.CharField(max_length=500, allow_blank=True, default="")  # trimmed
+
+    def validate(self, data):
+        if data["decision"] == "rejected" and not data["note"]:
+            raise serializers.ValidationError({"note": [ErrorDetail("A rejection needs a reason.", code="blank")]})
+        return data
+
+
+class SuggestionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CategorySuggestion
+        fields = ["id", "name", "reason", "status", "note", "created_at", "decided_at"]
+
+
+class AdminSuggestionSerializer(SuggestionSerializer):
+    artisan_name = serializers.CharField(source="artisan.full_name")
+
+    class Meta(SuggestionSerializer.Meta):
+        fields = [*SuggestionSerializer.Meta.fields, "artisan_name"]

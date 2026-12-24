@@ -10,6 +10,8 @@ def view(base, **attrs):
 
 urlpatterns = [
     path("summary/", v.SummaryView.as_view()),
+    path("suggestions/", v.AdminSuggestionListView.as_view()),
+    path("suggestions/<int:pk>/decide/", v.AdminSuggestionDecisionView.as_view()),
     path("categories/", v.CategoryListView.as_view()),
     path("categories/reorder/", view(v.ReorderView, model=Category)),
     path("categories/<int:pk>/", v.CategoryDetailView.as_view()),
