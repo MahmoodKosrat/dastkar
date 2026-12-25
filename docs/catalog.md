@@ -86,7 +86,8 @@ Processing is in `backend/dastkar/images.py` (`clean_image`), shared by every fe
 - Only JPEG, PNG and WebP are accepted (SVG, GIF, documents and executables are refused, whatever the file name or declared type). The size is checked first, the format and pixel dimensions from the header before decoding (so a "decompression bomb" is refused without being decoded), then the file structure and a full decode (damaged or truncated files fail).
 - The new file has **no metadata**: EXIF (GPS position, device, owner), ICC profile, text chunks, thumbnails and anything appended to the file are gone. The orientation is applied first, so the picture stays upright.
 - Quality stays reasonable: same format, JPEG and WebP at quality 88, PNG lossless (transparency and palettes kept). CMYK becomes RGB. Animations keep their first frame.
-- Limits are settings, also read from the environment: `IMAGE_MAX_BYTES` (2 MiB), `IMAGE_MIN_SIDE` (64) and `IMAGE_MAX_SIDE` (4096) pixels per side.
+- Upload limits are settings, also read from the environment: `IMAGE_MAX_BYTES` (2 MiB), `IMAGE_MIN_SIDE` (64) and `IMAGE_MAX_SIDE` (2048) pixels per side; the app scales to 2048 before sending. Publishing a picture that is already stored accepts `STORED_IMAGE_MAX_SIDE` (4096) and `STORED_IMAGE_MAX_BYTES` (12 MiB): uploads could be 4096 px before, and re-encoding can make a file larger than its upload.
+- An account sends or publishes at most 20 pictures a minute and 120 an hour ([rate limits](api-auth.md#rate-limits)). A request that is refused (limit, owner, state or a full gallery) is refused before anything is decoded.
 - Error codes for `image`: `required`, `image_too_large`, `invalid_image`, `unsupported_image_format`, `image_dimensions`.
 
 ### Where pictures live

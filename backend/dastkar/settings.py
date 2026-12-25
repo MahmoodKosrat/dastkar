@@ -104,6 +104,8 @@ REST_FRAMEWORK = {
         "rename": "10/hour",  # changes of one's own name; per account
         "token": "30/min",  # refresh and logout, per client address
         "custom_images": "60/hour",  # reference-picture uploads, per account
+        "picture_minute": "20/min",  # every picture upload and publish together; per account
+        "picture_hour": "120/hour",  # the same, but custom-request pictures count in their own hour above; per account
         "messages_send": "30/min",  # every message, also a conversation's first; per account
         "messages_create": "10/hour",  # new conversations; per account
         "messages_read": "120/min",  # reads, polling, acknowledgements, close, reopen, recovery; per account
@@ -223,7 +225,11 @@ PRODUCT_MAX_IMAGES = int(os.getenv("PRODUCT_MAX_IMAGES", "10"))  # per product, 
 # Limits for every uploaded picture (see dastkar/images.py).
 IMAGE_MAX_BYTES = int(os.getenv("IMAGE_MAX_BYTES", 2 * 1024 * 1024))
 IMAGE_MIN_SIDE = int(os.getenv("IMAGE_MIN_SIDE", "64"))
-IMAGE_MAX_SIDE = int(os.getenv("IMAGE_MAX_SIDE", "4096"))
+IMAGE_MAX_SIDE = int(os.getenv("IMAGE_MAX_SIDE", "2048"))  # the app scales to this before sending
+# Publishing re-encodes a picture stored earlier, when uploads could be 4096 px; a re-encoded file may also be larger
+# than the upload it came from.
+STORED_IMAGE_MAX_BYTES = 12 * 1024 * 1024
+STORED_IMAGE_MAX_SIDE = 4096
 
 # The most a request body (not counting uploaded files) may be. Django refuses a longer declared length before
 # reading it, and the API's JSON parser enforces the same figure.

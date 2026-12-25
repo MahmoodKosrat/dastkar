@@ -31,27 +31,28 @@ def reject(code, message, field="image"):
     raise serializers.ValidationError({field: [ErrorDetail(message, code=code)]})
 
 
-def clean_image(upload, field="image"):
+def clean_image(upload, field="image", max_bytes=None, max_side=None):
     """Returns a new, metadata-free `ContentFile` named after its real format.
 
-    Limits come from the settings IMAGE_MAX_BYTES, IMAGE_MIN_SIDE and IMAGE_MAX_SIDE.
-    Animated images keep only their first frame.
+    Limits come from the settings IMAGE_MAX_BYTES, IMAGE_MIN_SIDE and IMAGE_MAX_SIDE; `max_bytes` and `max_side`
+    replace the upper ones for a picture that is already stored. Animated images keep only their first frame.
     """
-    if upload.size > settings.IMAGE_MAX_BYTES:  # before decoding anything
+    if upload.size > (max_bytes or settings.IMAGE_MAX_BYTES):  # before decoding anything
         reject("image_too_large", "The image is too large.", field)
     try:
         with Image.open(upload) as picture:
             kind, (width, height) = picture.format, picture.size  # header only
             if kind not in FORMATS:
                 reject("unsupported_image_format", "Use a JPEG, PNG or WebP image.", field)
-            low, high = settings.IMAGE_MIN_SIDE, settings.IMAGE_MAX_SIDE
+            low, high = settings.IMAGE_MIN_SIDE, max_side or settings.IMAGE_MAX_SIDE
             if not (low <= width <= high and low <= height <= high):
                 reject("image_dimensions", "The image dimensions are not allowed.", field)
             picture.verify()  # chunk structure and checksums
             upload.seek(0)
-            picture = Image.open(upload)  # verify() spoils the first handle
-            picture.load()  # decodes everything: truncated files fail here
-            upright = ImageOps.exif_transpose(picture)  # noqa  # also drops the orientation tag
+            source = Image.open(upload)  # verify() spoils the first handle
+            source.load()  # decodes everything: truncated files fail here
+            upright = ImageOps.exif_transpose(source)  # noqa  # also drops the orientation tag
+            del source  # a WebP decoder keeps two more copies of the pixels: freed before encoding
             if upright.mode not in _MODES[kind]:
                 upright = upright.convert("RGBA" if "A" in upright.mode else "RGB")
             if kind == "JPEG" and upright.mode == "RGBA":

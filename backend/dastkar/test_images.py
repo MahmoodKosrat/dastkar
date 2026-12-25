@@ -149,6 +149,16 @@ class RejectionTests(SimpleTestCase):
         self.assertEqual(code_of(encode(Image.new("RGB", (10, 10)), "PNG")), "image_dimensions")
         self.assertEqual(code_of(encode(Image.new("1", (5000, 100)), "PNG")), "image_dimensions")
 
+    def test_new_uploads_are_at_most_2048_pixels_a_side(self):
+        clean_image(upload(encode(Image.new("1", (2048, 64)), "PNG")))
+        self.assertEqual(code_of(encode(Image.new("1", (2049, 64)), "PNG")), "image_dimensions")
+
+    def test_a_stored_picture_may_be_checked_against_wider_limits(self):
+        data = encode(Image.new("1", (3000, 64)), "PNG")
+        self.assertEqual(clean_image(upload(data), max_side=4096).name, "image.png")
+        with self.assertRaises(ValidationError):
+            clean_image(upload(data), max_side=4096, max_bytes=10)
+
     @override_settings(IMAGE_MAX_BYTES=100)
     def test_file_size(self):
         self.assertEqual(code_of(encode(gradient(), "PNG")), "image_too_large")

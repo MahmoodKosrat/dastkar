@@ -110,6 +110,7 @@ deploy/rehearse.sh push
 deploy/rehearse.sh mail
 deploy/rehearse.sh push drill
 deploy/rehearse.sh logs
+deploy/rehearse.sh memory
 deploy/rehearse.sh e2e security_e2e.py
 deploy/drill.sh
 deploy/rehearse.sh destroy
@@ -245,15 +246,25 @@ Stage 13.5 preparation, complete and owner-approved (22 December 2026); the stag
 
 ### Where to host
 
-1. **A university server**, if the university's IT office confirms all of this in writing: root access and Docker; at least 1 GiB of memory (2 is better) and 30 GB of disk; a public address with ports 80 and 443 open, and SSH; a DNS name; who else has administrator access (they can read the database and pictures); until when it is available.
+1. **A university server**, if the university's IT office confirms all of this in writing: root access and Docker; at least 2 GiB of memory (provisional until deployment testing, below) and 30 GB of disk; a public address with ports 80 and 443 open, and SSH; a DNS name; who else has administrator access (they can read the database and pictures); until when it is available.
 2. Otherwise **Azure for Students** ([terms](https://azure.microsoft.com/en-us/pricing/offers/ms-azr-0170p/), [free services](https://azure.microsoft.com/en-us/pricing/free-services)): for full-time students aged 18 or more, checked by university email; no credit card; $100 for 12 months, renewable while a student; the subscription is disabled when the credit is spent. **Never upgrade it to pay-as-you-go**, which is what would allow charges. Whether a spending limit applies to it, and whether Iraq is one of its countries, is not stated: check at sign-up, with the allowed regions and VM quota.
-   - Virtual machine `B2ats_v2` (2 vCPU, 1 GiB, x86; 750 free hours a month for 12 months; the yearly $100 renews, but the free hours are not said to), Ubuntu LTS.
+   - Virtual machine `B2ats_v2` (2 vCPU, 1 GiB, x86; 750 free hours a month for 12 months; the yearly $100 renews, but the free hours are not said to), Ubuntu LTS. **Its 1 GiB has not been shown to be enough** (the 2 GiB figure below is provisional until deployment testing); a 2 GiB size would be paid from the credit: check the price before choosing.
    - Disk: **Standard SSD, 32 GB** (about $2.40 a month; the portal's default premium disk costs more than double). Static public IPv4: about $3.65 a month. Together about $73 a year of the $100 (West Europe list prices); whether either is free for students is not confirmed. A 64 GB disk would exceed the credit.
 3. Not recommended: Oracle Always Free (more memory, but idle machines can be reclaimed and its sign-up terms could not be checked) and Google's free tier (needs a billing account and can charge).
 
 ### What it needs
 
-Measured on the rehearsal with little data (a 14 MB database) and `GUNICORN_WORKERS="2"`: ordinary requests, a backup and the expiry job peak at about 142 MiB (application), 103 MiB (database), 23 MiB (Caddy) and 62 MiB (one command), and 600 requests under 564 MiB of hard limits all answered. Two 4096×4096 pictures uploaded at once are much heavier: the application reaches about 390 MiB (capped at 300 MiB, one upload failed with `503` and a process was killed for memory). The app scales pictures down before sending them, but the server must survive the large case. So a 1 GiB machine **should be enough for a small pilot with 2 GB of swap, and is tight**; 2 GiB is comfortable. Confirm on the real machine: the operating system's and Docker's own share, real data and real traffic were not measured.
+**Plan on 2 GiB of memory: provisional until deployment testing.** The caps below and Caddy add up to about 1.8 GiB with 3 workers, both optional workers and one job, which would leave about 250 MiB for the operating system and Docker; nobody has measured their share. Re-encoding pictures decides it: one transparent 2048 px WebP adds about 120 MiB, one stored 4096 px one about 410 MiB, so only one picture larger than an upload may be is published at a time (without that limit, publishing several at once got web processes killed). Peaks measured by `deploy/rehearse.sh memory` (little data, web limited to 2 CPUs, no swap), with 2 and 3 workers:
+
+| Container | Measured peak | Cap (`deploy/compose.yml`) |
+|---|---|---|
+| web | 617 and 757 MiB | `WEB_MEM_LIMIT`: 1000m (set 800m for 2 workers) |
+| db | up to 224 MiB, `shared_buffers` full | 320m |
+| mail, push | about 70 MiB each | 96m each |
+| one-off commands, backup, restore | 66 MiB (the five-minute job), under 30 MiB (backup) | 256m |
+| caddy | about 24 MiB | none yet |
+
+In three runs, with 3 workers every health check answered within 2 seconds; with 2, checks waited up to 3.1 seconds while both workers were re-encoding. **A 1 GiB machine, the free Azure `B2ats_v2` above included, has not been shown to work:** with a 4096 px publish under way, 2 workers, the database, Caddy and the job need about 900 MiB before the operating system. A new installation holds no such pictures and would need less, but that was not measured. Confirm on the real machine: the operating system's and Docker's own share, real data and real traffic were not measured.
 
 Disk (estimate): each backup set holds a full copy of the pictures. On 32 GB, pictures can reach about 1 GB with the default 18 sets, or about 2 GB with `KEEP_DAILY="7"` and `KEEP_WEEKLY="2"`.
 
@@ -268,7 +279,7 @@ Disk (estimate): each backup set holds a full copy of the pictures. On 32 GB, pi
 5. Copy [`deploy/sshd/dastkar-pull.conf`](deploy/sshd/dastkar-pull.conf) to `/etc/ssh/sshd_config.d/`; put the owner's `pull_key.pub` in `/etc/dastkar/pull_authorized_keys` (root's, 0644); `sudo sshd -t`, then restart SSH. Read the server's host key **from the provider's console** (`cat /etc/ssh/ssh_host_ed25519_key.pub`).
 6. Point the DNS name at the server and open 80 and 443 **before** the first start (failed certificate attempts are rate-limited). Then `sudo env ENV_FILE=/etc/dastkar/dastkar.env /opt/dastkar/deploy/dastkar.sh build` and `... up`. Run `build`, `up`, `restore-key`, `restore`, `rotate-key`, `reopen` and `finish-recovery` this way, with `sudo`: they rewrite the environment file, which the job account cannot do in `/etc/dastkar` (the timers' jobs need no `sudo`). Then create the Super Admin yourself; seed the catalog.
 7. Scheduled jobs: copy `deploy/systemd/*` to `/etc/systemd/system/`, `sudo systemctl enable --now dastkar-{expire,tokens,backup,media-check}.timer`, then run one backup by hand (`systemctl start dastkar-job@backup`) and read its log. Times are the server's time zone (on a UTC machine, the 02:30 backup runs at 05:30 in Erbil).
-8. Pull, sign and verify once from the owner's computer, and restore that set onto a second, empty machine or a rehearsal before real data arrives.
+8. Pull, sign and verify once from the owner's computer, and restore that set onto a second, empty machine or a rehearsal before real data arrives. Also before real data, confirm the memory size (above): note what the operating system and Docker use, then send simultaneous picture uploads and watch for killed processes and slow health checks.
 9. **Still open, close before real data:** the check made before a restore writes anything accepts some picture archives that were cut short **before** they were encrypted (damage to a finished set is still refused by its checksums and encryption; `tar` does not notice a cut between or inside entry headers). The checksum comparison after the restore should catch a lost file; that was read in `deploy/tools/restore-set.sh`, not exercised.
 
 | Job | When | What |

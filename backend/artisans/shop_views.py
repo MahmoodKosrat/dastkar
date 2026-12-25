@@ -15,6 +15,7 @@ from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import clean_image, reject
 from dastkar.params import whole
 from dastkar.search import search_q
+from dastkar.throttling import PictureUploads
 
 from . import serializers as s, shop
 from .eligibility import publishing_eligibility
@@ -53,7 +54,7 @@ class MyShopView(APIView):
         return _owner(request, shop.update_shop(request.user, data.validated_data))
 
 
-class ShopPictureView(APIView):
+class ShopPictureView(PictureUploads, APIView):
     """Public logo or cover."""
 
     permission_classes = [IsCustomer]
@@ -61,6 +62,7 @@ class ShopPictureView(APIView):
     kind = "logo"
 
     def put(self, request):
+        _mine(request)  # no shop, no decoding
         return _owner(request, shop.set_picture(request.user, self.kind, _upload(request)))
 
     def delete(self, request):
@@ -71,11 +73,12 @@ class _CaptionForm(StrictSerializer):
     caption = serializers.CharField(max_length=150, required=False, allow_blank=True)
 
 
-class ShopImagesView(APIView):
+class ShopImagesView(PictureUploads, APIView):
     permission_classes = [IsCustomer]
     parser_classes = [BoundedMultiPartParser]
 
     def post(self, request):
+        shop.portfolio_room(_mine(request))  # refused before it is decoded
         form = _CaptionForm(data={k: v for k, v in request.data.items() if k != "image"})
         form.is_valid(raise_exception=True)
         content = _upload(request)
@@ -124,7 +127,7 @@ class _Publish(StrictSerializer):
     confirm = serializers.BooleanField(required=False, default=False)
 
 
-class PublishApplicationPictureView(APIView):
+class PublishApplicationPictureView(PictureUploads, APIView):
     permission_classes = [IsCustomer]
 
     def post(self, request):

@@ -4,6 +4,9 @@
 services:
   db:
     image: postgres:17-alpine
+    # Memory caps come from the rehearsal's memory test (deploy/rehearse.sh memory; README, "What it needs"). The
+    # database's is well above its peak: one killed process restarts the whole database.
+    mem_limit: ${DB_MEM_LIMIT:-320m}
     environment:
       POSTGRES_USER: ${PG_ADMIN_USER:?}
       POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
@@ -21,6 +24,7 @@ services:
     restart: unless-stopped
 
   web: &app
+    mem_limit: ${WEB_MEM_LIMIT:-1000m}  # for the default 3 workers; 800m is enough for 2
     image: dastkar-backend:${IMAGE_TAG:-latest}
     build: {context: .., dockerfile: deploy/Dockerfile}
     environment: &app-env
@@ -86,6 +90,7 @@ services:
   # reads what a push is decided from and writes only the push tables. dastkar.sh starts it when DJANGO_PUSH_PROVIDER
   # is fcm and no recovery is pending.
   push:
+    mem_limit: 96m
     image: dastkar-backend:${IMAGE_TAG:-latest}
     profiles: [push]
     command: ["python", "manage.py", "send_push"]
@@ -118,6 +123,7 @@ services:
   # Email (backend/accounts/mail_worker.py): the only holder of the mail server's password, with a database role of its
   # own. dastkar.sh starts it when DJANGO_EMAIL_DELIVERY is smtp and no recovery is pending.
   mail:
+    mem_limit: 96m
     image: dastkar-backend:${IMAGE_TAG:-latest}
     profiles: [mail]
     command: ["python", "manage.py", "send_email"]
@@ -155,6 +161,7 @@ services:
   # One-off commands (docker compose run --rm cli python manage.py ...): the server's rights, and the owner's.
   cli:
     <<: *app
+    mem_limit: ${CLI_MEM_LIMIT:-256m}  # not the web server's: the scheduled jobs peak near 66 MiB
     profiles: [tools]
     restart: "no"
     depends_on: {}
@@ -162,6 +169,7 @@ services:
     command: ["python", "manage.py", "check"]
   cli-owner:
     <<: *app
+    mem_limit: ${CLI_MEM_LIMIT:-256m}
     profiles: [tools]
     restart: "no"
     depends_on: {}
@@ -177,6 +185,7 @@ services:
   # Backups and restores: age, pg_dump and tar, with only what each needs mounted (see deploy/dastkar.sh).
   # The backup user can only read, and the private key is not mounted: a server holding these backups cannot open them.
   tools: &tools
+    mem_limit: 256m  # backup and restore stream; a backup peaks near 23 MiB
     image: dastkar-tools:${IMAGE_TAG:-latest}
     build: {context: tools, dockerfile: Dockerfile}
     profiles: [tools]

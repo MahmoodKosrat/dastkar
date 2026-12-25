@@ -322,13 +322,29 @@ def _editable_for_media(user, pk):
     return product
 
 
+def _room(product):
+    """How many pictures the product has; refuses when it can take no more."""
+    count = product.images.count()
+    if count >= settings.PRODUCT_MAX_IMAGES:
+        fail("image", "too_many_images", "The product has the most pictures allowed.")
+    return count
+
+
+@transaction.atomic
+def check_picture_upload(user, pk, image_id=None):
+    """Refuses before the upload is decoded; `add_image` and `replace_image` check again under the same locks."""
+    product = _editable_for_media(user, pk)
+    if image_id is None:
+        _room(product)
+    else:
+        get_object_or_404(product.images, pk=image_id)
+
+
 @transaction.atomic
 def add_image(user, pk, content):
     """`content` is already cleaned by dastkar.images.clean_image, so a bad file never gets here."""
     product = _editable_for_media(user, pk)
-    count = product.images.count()
-    if count >= settings.PRODUCT_MAX_IMAGES:
-        fail("image", "too_many_images", "The product has the most pictures allowed.")
+    count = _room(product)
     last = product.images.order_by("-position").values_list("position", flat=True).first()
     item = ProductImage(product=product, position=0 if last is None else last + 1, is_cover=count == 0)
     item.image.save(content.name, content, save=False)

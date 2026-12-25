@@ -31,6 +31,14 @@ Not built at that point (later phases built some of these, see the sections belo
 - **Obligations carried forward:** Stage 12.5 (screens), Stage 12.6 (the comprehensive regression), native-speaker review of the Kurdish and Arabic texts, visual inspection, physical-device and screen-reader testing, Phase 13 and the earlier Phase 11 and 12 follow-ups.
 - **Next (at that time):** the owner's decision on Stage 12.5 (below), then Stage 12.6 only on instruction. Both are approved; Phase 12 closed on 21 December 2026.
 
+## Remediation Stage 1: picture limits (built and committed locally 25 December 2026)
+
+- **Built:** new pictures at most 2048 px (2 MiB, as before); publishing a stored application picture still takes 4096 px and up to 12 MiB and never changes the original; 20 pictures a minute and 120 an hour per account (custom requests keep 60 an hour); a refused upload is never decoded; one picture larger than an upload may be is published at a time; decoded originals are freed before re-encoding; memory caps on the server containers. No migration, no app change ([picture limits](docs/catalog.md#pictures)).
+- **Server size:** 2 GiB, provisional until deployment testing ([README](README.md#what-it-needs)); the free Azure machine listed there has 1 GiB.
+- **Not met:** health checks during the heaviest picture load stay under 2 seconds with 3 workers, not with 2 (up to 3.1 s). A Stage 2 requirement.
+- **Also a Stage 2 requirement:** through the proxy, a slow sender gets no answer to a refusal sent before the upload is read (a limit, a bad token) ([ROADMAP](ROADMAP.md#2-slow-requests-deploycaddyfile)).
+- **Verified:** [results](docs/testing-report.md#remediation-stage-1-picture-limits-25-december-2026).
+
 ## Remediation Stage 10: a stale edit cannot restore sold stock (built and owner-approved 25 December 2026)
 
 - **Fixed:** the second audit's N1 (High). Saving a product could write back the stock the editor had opened with, after deliveries had lowered it. Reproduced on the old code: a stock of 3 was saved as 5.

@@ -97,3 +97,39 @@ def _is_trusted(peer):
 
 class ScopedRateThrottle(DRFScopedRateThrottle, DatabaseThrottle):
     """DRF's per-view scopes, stored and identified as above."""
+
+
+class PictureMinuteThrottle(DatabaseThrottle):
+    """Pictures one account sends or publishes: every one is decoded in memory."""
+
+    scope = "picture_minute"
+
+    def get_cache_key(self, request, view):
+        if request.method not in ("POST", "PUT"):  # removing a picture decodes nothing
+            return None
+        return self.cache_format % {"scope": self.scope, "ident": request.user.pk}
+
+
+class PictureHourThrottle(PictureMinuteThrottle):
+    scope = "picture_hour"
+
+
+class PictureUploads:
+    """For a view that takes or publishes a picture. Stops at the first refusal: DRF asks every limit, so a try the
+    minute refuses would still be counted against the hour. List the minute first.
+
+    The body is read before the view runs, so what the view refuses (not yours, full) is answered after the upload has
+    arrived, as before those checks. Sign-in, permission and limit refusals still answer before it is read: behind a
+    proxy a slow sender can lose that answer (ROADMAP.md, remediation stage 2)."""
+
+    throttle_classes = [PictureMinuteThrottle, PictureHourThrottle]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)  # sign-in, permission and limits, before anything is read
+        if request.method in ("POST", "PUT"):
+            request.FILES  # reads and bounds the body; nothing is decoded
+
+    def check_throttles(self, request):
+        for throttle in self.get_throttles():
+            if not throttle.allow_request(request, self):
+                self.throttled(request, throttle.wait())

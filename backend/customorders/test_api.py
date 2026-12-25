@@ -254,6 +254,27 @@ class NoticeTests(ApiCase):
 
 
 class ThrottleTests(ApiCase):
+    def test_reference_pictures_also_draw_on_the_minute_of_every_upload(self):
+        from rest_framework.throttling import SimpleRateThrottle
+
+        made = self.create()
+        with mock.patch.dict(SimpleRateThrottle.THROTTLE_RATES, {"picture_minute": "1/min"}):
+            self.assertEqual(self.picture(made["id"]).status_code, 201)
+            r = self.picture(made["id"])
+            self.assertEqual((r.status_code, self.codes(r)["_"]), (429, "throttled"))
+
+    def test_a_refused_upload_is_never_decoded(self):
+        from PIL import Image
+
+        made = self.create()
+        with mock.patch("PIL.Image.open", wraps=Image.open) as opened:
+            self.assertEqual(self.picture(made["id"], account("customer")).status_code, 404)  # not theirs
+            with mock.patch("customorders.images.MAX_IMAGES", 0):
+                self.assertEqual(self.picture(made["id"]).status_code, 400)  # full
+            self.assertEqual(self.act(made["id"], "submit").status_code, 200)
+            self.assertEqual(self.picture(made["id"]).status_code, 409)  # no longer a draft
+        self.assertFalse(opened.called)
+
     def test_uploads_past_the_rate_are_refused_and_store_nothing(self):
         from pathlib import Path
 

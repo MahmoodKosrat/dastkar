@@ -26,14 +26,14 @@ Every phase keeps the same rules: back up first, new migrations only, three lang
 
 ## Audit remediation (approved, before A.6)
 
-Two read-only code audits of 24 December 2026 found no Critical defect. The owner approved stages 1 to 9 (subject to rehearsal results), then stages 10 to 17 with their order and safeguards. **All of it finishes before A.6**, so that the restore drill covers the final code. Only stage 10 is done. The plan was written by reading code before Stage A.5b, category suggestions and stage 10 were added: check each claim again before its stage. Items marked *proposed* or *unconfirmed* still need the owner's yes when their stage starts.
+Two read-only code audits of 24 December 2026 found no Critical defect. The owner approved stages 1 to 9 (subject to rehearsal results), then stages 10 to 17 with their order and safeguards. **All of it finishes before A.6**, so that the restore drill covers the final code. Stages 10 and 1 are done; stage 1's health target with 2 workers is now a stage 2 requirement. The plan was written by reading code before Stage A.5b, category suggestions and stage 10 were added: check each claim again before its stage. Items marked *proposed* or *unconfirmed* still need the owner's yes when their stage starts.
 
-**Order (approved):** 10, then 1 and 2, then 12, then the rest; 11 comes after 10. No order was set inside "the rest"; the table lists it by number. Stage 9 happens only if stage 2's slow tests stall.
+**Order (approved):** 10, then 1 and 2, then 12, then the rest; 11 comes after 10. No order was set inside "the rest"; the table lists it by number. Stage 9 happens only if stage 2's slow tests stall, or by the owner's choice if its health requirement fails.
 
 | Stage | Fix | Severity | Blocks go-live | Migration |
 |---|---|---|---|---|
 | 10 | Stale stock edits: **done**, `883c3f3` ([PROGRESS.md](PROGRESS.md)) | High | Not rated | No |
-| 1 | Picture limits | High | Yes | No |
+| 1 | Picture limits: **done** ([PROGRESS.md](PROGRESS.md)) | High | Yes | No |
 | 2 | Slow requests | High | Yes | No |
 | 12 | Rollback safety | Medium | Not rated | **Yes, two** |
 | 3 | Recovery reopening | Medium | Yes | No |
@@ -49,7 +49,7 @@ Two read-only code audits of 24 December 2026 found no Critical defect. The owne
 | 15 | Artisan server fixes | Low | Not rated | No |
 | 16 | Product list query cost | Low | Not rated | No |
 | 17 | Order rows cannot be deleted | Hardening | Not rated | No |
-| 9 | Threaded workers | Conditional | If stage 2 tests fail | No |
+| 9 | Threaded workers | Conditional | If stage 2's slow tests or health requirement fail | No |
 
 ### Rules for every stage
 
@@ -64,10 +64,10 @@ Two read-only code audits of 24 December 2026 found no Critical defect. The owne
 Any account can force unthrottled picture decoding.
 
 - New uploads: at most 2048 px (`IMAGE_MAX_SIDE`) and 2 MB as now.
-- Publishing a stored application picture (`publish_application_picture`, `clean_image`) keeps 4096 px, through an argument, with its own byte limit (12 MB, *proposed*): the 2 MB cap also applies to stored files today (read, not tested). Never resize, re-encode or delete stored originals.
+- Publishing a stored application picture (`publish_application_picture`, `clean_image`) keeps 4096 px, through an argument, with its own byte limit (12 MB, confirmed 25 December 2026): the 2 MB cap also applies to stored files today (read, not tested). Never resize, re-encode or delete stored originals.
 - 20 a minute and 120 an hour per account, the minute checked first so that refused tries do not use up the hour. Uploads and publishing, not `DELETE`. Custom-request pictures keep 60 an hour and gain the minute limit. (`moderation_e2e.py` uploads 12 in a burst.)
 - Container memory caps at the measured peak plus about 25%, all of them fitting the server.
-- Memory test: 2 and 3 workers; concurrent 2048 px JPEG, transparent PNG and WebP and a 4096 px publish, with browsing, the expiry job and the mail worker; read each container's peak memory and out-of-memory count. Pass: nothing killed, no server error, health under 2 s. If legacy publishing does not fit, allow one large publish at a time (*proposed*).
+- Memory test: 2 and 3 workers; concurrent 2048 px JPEG, transparent PNG and WebP and a 4096 px publish, with browsing, the expiry job and the mail worker; read each container's peak memory and out-of-memory count. Pass: nothing killed, no server error, health under 2 s. If legacy publishing does not fit, allow one large publish at a time (it did not: added, 25 December 2026).
 - Tests: stored 3000 px and stored over-2 MB pictures still publish; new 2049 px refused, 2048 accepted; a refused upload is never decoded.
 
 ### 2. Slow requests (`deploy/Caddyfile`)
@@ -79,6 +79,11 @@ A few slow requests can stall all the workers.
 - Cap Caddy's memory (a connection flood can still restart it) and pin Caddy 2.11. An oversized picture gets the app's existing `image_too_large` error from the proxy, so the app does not change.
 - Tests: slow logins, uploads and downloads leave health under 2 s; every upload path works through the proxy; memory with 20 uploads at once. Buffering adds `Content-Length` to chunked bodies, so the chunked checks in `proxy_e2e.py` may change.
 - If a slow test stalls, stage 9 blocks go-live. Legacy pictures over 4 MB still stream and can hold a worker.
+
+**Required from stage 1 (both must pass; neither is met now):**
+
+- **Every answer reaches the app through the proxy,** also one sent before the upload is read: a limit (`429`), a bad or expired token (`401`) and, not tested, a permission refusal (`403`). Today, with an upload paced like a slow link (about 2 s for 1.9 MB), the app's own transport (`dart:io`) got no answer for 10 of 10 `429`s and 20 of 20 `401`s; sent at full speed over loopback they all arrived. `403`s decided after the body is read arrived. The `401` and custom-picture `429` cases are older than stage 1. Test with a slow sender that reads the answer as the app does. Buffering should cure it: not verified.
+- **Health checks stay under 2 s under picture load,** in `rehearse.sh memory` `mix` and `burst`, with 2 and with 3 workers, over several runs. Today 3 workers pass and 2 do not. Buffering does not shorten re-encoding, so passing the slow-request tests does not meet this: if it still fails, either stage 9 or requiring 3 workers is the owner's decision.
 
 ### 3. Recovery reopening
 
@@ -119,7 +124,7 @@ A reused refresh token is refused, but its session stays alive. When a signed, u
 - A stale web tab then signs out every tab sharing that sign-in; a lost refresh answer still signs the user out, as today.
 - Tests that change: the rotation test in `test_api.py`, logging out with the old token in `test_session_list.py`, the simultaneous refresh in `security_e2e.py`. Run `test_session_list`, `push/tests`, `rehearse.sh roles` and `rehearse.sh push`.
 
-### 9. Threaded workers (only if stage 2's tests fail)
+### 9. Threaded workers (only if stage 2's slow tests or health requirement fail)
 
 gthread, one picture decode per process, a Caddy write timeout, and database lock and statement limits. They go together, because with threads Gunicorn's 30-second timeout no longer limits one request. This raises the cost of an attack; it does not make the server immune.
 

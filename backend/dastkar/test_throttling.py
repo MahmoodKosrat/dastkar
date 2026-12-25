@@ -12,7 +12,9 @@ from django.urls import URLResolver, get_resolver
 from rest_framework.test import APIRequestFactory
 from rest_framework.throttling import SimpleRateThrottle
 
-from dastkar.throttling import DatabaseThrottle, ScopedRateThrottle
+from artisans.shop_views import PublishApplicationPictureView
+from dastkar.parsers import BoundedMultiPartParser
+from dastkar.throttling import DatabaseThrottle, PictureMinuteThrottle, PictureUploads, ScopedRateThrottle
 
 factory = APIRequestFactory()
 
@@ -116,16 +118,25 @@ class ClientAddressTests(TestCase):
         self.assertEqual(self.ident("::ffff:192.0.2.1"), "192.0.2.1")
 
 
+def views(patterns):
+    for pattern in patterns:
+        if isinstance(pattern, URLResolver):
+            yield from views(pattern.url_patterns)
+        elif cls := getattr(pattern.callback, "view_class", None):
+            yield cls
+
+
 class CoverageTests(TestCase):
     def test_every_endpoint_limits_through_the_database(self):
-        def views(patterns):
-            for pattern in patterns:
-                if isinstance(pattern, URLResolver):
-                    yield from views(pattern.url_patterns)
-                elif cls := getattr(pattern.callback, "view_class", None):
-                    yield cls
-
         for view in views(get_resolver().url_patterns):
             for throttle in getattr(view, "throttle_classes", []):
                 with self.subTest(view=view.__name__, throttle=throttle.__name__):
                     self.assertTrue(issubclass(throttle, DatabaseThrottle))
+
+    def test_every_picture_upload_and_publish_is_limited_per_account(self):
+        takes = {v for v in views(get_resolver().url_patterns) if BoundedMultiPartParser in getattr(v, "parser_classes", [])}
+        self.assertGreaterEqual(len(takes), 8)
+        for view in takes | {PublishApplicationPictureView}:  # publishing decodes a stored picture, from a JSON body
+            with self.subTest(view=view.__name__):
+                self.assertTrue(issubclass(view, PictureUploads))  # so a refused minute never counts against the hour
+                self.assertIn(PictureMinuteThrottle, view.throttle_classes)

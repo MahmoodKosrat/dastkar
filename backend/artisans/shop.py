@@ -4,17 +4,19 @@ A shop is the approved `BusinessProfile` plus its public pictures. Nothing here 
 approval, specialties, the role or a selling restriction. See docs/artisans.md.
 """
 
+import io
 from datetime import time
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from PIL import Image
 from rest_framework import serializers
-from rest_framework.exceptions import ErrorDetail, PermissionDenied
+from rest_framework.exceptions import ErrorDetail, PermissionDenied, Throttled
 
 from accounts.serializers import PhoneNumberField, StrictSerializer
 from accounts.models import User
@@ -28,6 +30,7 @@ BAGHDAD = ZoneInfo("Asia/Baghdad")  # the initial business timezone
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 POLICY_KEYS = ("preparation", "custom", "cancellation", "returns", "delivery")
 MAX_INTERVALS = 3
+LARGE_PUBLISH_LOCK = "dastkar:large-publish"  # a PostgreSQL advisory lock, so it holds across server processes
 
 
 def fail(field, code, message):
@@ -425,11 +428,16 @@ def _next_position(profile):
     return 0 if last is None else last + 1
 
 
+def portfolio_room(profile):
+    """Also asked before a picture is decoded, so that one the shop has no room for never is."""
+    if profile.shop_images.count() >= settings.SHOP_PORTFOLIO_MAX_IMAGES:
+        reject("too_many_images", "The portfolio is full.")
+
+
 @transaction.atomic
 def add_shop_image(user, content, caption=""):
     profile = my_profile(user, lock=True)
-    if profile.shop_images.count() >= settings.SHOP_PORTFOLIO_MAX_IMAGES:
-        reject("too_many_images", "The portfolio is full.")
+    portfolio_room(profile)
     item = ShopImage(profile=profile, caption=caption.strip()[:150], position=_next_position(profile))
     item.image.save(content.name, content, save=False)
     try:
@@ -472,6 +480,14 @@ def reorder_shop_images(user, ids):
     return profile
 
 
+def _beyond_upload_size(raw):
+    """Whether a stored picture's header shows a side no upload may have. An unreadable one is `clean_image`'s to refuse."""
+    try:
+        return max(Image.open(io.BytesIO(raw)).size) > settings.IMAGE_MAX_SIDE
+    except Exception:
+        return False
+
+
 def publish_application_picture(user, kind, pk, confirm):
     """Makes an independent public copy of one of the Artisan's own application
     pictures: re-encoded through `clean_image`, stored in public media. The private
@@ -481,6 +497,7 @@ def publish_application_picture(user, kind, pk, confirm):
     profile = my_profile(user)  # unlocked read to find the source file
     app = profile.application
     if kind == "portfolio":
+        portfolio_room(profile)
         source = get_object_or_404(app.portfolio, pk=pk).image
     elif kind in ("logo", "cover"):
         source = getattr(app, kind)
@@ -493,7 +510,15 @@ def publish_application_picture(user, kind, pk, confirm):
             raw = f.read()
     except OSError:
         fail("kind", "not_found", "There is no such picture.")
-    content = clean_image(SimpleUploadedFile("copy", raw))  # the same checks and metadata removal
+    with transaction.atomic():  # holds the lock below for the decode only
+        if _beyond_upload_size(raw):  # hundreds of MB to decode: one at a time, or the container runs out of memory
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_try_advisory_xact_lock(hashtext(%s))", [LARGE_PUBLISH_LOCK])
+                if not cursor.fetchone()[0]:
+                    raise Throttled(wait=5)  # never wait here: that would hold a server process
+        content = clean_image(  # the same checks and metadata removal, with the limits of a stored picture
+            SimpleUploadedFile("copy", raw), max_bytes=settings.STORED_IMAGE_MAX_BYTES, max_side=settings.STORED_IMAGE_MAX_SIDE
+        )
     if kind == "portfolio":
         return add_shop_image(user, content)
     return set_picture(user, kind, content)

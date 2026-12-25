@@ -2,6 +2,7 @@ import io
 import shutil
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
@@ -10,6 +11,8 @@ from django.db.models import ProtectedError
 from django.test import override_settings
 from django.utils import timezone
 from PIL import Image
+from rest_framework.throttling import SimpleRateThrottle
+
 from accounts.tokens import AccessToken
 
 from accounts.models import AuditLog, User
@@ -475,6 +478,17 @@ class ImageTests(CatalogTestCase):
         r = self.call("put", url, self.super_admin, {}, format="multipart")
         self.assertEqual(r.json()["error"]["codes"]["image"], ["required"])
         self.assertEqual(self.put(picture(), user=account("artisan")).status_code, 403)
+
+    def test_a_refused_upload_is_never_decoded_and_uploads_are_limited(self):
+        with patch.dict(SimpleRateThrottle.THROTTLE_RATES, {"picture_minute": "3/min"}):
+            with patch("PIL.Image.open", wraps=Image.open) as opened:
+                self.assertEqual(self.put(picture(), pk=999999).status_code, 404)
+                self.sa("post", f"categories/{self.cat['id']}/archive/")
+                self.assertCode(self.put(picture()), "archived")
+                self.sa("post", f"categories/{self.cat['id']}/restore/")
+            self.assertFalse(opened.called)
+            self.assertEqual(self.put(picture()).status_code, 200)  # the third try of this minute
+            self.assertEqual(self.put(picture()).status_code, 429)
 
     def test_archived_records_keep_their_picture_and_refuse_changes(self):
         self.put(picture())

@@ -62,7 +62,7 @@ Requires an active, non-staff account with the Artisan role **and** an approved 
 | POST | `shop/portfolio/` | multipart `image` and optional `caption`; at most `SHOP_PORTFOLIO_MAX_IMAGES` (default 12) |
 | PATCH, DELETE | `shop/portfolio/<id>/` | `caption`, `is_published` (hide or show); remove |
 | POST | `shop/portfolio/order/` | `{"ids": [...]}` every picture exactly once |
-| POST | `shop/publish-application-picture/` | `{"kind": "logo"\|"cover"\|"portfolio", "id", "confirm": true}`: an independent, re-encoded public copy of the Artisan's own application picture; without `confirm` it is refused; the private original and its application are untouched |
+| POST | `shop/publish-application-picture/` | `{"kind": "logo"\|"cover"\|"portfolio", "id", "confirm": true}`: an independent, re-encoded public copy of the Artisan's own application picture; without `confirm` it is refused; the private original and its application are untouched. A stored picture over 2048 px answers `429` with `Retry-After: 5` while another one is being published |
 
 Editable fields: `business_name`, `description`, `bio`, `years_experience`, `social_links`, `operates_from`, `city`, `district`, `address_detail`, `address_public` (+ `confirm_address_public`), `public_phone` (+ `accept_public_phone`), `offers_delivery`, `offers_pickup`, `accepts_custom_orders`, `service_areas`, `delivery_info`, `pickup_instructions`, `preparation_info`, `policies` (`preparation`, `custom`, `cancellation`, `returns`, `delivery`), `availability`, `vacation_start`, `vacation_end`, `availability_message`, `working_hours`, `by_arrangement`. Anything else (`slug`, `restricted_at`, `is_artisan`, `specialties`, status, approval dates) is refused with 400. Specialties change only through the specialty request workflow.
 
@@ -98,7 +98,7 @@ A product must call `publishing_eligibility(user, subcategory)` to publish and `
 
 ### Pictures
 
-Private application pictures stay in `private_media/` (API only). Public shop pictures are separate files in `media/shops/`, always re-encoded by `dastkar/images.py` (no EXIF, content and size checks); publishing an application picture creates a new file, and removing a public picture never touches the application. Under `DEBUG` Django serves `/media/`; in production the web server must, and must not serve `private_media/`.
+Private application pictures stay in `private_media/` (API only). Public shop pictures are separate files in `media/shops/`, always re-encoded by `dastkar/images.py` (no EXIF, content and size checks); publishing an application picture creates a new file, and removing a public picture never touches the application. New uploads are at most 2 MiB and 2048 px a side; publishing a stored application picture accepts up to 4096 px and 12 MiB, and never changes the original. Uploads and publishing share one limit per account, and a refused one is never decoded ([picture limits](catalog.md#pictures)). Under `DEBUG` Django serves `/media/`; in production the web server must, and must not serve `private_media/`.
 
 ## Products (Phase 4)
 
@@ -369,7 +369,7 @@ An Artisan's change skips 1, a deadline or a withdrawal skips 2. Existing writer
 | `POST custom/requests/` | A draft. `shop` is the public slug (a shop guests cannot see is `unknown`); the other fields as in the form above; unknown fields `400` |
 | `GET` / `PATCH` / `DELETE custom/requests/<id>/` | One request (a due deadline applied first); edit or delete a draft only (`409 not_a_draft`) |
 | `POST custom/requests/<id>/submit/`, `.../withdraw/` | Empty body. Repeating either changes nothing |
-| `POST custom/requests/<id>/images/` (multipart `image`), `GET` / `DELETE .../images/<image id>/` | Add (throttle `custom_images`, 60 an hour per account), view or remove a reference picture. Viewing answers `Cache-Control: private, no-store` and `nosniff`; the addressed shop may view it once submitted |
+| `POST custom/requests/<id>/images/` (multipart `image`), `GET` / `DELETE .../images/<image id>/` | Add (throttle `custom_images`, 60 an hour per account, and the account's 20 pictures a minute), view or remove a reference picture. Viewing answers `Cache-Control: private, no-store` and `nosniff`; the addressed shop may view it once submitted |
 
 `POST custom/requests/<id>/quotes/<quote id>/decline/` `{note?}` (500 characters, Stage 9.4) turns the quotation on offer down; the request waits for a new version; repeating it changes nothing. The detail holds the shop's slug and name, the subcategory names, the inspiration product, the fields, `can_edit`, `can_withdraw`, `actions` (`decline_quote` while a quotation is on offer), picture URLs (API paths, never storage paths), every quotation version (newest first) and the timeline (`by`: customer, shop, admin or system). No contact detail of anyone. Accepting a quotation: [Stage 9.5](#quotation-acceptance-and-order-conversion-stage-95).
 

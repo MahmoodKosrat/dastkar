@@ -16,6 +16,7 @@ from accounts.views import Pagination
 from artisans.shop import public_profiles
 from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import reject
+from dastkar.throttling import PictureMinuteThrottle, PictureUploads, ScopedRateThrottle
 from orders import checkout
 from orders.administration import EXPIRE_AT_MOST
 from orders.models import Order
@@ -183,7 +184,8 @@ class AcceptView(Mine):
         return Response(checkout.order_data(order), status=201 if created else 200)
 
 
-class ImageUploadView(Mine):
+class ImageUploadView(PictureUploads, Mine):
+    throttle_classes = [PictureMinuteThrottle, ScopedRateThrottle]  # the minute of every upload, its own hour
     throttle_scope = "custom_images"  # per account
     parser_classes = [BoundedMultiPartParser]
 

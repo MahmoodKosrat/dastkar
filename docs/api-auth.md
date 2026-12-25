@@ -268,6 +268,8 @@ Rely on `code`, `codes` and the field names; messages are English and may change
 | Forgot password | 3 per hour, 5 per day (\*) | Client address and email typed, together |
 | Forgot password | 10 per day (\*) | Email typed, from anywhere |
 | Reset password | 30 per hour (and 5 tries per code) | Client address |
+| Sending or publishing a picture, every kind together (removing one is free) | 20 per minute, and 120 per hour; a try the minute refuses does not count against the hour | Account |
+| Reference pictures of a custom request (also in the 20 per minute above) | 60 per hour | Account |
 
 (\*) These follow `DJANGO_EMAIL_DAILY_PER_ACCOUNT` (10): the daily figure itself, and half of it for one client address. The limits of "forgot password" are checked in the order shown and stop at the first refusal, so a refused request counts against nothing further down.
 

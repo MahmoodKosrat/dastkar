@@ -110,6 +110,13 @@ def _locked(model, pk):
     return get_object_or_404(model.objects.select_for_update(), pk=pk)
 
 
+def check_image_target(obj):
+    """Refuses a record that takes no picture; the upload view also asks before it decodes one."""
+    if obj.is_archived:
+        _fail("non_field_errors", "archived", "Restore this record before editing it.")
+    return obj
+
+
 @transaction.atomic
 def update(actor, model, pk, data):
     obj = _locked(model, pk)
@@ -129,9 +136,7 @@ def update(actor, model, pk, data):
 @transaction.atomic
 def set_image(actor, model, pk, upload):
     """`upload` is None to remove the picture."""
-    obj = _locked(model, pk)
-    if obj.is_archived:
-        _fail("non_field_errors", "archived", "Restore this record before editing it.")
+    obj = check_image_target(_locked(model, pk))
     old = obj.image.name
     if upload is None:
         obj.image = ""

@@ -17,6 +17,7 @@ from accounts.views import Pagination
 from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import clean_image, reject
 from dastkar.params import whole
+from dastkar.throttling import PictureUploads
 
 from . import serializers as s, services
 from .models import (
@@ -128,11 +129,13 @@ class ActionView(APIView):
         return Response(_data(request, app))
 
 
-def _editable_application(request):
+def _editable_application(request, lock=True):
     """The caller's open application, row-locked (call inside a transaction): a
     submit, withdrawal or decision running at the same time is waited for, so the
-    status is re-checked on the current row and a stale copy is never saved."""
-    app = Application.objects.select_for_update().filter(user=request.user, status__in=Application.OPEN).first()
+    status is re-checked on the current row and a stale copy is never saved.
+    Without the lock it only refuses early, before a picture is decoded."""
+    rows = Application.objects.select_for_update() if lock else Application.objects
+    app = rows.filter(user=request.user, status__in=Application.OPEN).first()
     if app is None:
         raise NotFound()
     if app.status not in Application.EDITABLE:
@@ -153,7 +156,12 @@ def _drop_later(file):
         transaction.on_commit(lambda: storage.delete(name))
 
 
-class SingleImageView(APIView):
+def _portfolio_room(app):
+    if app.portfolio.count() >= settings.ARTISAN_PORTFOLIO_MAX_IMAGES:
+        reject("too_many_images", "The portfolio is full.")
+
+
+class SingleImageView(PictureUploads, APIView):
     """The business logo or cover of the open application."""
 
     permission_classes = [IsCustomer]
@@ -162,6 +170,7 @@ class SingleImageView(APIView):
 
     @transaction.atomic
     def put(self, request):
+        _editable_application(request, lock=False)  # refused before it is decoded
         content = _upload(request)  # cleaned before the lock; a bad file stores nothing
         app = _editable_application(request)
         _drop_later(getattr(app, self.kind))
@@ -178,16 +187,16 @@ class SingleImageView(APIView):
         return Response(_data(request, app))
 
 
-class PortfolioView(APIView):
+class PortfolioView(PictureUploads, APIView):
     permission_classes = [IsCustomer]
     parser_classes = [BoundedMultiPartParser]
 
     @transaction.atomic
     def post(self, request):
+        _portfolio_room(_editable_application(request, lock=False))  # refused before it is decoded
         content = _upload(request)
         app = _editable_application(request)
-        if app.portfolio.count() >= settings.ARTISAN_PORTFOLIO_MAX_IMAGES:
-            reject("too_many_images", "The portfolio is full.")
+        _portfolio_room(app)
         item = PortfolioImage(application=app)
         item.image.save(content.name, content, save=False)
         try:

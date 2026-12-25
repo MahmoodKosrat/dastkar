@@ -41,25 +41,31 @@ def drop_all(request):
         item.delete()
 
 
-def _draft(user, pk):
-    request = get_object_or_404(CustomRequest.objects.select_for_update(), pk=pk, customer=user)
+def _draft(user, pk, lock=True):
+    rows = CustomRequest.objects.select_for_update() if lock else CustomRequest.objects
+    request = get_object_or_404(rows, pk=pk, customer=user)
     if request.status != "draft":
         raise Conflict("The pictures of a submitted request are final.", code="not_a_draft")
     return request
 
 
+def _free_position(request):
+    used = set(request.images.values_list("position", flat=True))
+    free = [n for n in range(MAX_IMAGES) if n not in used]
+    if not free:
+        fail("image", "too_many_images", "The request has the most pictures allowed.")
+    return free[0]
+
+
 def add_image(user, pk, upload):
-    """Validates and re-encodes the upload first (before any lock), then stores it for a draft of this
-    Customer. Returns the new `RequestImage`."""
+    """Refuses what it can first, then validates and re-encodes the upload (before any lock), then stores it for a
+    draft of this Customer. Returns the new `RequestImage`."""
+    _free_position(_draft(user, pk, lock=False))  # a refused upload is never decoded
     content = clean_image(upload)
     with transaction.atomic():
         _locked_cart(user)
         request = _draft(user, pk)
-        used = set(request.images.values_list("position", flat=True))
-        free = [n for n in range(MAX_IMAGES) if n not in used]
-        if not free:
-            fail("image", "too_many_images", "The request has the most pictures allowed.")
-        item = RequestImage(request=request, position=free[0])
+        item = RequestImage(request=request, position=_free_position(request))
         item.image.save(content.name, content, save=False)
         try:
             item.save()

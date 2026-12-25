@@ -14,6 +14,7 @@
 #   rehearse.sh roles    what each database role may and may not do (e2e/roles_e2e.py)
 #   rehearse.sh e2e <script>   an existing e2e script (security_e2e.py ...) through the proxy, as the restricted role
 #   rehearse.sh proxy    the HTTPS, size, media and rate-limit checks of e2e/proxy_e2e.py, from four addresses
+#   rehearse.sh memory [formats|<kind>]   container memory peaks under picture load (e2e/memory_probe.py)
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 here=$(cd "$(dirname "$0")" && pwd)
@@ -29,6 +30,30 @@ compose() { docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f 
 guard() { # nothing but the rehearsal's own project may be destroyed
   [ "${REHEARSAL:-}" = 1 ] && [[ "$COMPOSE_PROJECT_NAME" == dastkar-rehearsal* ]] && [[ "$POSTGRES_DB" == dastkar_demo_* ]] \
     || { echo "REFUSED: this is not the rehearsal environment" >&2; exit 1; }
+}
+# Email through Mailpit, and push to a stand-in for Firebase, switched on in the environment file and off again.
+mail_on() {
+  docker rm -f rh-mail >/dev/null 2>&1 || true
+  docker run -d --name rh-mail --network "${COMPOSE_PROJECT_NAME}_app" axllent/mailpit >/dev/null
+  printf 'DJANGO_EMAIL_DELIVERY="smtp"\nDJANGO_EMAIL_CODE_KEY="%s"\nDJANGO_EMAIL_HOST="rh-mail"\nDJANGO_EMAIL_PORT="1025"\nDJANGO_EMAIL_TLS="false"\nDJANGO_EMAIL_FROM="Dastkar <dastkar@rehearsal.test>"\n' "$(rand 32)" >> "$ENV_FILE"
+  load
+}
+mail_off() {
+  sed -i -E '/^DJANGO_EMAIL_[A-Z_]*=/d' "$ENV_FILE"
+  docker rm -f rh-mail >/dev/null 2>&1
+  for v in $(env | sed -n 's/^\(DJANGO_EMAIL_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
+  compose --profile mail rm -sf mail >/dev/null 2>&1; dk up >/dev/null 2>&1
+}
+push_on() {
+  mkdir -p "$DIR/push"
+  "$here/rehearse.sh" push-stub
+  printf 'DJANGO_PUSH_PROVIDER="fcm"\nFCM_PROJECT_ID="rehearsal"\nFCM_BASE_URL="http://rh-fcm:9099"\nPUSH_CREDENTIALS_DIR="%s"\n' "$DIR/push" >> "$ENV_FILE"
+  load
+}
+push_off() {
+  sed -i -E '/^(DJANGO_PUSH_PROVIDER|FCM_PROJECT_ID|FCM_BASE_URL|PUSH_CREDENTIALS_DIR)=/d' "$ENV_FILE"
+  docker rm -f rh-fcm >/dev/null 2>&1; unset DJANGO_PUSH_PROVIDER FCM_PROJECT_ID FCM_BASE_URL PUSH_CREDENTIALS_DIR
+  compose --profile push rm -sf push >/dev/null 2>&1; dk up >/dev/null 2>&1; rm -rf -- "${DIR:?}/push"
 }
 
 case "${1:?init|up|status|down|destroy|probe}" in
@@ -168,16 +193,8 @@ ENV
   push)
     # A stand-in for Firebase on the private network and the worker as dastkar_push; the settings go again afterwards.
     load; guard
-    mkdir -p "$DIR/push"
-    unset_push() {
-      sed -i -E '/^(DJANGO_PUSH_PROVIDER|FCM_PROJECT_ID|FCM_BASE_URL|PUSH_CREDENTIALS_DIR)=/d' "$ENV_FILE"
-      docker rm -f rh-fcm >/dev/null 2>&1; unset DJANGO_PUSH_PROVIDER FCM_PROJECT_ID FCM_BASE_URL PUSH_CREDENTIALS_DIR
-      compose --profile push rm -sf push >/dev/null 2>&1; dk up >/dev/null 2>&1; rm -rf -- "${DIR:?}/push"
-    }
-    trap unset_push EXIT
-    "$here/rehearse.sh" push-stub
-    printf 'DJANGO_PUSH_PROVIDER="fcm"\nFCM_PROJECT_ID="rehearsal"\nFCM_BASE_URL="http://rh-fcm:9099"\nPUSH_CREDENTIALS_DIR="%s"\n' "$DIR/push" >> "$ENV_FILE"
-    load
+    trap push_off EXIT
+    push_on
     dk up >/dev/null
     compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$DIR/ca/root.crt" >/dev/null 2>&1
     dk manage prune_throttles --all | tail -1
@@ -191,17 +208,8 @@ ENV
   mail)
     # Mailpit on the private network and the mail worker as dastkar_mail; the settings go again afterwards.
     load; guard
-    unset_mail() {
-      sed -i -E '/^DJANGO_EMAIL_[A-Z_]*=/d' "$ENV_FILE"
-      docker rm -f rh-mail >/dev/null 2>&1
-      for v in $(env | sed -n 's/^\(DJANGO_EMAIL_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
-      compose --profile mail rm -sf mail >/dev/null 2>&1; dk up >/dev/null 2>&1
-    }
-    trap unset_mail EXIT
-    docker rm -f rh-mail >/dev/null 2>&1 || true
-    docker run -d --name rh-mail --network "${COMPOSE_PROJECT_NAME}_app" axllent/mailpit >/dev/null
-    printf 'DJANGO_EMAIL_DELIVERY="smtp"\nDJANGO_EMAIL_CODE_KEY="%s"\nDJANGO_EMAIL_HOST="rh-mail"\nDJANGO_EMAIL_PORT="1025"\nDJANGO_EMAIL_TLS="false"\nDJANGO_EMAIL_FROM="Dastkar <dastkar@rehearsal.test>"\n' "$(rand 32)" >> "$ENV_FILE"
-    load
+    trap mail_off EXIT
+    mail_on
     dk up >/dev/null
     compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$DIR/ca/root.crt" >/dev/null 2>&1
     dk manage prune_throttles --all | tail -1
@@ -225,6 +233,67 @@ ENV
     echo "worker log lines about an email: $(docker logs "${COMPOSE_PROJECT_NAME}-mail-1" 2>&1 | grep -c -F ' dastkar.mail ')"
     [ "$found" = 0 ] || status=1
     rm -rf -- "${DIR:?}/mail"
+    exit $status ;;
+  memory)
+    # Picture memory under load (e2e/memory_probe.py): each container's peak and the processes the kernel killed, with
+    # 2 and 3 workers, the mail and push workers on and the expiry job running. Web gets 2 CPUs, as on the smallest
+    # server considered, and a container with a limit may not swap. `memory formats` compares the picture formats.
+    load; guard
+    probe() {
+      compose run --rm -T $(e2e) -v "$DIR/ca:/ca:ro" -v "$DIR/secrets/pw.txt:/pw.txt:ro" -e SSL_CERT_FILE=/ca/root.crt \
+        -e "E2E_BASE=https://caddy:$HTTPS_PORT/api/" -e MEMORY_PUSH=1 cli python e2e/memory_probe.py /pw.txt "$@"
+    }
+    export CLI_MEM_LIMIT=1g  # the probe itself draws 4096 px pictures; the jobs' own peak is measured below
+    if [ "${2:-}" = formats ]; then probe formats; exit; fi
+    sqla() { docker exec "${COMPOSE_PROJECT_NAME}-db-1" psql -U "$PG_ADMIN_USER" -d "$POSTGRES_DB" -qAt -c "$1"; }
+    # A backup must never carry these: the restore's role cannot create the extension.
+    no_ballast() { sqla "drop table if exists memory_ballast; drop extension if exists pg_prewarm" >/dev/null; }
+    trap 'no_ballast || true; mail_off; push_off' EXIT
+    mail_on; push_on
+    dk up >/dev/null
+    compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$DIR/ca/root.crt" >/dev/null 2>&1
+    dk manage prune_throttles --all | tail -1
+    probe setup "${2:-webp-alpha}"
+    # The database's peak must include a full shared_buffers, which little data never fills: a table to prewarm.
+    sqla "create extension if not exists pg_prewarm; drop table if exists memory_ballast; create table memory_ballast as select i, repeat(md5(i::text), 20) as filler from generate_series(1, 250000) i" >/dev/null
+    fresh() { # new containers, so that peaks start again
+      compose up -d --force-recreate --wait db web caddy mail push >/dev/null 2>&1
+      docker update --cpus 2 "${COMPOSE_PROJECT_NAME}-web-1" >/dev/null
+      for c in db web caddy mail push; do
+        limit=$(docker inspect -f '{{.HostConfig.Memory}}' "${COMPOSE_PROJECT_NAME}-$c-1")
+        [ "$limit" = 0 ] || docker update --memory "$limit" --memory-swap "$limit" "${COMPOSE_PROJECT_NAME}-$c-1" >/dev/null
+      done
+      sqla "select pg_prewarm('memory_ballast')" >/dev/null
+      dk manage prune_throttles --all | tail -1
+    }
+    peaks() {
+      for c in web db caddy mail push; do
+        docker exec "${COMPOSE_PROJECT_NAME}-$c-1" sh -c 'cd /sys/fs/cgroup; echo "$(cat memory.peak) $(cat memory.max) $(grep "^oom_kill " memory.events | cut -d" " -f2)"' |
+          awk -v c="$c" '{printf "  %-5s peak %4d MiB, limit %s, processes killed %s\n", c, $1/1048576, ($2 == "max" ? "none" : int($2/1048576) " MiB"), $3}'
+        docker inspect -f '        restarts {{.RestartCount}}, container OOM-killed: {{.State.OOMKilled}}' "${COMPOSE_PROJECT_NAME}-$c-1"
+      done
+    }
+    status=0
+    for workers in 2 3; do
+      export GUNICORN_WORKERS=$workers WEB_MEM_LIMIT=$([ $workers = 2 ] && echo 800m || echo 1000m)
+      echo "== $workers workers: three 2048 px uploads and a 4096 px publish at once"
+      fresh
+      ( sleep 3; dk job expire > "$DIR/memory-job.txt" 2>&1 ) &
+      probe mix 8 || status=1
+      wait
+      grep -c -E 'Expired [0-9]+ order|Expired [0-9]+ custom|Pruned [0-9]+ rate' "$DIR/memory-job.txt" | sed 's/^/  expiry job commands that ran: /'
+      peaks
+      echo "== $workers workers: a 4096 px publish for every worker at once, and three transparent WebP uploads"
+      fresh
+      probe burst "$workers" 6 || status=1
+      peaks
+    done
+    no_ballast
+    echo "== the five-minute job's commands, and a backup, each in one container"
+    compose run --rm -T cli sh -c 'for c in expire_orders expire_custom_requests prune_throttles prune_push prune_email prune_sessions; do python manage.py $c >/dev/null || exit 1; done; cat /sys/fs/cgroup/memory.peak' |
+      awk '{printf "  job peak %d MiB\n", $1/1048576}'
+    compose run --rm -T tools sh -c 'backup-set.sh >/dev/null && cat /sys/fs/cgroup/memory.peak' | tail -1 |
+      awk '{printf "  backup peak %d MiB\n", $1/1048576}'
     exit $status ;;
   logs)
     # What reaches the logs: a 500 and a database outage are recorded, and no secret that came with a request is.

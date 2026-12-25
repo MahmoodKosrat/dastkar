@@ -12,6 +12,7 @@ from accounts.views import Pagination
 
 from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import clean_image, reject
+from dastkar.throttling import PictureUploads
 
 from . import serializers as s, services
 from .models import LANGUAGES, Category, CategorySuggestion, Subcategory
@@ -160,10 +161,11 @@ class ArchiveView(_Action):
         return self.respond(request, pk)
 
 
-class ImageView(_Action):
+class ImageView(PictureUploads, _Action):
     parser_classes = [BoundedMultiPartParser]  # the rest of the API is JSON only
 
     def put(self, request, pk):
+        services.check_image_target(get_object_or_404(self.model, pk=pk))  # refused before it is decoded
         upload = request.FILES.get("image")
         if upload is None:
             reject("required", "Send an image.")

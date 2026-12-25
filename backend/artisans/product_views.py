@@ -19,6 +19,7 @@ from catalog.models import LANGUAGES
 from dastkar.parsers import BoundedMultiPartParser
 from dastkar.images import clean_image, reject
 from dastkar.params import whole
+from dastkar.throttling import PictureUploads
 from reviews import ratings
 
 from . import products as svc
@@ -136,10 +137,11 @@ class ProductSchemaView(MineView):
         )
 
 
-class ImagesView(MineView):
+class ImagesView(PictureUploads, MineView):
     parser_classes = [BoundedMultiPartParser]
 
     def post(self, request, pk):
+        svc.check_picture_upload(request.user, pk)
         content = _upload(request)
         product = svc.add_image(request.user, pk, content)
         return Response(svc.owner_product(_full(product), request), status=201)
@@ -156,10 +158,11 @@ class ImageOrderView(MineView):
         return Response(svc.owner_product(_full(svc.reorder_images(request.user, pk, data.validated_data["ids"])), request))
 
 
-class ImageView(MineView):
+class ImageView(PictureUploads, MineView):
     parser_classes = [BoundedMultiPartParser]
 
     def put(self, request, pk, image_id):
+        svc.check_picture_upload(request.user, pk, image_id)
         content = _upload(request)
         return Response(svc.owner_product(_full(svc.replace_image(request.user, pk, image_id, content)), request))
 
